@@ -1085,11 +1085,17 @@ const KV = {
     ok(await p.evaluate(() => vacsim.sim.elements[0].p) === 8013 && /Gas supply/.test(await p.textContent('#info')) && /Supplied flow\s*2\d\d/.test(await p.textContent('#info')), 'one click makes it 7 bar(g); the supply shows its flow');
     await p.click('#c-ss'); await p.waitForFunction(() => /supplied flow/.test(document.querySelector('#dlg').textContent), null, { timeout: 10000 }).catch(() => {});
     ok(/Gas supply.*supplied flow\s*2\d\d/.test(await p.textContent('#dlg')), 'steady state lists the air consumption'); await p.keyboard.press('Escape');
+    // refrigeration parts follow the substance, also in an empty circuit where nothing changes between gas and liquid
+    const cool = () => p.locator('#tools [data-id="compressor"]').count();
+    await menuItem(p, 'File', 'New'); await p.selectOption('#sub', 'R134a'); await p.waitForTimeout(200); const withR = await cool();
+    await p.selectOption('#sub', 'air'); await p.waitForTimeout(200); ok(withR === 1 && await cool() === 0, 'parts list: refrigeration parts with R134a, not with air');
     // hydraulic oil: usual pressures of new parts; New shows the grid at its normal size again
     await p.selectOption('#sub', 'oil46'); await p.click('#z-in').catch(() => {}); await menuItem(p, 'File', 'New'); await p.waitForTimeout(300);
     ok(await p.evaluate(() => vacsim.view.s) === 1, 'New resets the zoom');
     await put('lgear', 8, 14, 8, 8); await put('relief', 12, 8, 12, 14);
     ok(await p.evaluate(() => vacsim.sim.elements.find(e => e.t === 'lpump').prelief) === 200 && await p.evaluate(() => vacsim.sim.elements.find(e => e.t === 'relief').pset) === 101013, 'oil: gear pump and relief valve start with hydraulic pressures');
+    await menuItem(p, 'File', 'New'); await p.waitForTimeout(300);
+    ok(await p.textContent('#info-edit') === '' && await p.isVisible('#e-ex'), 'New: no fields of a deleted part, examples by field are offered');
     await p.selectOption('#sub', 'air'); await menuItem(p, 'Examples', 'Vacuum gripper'); await p.waitForTimeout(300);
     // colour scale for red-green colour blindness, kept after a reload
     const bar = () => p.$eval('#legend .bar', b => b.style.background), rainbow = await bar();

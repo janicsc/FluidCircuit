@@ -17,9 +17,9 @@ export const fan: TwoPort = {
   label: e => `${fmtNum(e.Vmax)} m³/h · ${fmtNum(e.pmax)} Pa`,
   info(e, pin, pout, _, c) {
     const v = volume(e, pin, pout), T = c.gas.T || 293.15, cp = c.gas.g / (c.gas.g - 1) * 8.314 / c.gas.M; // J/(g·K)
-    const heat = Math.abs(v) * (v > 0 ? pin : pout) / 10 / (8.314 * T) * c.gas.M * cp * 10; // W for 10 K
-    return [['State', e.on ? 'running' : 'off'], ['Flow', `${fmtNum(v * 3.6)} m³/h`], ['Pressure rise', `${fix((pout - pin) * 100, 0)} Pa`],
-      ['Air power', fmtW(Math.max(0, (pout - pin) * v / 10))], ['Heat carried off at +10 K', fmtW(heat)]];
+    const heat = v * pin / 10 / (8.314 * T) * c.gas.M * cp * 10; // W for 10 K
+    return [['State', e.on ? (v < -1e-3 * e.Vmax / 3.6 ? 'running, but air is pushed back through it' : 'running') : v < -1e-3 * e.Vmax / 3.6 ? 'off, air flows back through it: a flap or check valve prevents this' : 'off'], ['Flow', `${fmtNum(v * 3.6)} m³/h`], ['Pressure rise', `${fix((pout - pin) * 100, 0)} Pa`],
+      ['Air power', fmtW(Math.max(0, (pout - pin) * v / 10))], ...(v > 0 ? [['Heat carried off at +10 K', fmtW(heat)] as [string, string]] : [])];
   },
 };
 TYPES.fan = fan;
