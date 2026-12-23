@@ -97,9 +97,17 @@ export class CycleRun {
   get total() { return this.res.reduce((a, r) => a + r.dur, 0); }
 }
 
-// Headless run on a copy of the circuit. Returns {res, total, failed, sim}.
-export function runCycle(doc: Doc, opts?: { dt?: number; settle?: number; maxSteps?: number; onStep?: (sim: Sim, run: CycleRun) => void }) {
-  opts = opts || {};
+type CycleOpts = { dt?: number; settle?: number; maxSteps?: number; onStep?: (sim: Sim, run: CycleRun) => void };
+// Headless run on a copy of the circuit. Returns {res, total, failed, sim}. Strokes of a cylinder and other short steps
+// are calculated again with a finer time step (onStep then starts again at the beginning, too).
+export function runCycle(doc: Doc, opts: CycleOpts = {}) {
+  const r = runOnce(doc, opts);
+  if (opts.dt || r.failed) return r;
+  const waits = r.res.filter((x, i) => x.dur > 0 && doc.cycle!.steps[i].until?.kind === 'value').map(x => x.dur);
+  const dt = Math.max(Math.min(...waits) / 200, r.total / 20000);
+  return waits.length && dt < r.dt / 1.5 ? runOnce(doc, { ...opts, dt }) : r;
+}
+function runOnce(doc: Doc, opts: CycleOpts) {
   const sim = simOf(doc);
   const dt = opts.dt || (sim.domain === 'liquid' ? 0.1 : 0.02);
   if (opts.settle) for (let t = 0; t < opts.settle; t += dt * 5) sim.step(dt * 5);
@@ -108,7 +116,7 @@ export function runCycle(doc: Doc, opts?: { dt?: number; settle?: number; maxSte
   const tEnd = sim.t + (doc.cycle!.steps || []).reduce((a, s) => a + (s.until && s.until.kind === 'time' ? s.until.s || 0 : s.max || 3600), 0) + 1;
   let n = 0;
   while (!run.done && sim.t < tEnd && n++ < (opts.maxSteps || 2e6)) { sim.step(dt); run.tick(); if (opts.onStep) opts.onStep(sim, run); }
-  return { res: run.res, total: run.total, failed: run.failed || (run.done ? null : 'not finished'), sim };
+  return { res: run.res, total: run.total, failed: run.failed || (run.done ? null : 'not finished'), sim, dt };
 }
 
 // Headless steady state: run until all sensor values settle. Returns {vals:[{e, unit, v}], t, settled}

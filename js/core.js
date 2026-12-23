@@ -1472,7 +1472,7 @@
       return [
         ["State", !e.on ? "off" : e.kind === "positive" && !e.curve && rise > e.prelief ? "running, its own relief valve is open" : "running"],
         ["Pressure rise", fmtBar(rise)],
-        ["Head", fix(rise * 1e5 / (fl.rho * 9.81), 1) + " m"],
+        ...e.kind === "positive" ? [] : [["Head", fix(rise * 1e5 / (fl.rho * 9.81), 1) + " m"]],
         ["Suction head available (NPSH)", ((pin + 1.01325 - (fl.pv || 0)) * 1e5 / (fl.rho * 9.81)).toFixed(1) + " m (compare with the pump’s NPSHr)"],
         ["Hydraulic power", fmtW(Q > 1e-9 ? Math.max(0, rise * 1e5 * Q * 1e-3) : 0)]
       ];
@@ -3687,8 +3687,14 @@
       return this.res.reduce((a, r) => a + r.dur, 0);
     }
   };
-  function runCycle(doc, opts) {
-    opts = opts || {};
+  function runCycle(doc, opts = {}) {
+    const r = runOnce(doc, opts);
+    if (opts.dt || r.failed) return r;
+    const waits = r.res.filter((x, i) => x.dur > 0 && doc.cycle.steps[i].until?.kind === "value").map((x) => x.dur);
+    const dt = Math.max(Math.min(...waits) / 200, r.total / 2e4);
+    return waits.length && dt < r.dt / 1.5 ? runOnce(doc, { ...opts, dt }) : r;
+  }
+  function runOnce(doc, opts) {
     const sim = simOf(doc);
     const dt = opts.dt || (sim.domain === "liquid" ? 0.1 : 0.02);
     if (opts.settle) for (let t = 0; t < opts.settle; t += dt * 5) sim.step(dt * 5);
@@ -3701,7 +3707,7 @@
       run.tick();
       if (opts.onStep) opts.onStep(sim, run);
     }
-    return { res: run.res, total: run.total, failed: run.failed || (run.done ? null : "not finished"), sim };
+    return { res: run.res, total: run.total, failed: run.failed || (run.done ? null : "not finished"), sim, dt };
   }
   function steadyState(doc, opts) {
     opts = opts || {};

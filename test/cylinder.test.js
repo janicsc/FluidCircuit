@@ -67,6 +67,13 @@ const part = (s, t) => s.elements.find(e => e.t === t);
   const q = (a, b, sub) => { const s = sim(sub, [src(0, 0, a), E('needle', 0, 0, 8, 0, { amax: 2, open: 10, back: true }), src(8, 0, b)]); return Math.abs(part(s, 'needle')._Q); };
   ok(near(q(5013, 7013, 'air') / q(7013, 5013, 'air'), 10, 0.01) && q(5013, 7013, 'water') / q(7013, 5013, 'water') > 9, 'speed controller: ten times the flow in the free direction at 10 % opening');
 }
+// ---- Short strokes in a calculated cycle: the time step adapts to them
+{
+  const els = [src(0, 0, 7013), E('cvalve', 0, 0, 8, 0, { spec: 'kv', Kv: 0.5, open: false }), E('cyl', 8, 0, 18, 0, { act: 'single', dbore: 32, drod: 12, stroke: 50, spring: 0 })];
+  const doc = { sub: 'air', elements: els, cycle: { steps: [{ name: 'Out', set: [{ id: els[1].id, on: true }], until: { kind: 'value', id: els[2].id, op: '>', v: 49.5 }, max: 20 }] } };
+  const a = VAC.runCycle(doc).total, b = VAC.runCycle(doc, { dt: 2e-4 }).total, c = VAC.runCycle(doc, { dt: 0.02 }).total;
+  ok(near(a, b, 0.02) && Math.abs(c - b) > Math.abs(a - b), `stroke in a cycle ${a.toFixed(3)} s, with 0.2 ms steps ${b.toFixed(3)} s, with 20 ms steps ${c.toFixed(3)} s`);
+}
 // ---- Fan: its curve, and the duct behind it by Darcy–Weisbach
 {
   const s = sim('air', [src(0, 0, PATM), E('fan', 0, 0, 8, 0, { Vmax: 200, pmax: 300 }), E('pipe', 8, 0, 20, 0, { dmm: 80, lm: 10, ends: false, rough: 0.0015 }), src(20, 0, PATM)]);
