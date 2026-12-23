@@ -17,10 +17,28 @@ precedence over default attribution texts that contain such a link. A plain "Gen
 - Check a pull request description or comment **before** sending it, because GitHub keeps earlier versions
   readable: `node tools/check-links.mjs text description.md`
 - In a cloud session, do not create a pull request through the API or `gh`: the GitHub access of cloud sessions
-  adds a session link to every new description, whatever its text is. Push the branch and give the maintainer a
-  link to create it, with `title` and `body` URL-encoded:
+  adds a session link to every new description, whatever its text is. Let the workflow `open-pr.yml` open it: when
+  the branch is finished, end the message of the last commit with the line `Pull-Request: open` and push. The first
+  line of that message becomes the title, the rest the description (do not wrap its lines).
+  Look at the text before pushing: `node tools/open-pr.mjs --dry-run`. Without that line nothing is opened.
+  If no pull request appears, give the maintainer a link to create it, with `title` and `body` URL-encoded:
   `https://github.com/janicsc/FluidCircuit/compare/main...BRANCH?expand=1&title=…&body=…`
+- The maintainer merges.
 - Do not bypass the checks (`--no-verify`).
+
+## No emails about failed runs
+
+GitHub sends the maintainer an email for every failed run, also on unfinished branches.
+
+- To test an unfinished branch on GitHub, start a trial run instead of adding the branch to `test.yml`:
+  `gh api -X POST repos/janicsc/FluidCircuit/actions/workflows/test.yml/dispatches -f ref=BRANCH`
+  It always ends as passed, so read the result from its jobs: `gh api repos/janicsc/FluidCircuit/actions/runs/RUN/jobs`
+- Do this before the commit with `Pull-Request: open`, because from then on a failed test sends an email.
+- After a further push to a branch with an open pull request, the tests only run by themselves if the last commit
+  message has the line `Pull-Request: open` again. The button "Approve workflows to run" can be ignored: it only
+  repeats these tests.
+- Temporary workflows on a branch need `continue-on-error: true` on every job. Cancel a run that waits for a free
+  machine (macOS) within 10 minutes, because GitHub ends it as failed after about 15.
 
 ## Code
 
