@@ -91,9 +91,15 @@ export function channelHA(D: number, L: number, Q: number, fl: Thermal) {
 const fluidOf = (ctx: Ctx) => ctx.fluid;
 
 // shared parts (elements.ts): liquid model. Tube roughness: PE/PA/PTFE hose ≈ 0.0015 mm, drawn steel ≈ 0.015 mm, machined channel ≈ 0.01–0.05 mm
+// weight of the liquid column in a pipe that rises by dz, bar
+const column = (e: El, fl: Hyd) => (e.dz ? fl.rho * 9.81 * e.dz / 1e5 : 0);
 pipe.liq = {
-  flow(e, pa, pb, ctx) { return tubeFlow(pa, pb, e.dmm / 1000, e.lm, pipe.Kt(e), (e.rough == null ? 0.0015 : e.rough) / 1000, fluidOf(ctx)); },
-  info(e, pa, pb, Q, ctx) { return tubeInfo(Q, pa, pb, e.dmm / 1000, fluidOf(ctx)); },
+  flow(e, pa, pb, ctx) { return tubeFlow(pa - column(e, fluidOf(ctx)), pb, e.dmm / 1000, e.lm, pipe.Kt(e), (e.rough == null ? 0.0015 : e.rough) / 1000, fluidOf(ctx)); },
+  info(e, pa, pb, Q, ctx) {
+    const h = column(e, fluidOf(ctx)), rows = tubeInfo(Q, pa, pb, e.dmm / 1000, fluidOf(ctx));
+    if (h) rows.splice(1, 0, ['Δp from height', fmtBar(Math.abs(h))], ['Δp from friction', fmtBar(Math.abs(pa - pb - h))]);
+    return rows;
+  },
 };
 valve.liq = {
   flow(e, pa, pb, ctx) { return e.open ? tubeFlow(pa, pb, e.dmm / 1000, e.lmm / 1000, e.K + (e.angle ? 1.5 : 0), 1.5e-6, fluidOf(ctx)) : 0; },
@@ -320,6 +326,8 @@ export function liquidThermal(sim: SimState, dt: number) {
       w.push(!isFinite(pv) ? `above the critical temperature (${fmtNum(u.d!.Tc)} °C) there is no liquid – not calculated`
         : `would boil here: pressure ${fmtBar(Math.max(bara(bi), 0))} abs is below the vapour pressure ${fmtBar(pv)} abs at ${fmtT(T)}${isFinite(tb) ? ` (boils at ${fmtT(tb)})` : ''}; ${ends.loop(e) ? 'evaporation is not calculated in a closed loop' : 'no evaporation is calculated for this substance or state setting'}`);
     } else if (e.t === 'lpump' && e.on && !free(e) && (bara(e._n[0]) - pvAt(e._n[0])) * 1e5 / (fl.rho * 9.81) < 2) w.push('NPSH available < 2 m – cavitation risk');
+    if (e.t === 'lpump' && e.on && e.kind !== 'positive' && !free(e) && (e._Q || 0) < -1e-5) w.push('liquid flows back through the running pump: the pressure behind it is higher than the pump can reach');
+    if (e.t === 'pipe' && Math.abs(e.dz || 0) > e.lm * 1.0001) w.push(`the pipe is shorter (${fmtNum(e.lm)} m) than its difference in height (${fmtNum(Math.abs(e.dz!))} m)`);
     if (e.t === 'lpart' && e.P > 0 && !(Math.abs(e._Q || 0) > 1e-7)) w.push('no flow through this part, so it keeps heating up');
     const cw = e.t === 'lpump' && curveWarn(e, nodes[e._n[1]].p - nodes[e._n[0]].p, fl.rho);
     if (cw) w.push(cw);

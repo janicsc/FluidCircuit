@@ -135,6 +135,9 @@ Based on Leybold, *Fundamentals of Vacuum Technology*:
 - Solver: nodal analysis, backward Euler with Newton iterations and dense LU –
   stable across 13 decades of pressure at any simulation speed.
 
+Pipes with a liquid can rise or fall: the weight ρ·g·h of the column is added to the friction. It is not counted while
+a substance evaporates. The other parts are level.
+
 Not covered: adiabatic cooling during fast pump-down, water hammer, heat conduction between parts.
 
 Pump curves are generic – enter datasheet values. Validation against reference

@@ -121,4 +121,14 @@ const run = (s, T, dt) => { while (s.t < T - 1e-9) s.step(dt); };
   ok(LP.flow({ kind: 'centrifugal', curve: cent, on: true }, 0, 2, w20) < 0 && LP.flow(off, 1, 0, w20) > 0 && Math.abs(LP.flow(off, 0, 0, w20)) < 1e-12, 'centrifugal pump with a curve: flow back above the shut-off pressure, passage when off');
   ok(close(LP.flow({ kind: 'centrifugal', curve: cent, on: true }, 0, 0.6 * 1.2, { fluid: { rho: 1200 } }) * 60, 4), 'centrifugal pump: pressure of the curve grows with the density of the liquid');
 }
+{ // height difference: weight of the column at rest, and a pump that lifts water into an open tank
+  const PATM = globalThis.VAC.PATM, mk = (t, x1, x2, p) => Object.assign({ t, x1, y1: 0, x2, y2: x1 === x2 ? 1 : 0 }, p), at = els => { const s = sim(els); run(s, 20, 0.2); return s; };
+  const PT = { dmm: 20, lm: 10, ends: false }, tank = x => mk('source', x, x, { p: PATM }), fl = at([tank(0)]).fluid, rho = fl.rho, g = 9.81;
+  const a = at([tank(0), mk('pipe', 0, 1, { ...PT, dz: -8 }), mk('gauge', 1, 1, {})]), pb = a.nodeP(a.elements[2]);
+  ok(Math.abs(pb / (rho * g * 8 / 1e5) - 1) < 1e-3, `8 m below an open tank: ${pb.toFixed(3)} bar(g) = ρ·g·h`);
+  const lift = dz => { const s = at([tank(0), mk('lpump', 0, 1, { H0: 12, Qmax: 40 }), mk('pipe', 1, 2, { ...PT, dz }), tank(2)]), e = s.elements[2]; return [e._Q * 60, s.nodeP(e, 0)]; };
+  const [q, p] = lift(8), loss = tubeDp(q / 6e4, 0.02, 10, 0, 1.5e-6, fl) / 1e5;
+  ok(Math.abs(p - rho * g * 8 / 1e5 - loss) < 2e-3 && Math.abs(p - rho * g * 12 * (1 - (q / 40) ** 2) / 1e5) < 0.01, `pump lifts ${q.toFixed(1)} l/min by 8 m: ${p.toFixed(3)} bar = height + friction ${loss.toFixed(3)} bar`);
+  ok(lift(0)[0] > q && lift(13)[0] < 0, 'level it delivers more, and it cannot lift water by 13 m with a shut-off head of 12 m');
+}
 process.exit(fails ? 1 : 0);

@@ -129,7 +129,7 @@
         'Click the vent valve to vent, click the pump to stop it.',
       els: [
         E('chamber', 10, 12, 10, 7, { V: 100, A: 12000, mat: 'ss', name: 'Chamber' }),
-        E('wire', 6, 12, 10, 12), E('gauge', 6, 12, 6, 8, { kind: 'pirani', name: 'Pirani' }),
+        E('wire', 3, 12, 10, 12), E('gauge', 3, 12, 3, 8, { kind: 'pirani', name: 'Pirani' }),
         E('valve', 10, 12, 10, 17, { open: false, d: 1.6, name: 'Vent' }), atm(10, 17, 10, 20),
         E('pipe', 10, 12, 20, 12, { d: 2.5, l: 150 }),
         E('rotary', 20, 12, 26, 12, { S: 10, pult: 2e-3 }), atm(26, 12, 26, 16),
@@ -161,13 +161,13 @@
         'Below the switch-on pressure the upper chamber pumps down much faster and reaches a lower ultimate pressure (Roots compression ≈ 40).',
       els: [
         E('chamber', 10, 8, 10, 3, { V: 1000, A: 60000, name: 'With Roots' }),
-        E('wire', 6, 8, 10, 8), E('gauge', 6, 8, 6, 4, { kind: 'pirani', name: 'Gauge A' }),
+        E('wire', 3, 8, 10, 8), E('gauge', 3, 8, 3, 4, { kind: 'pirani', name: 'Gauge A' }),
         E('pipe', 10, 8, 18, 8, { d: 6.3, l: 200 }),
         E('roots', 18, 8, 24, 8, { S: 70 }),
         E('pipe', 24, 8, 28, 8, { d: 4, l: 50 }),
         E('rotary', 28, 8, 34, 8, { S: 17, pult: 2e-3 }), atm(34, 8, 34, 12),
         E('chamber', 10, 20, 10, 25, { V: 1000, A: 60000, name: 'Without Roots' }),
-        E('wire', 6, 20, 10, 20), E('gauge', 6, 20, 6, 24, { kind: 'pirani', name: 'Gauge B' }),
+        E('wire', 3, 20, 10, 20), E('gauge', 3, 20, 3, 24, { kind: 'pirani', name: 'Gauge B' }),
         E('pipe', 10, 20, 28, 20, { d: 6.3, l: 200 }),
         E('rotary', 28, 20, 34, 20, { S: 17, pult: 2e-3 }), atm(34, 20, 34, 24),
       ],
@@ -302,6 +302,22 @@
         E('source', 24, 14, 24, 17, { p: barg(0), T: 20, name: 'Tank return' }),
       ],
       scope: ['Flow', 'p pump'],
+    },
+    {
+      id: 'lift', group: 'Cooling and pumps', sub: 'water', name: 'Pump fills a tank on the roof',
+      notes: 'The pump draws water from a cistern 2 m below it and lifts it by 10 m into an open tank. The pressure behind the pump is the weight of the water column (about 0.1 bar per metre) plus friction: select the riser to see both shares. ' +
+        'Switch the pump off: the check valve keeps the water in the riser. Change the height of the riser, its diameter or the shut-off head of the pump.',
+      els: [
+        E('source', 4, 19, 4, 22, { p: barg(0), T: 20, name: 'Cistern' }),
+        E('pipe', 4, 19, 4, 9, { dmm: 28, lm: 4, dz: 2, K: 1, name: 'Suction line' }),
+        E('lpump', 4, 9, 10, 9, { kind: 'centrifugal', H0: 20, Qmax: 60, name: 'Pump' }),
+        E('check', 10, 9, 15, 9, { pcr: 20, spec: 'kv', Kv: 8, name: 'Check valve' }),
+        E('gauge', 15, 9, 15, 13, { kind: 'mano', name: 'p riser' }),
+        E('lflow', 15, 9, 20, 9, { name: 'Flow' }),
+        E('pipe', 20, 9, 20, 1, { dmm: 22, lm: 14, dz: 10, K: 2, name: 'Riser' }),
+        E('source', 20, 1, 24, 1, { p: barg(0), T: 20, name: 'Roof tank' }),
+      ],
+      scope: ['Flow', 'p riser'],
     },
     {
       id: 'hydr', group: 'Hydraulics', sub: 'oil46', speed: 0, name: 'Hydraulic power unit with cylinder',
