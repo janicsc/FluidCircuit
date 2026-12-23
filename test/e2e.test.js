@@ -742,6 +742,29 @@ const KV = {
     await p.context().close();
   }
 
+  // 8d. 3/2 valve ---------------------------------------------------------------------------------------
+  {
+    const p = await fresh(browser);
+    await importCircuit(p, { v: 3, sub: 'air', elements: [
+      { id: 1, t: 'source', x1: 96, y1: 160, x2: 96, y2: 96, p: 7000, name: 'Supply' }, { id: 3, t: 'chamber', x1: 192, y1: 160, x2: 288, y2: 160, V: 0.5, p0: 1013, name: 'Cylinder' },
+      { id: 4, t: 'source', x1: 144, y1: 192, x2: 144, y2: 256, p: 1013, name: 'Exhaust' }] });
+    await p.evaluate(() => document.activeElement.blur());
+    await p.focus('#cv'); await p.keyboard.press('x');
+    const a = await toScreen(p, 96, 160), b = await toScreen(p, 192, 160);
+    await p.mouse.move(...a); await p.mouse.down(); await p.mouse.move(...b, { steps: 4 }); await p.mouse.up(); await p.waitForTimeout(200);
+    const v = () => p.evaluate(() => { const e = vacsim.sim.elements.find(x => x.t === 'valve3'); return { on: e.on, n: new Set(e._n).size, nodes: vacsim.sim.net.nodes.length }; });
+    ok((await v()).n === 3 && (await v()).nodes === 3, 'key X places a 3/2 valve; its three ports are connected');
+    ok(/2 ↔ 3 open, 1 closed/.test(await p.textContent('#info')), 'the inspector shows which ports are connected');
+    ok(await p.isVisible('#i_C2') && await p.isHidden('#i_Kv2'), 'only the chosen flow data are shown, one value per path');
+    await p.keyboard.press('Escape'); if (await p.textContent('#b-run') !== 'Stop') await p.click('#b-run');
+    await p.mouse.click(...await toScreen(p, 144, 160)); await p.waitForTimeout(1500);
+    ok((await v()).on && /1 ↔ 2 open, 3 closed/.test(await p.textContent('#info')) && await p.isChecked('#i_on'), 'a click switches it, and the inspector follows');
+    ok(await p.evaluate(() => vacsim.sim.nodeP(vacsim.sim.elements.find(e => e.t === 'chamber')) > 5000), 'and the cylinder is filled');
+    if (process.env.SHOT_32) await p.screenshot({ path: process.env.SHOT_32 });
+    ok(!p.errs.length, 'no console errors (3/2 valve) ' + p.errs.join(' | '));
+    await p.context().close();
+  }
+
   // 9. PDF design report: readable report, circuit embedded, opened again -----------------------------
   {
     const fs = require('fs'), os = require('os'), zlib = require('zlib'), { spawnSync } = require('child_process');

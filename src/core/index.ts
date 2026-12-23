@@ -10,12 +10,15 @@ import { charge, check, evaluate, infoTwo, init, kvM, march, massFlow, results, 
 import { entropyPh, hPT, hPs, hasPh, phCount, satPh, statePh } from './properties.ts';
 import { CycleRun, cycleFromNames, runCycle, sensorOf, simOf, steadyState, switchable, targetOf } from './sequence.ts';
 import { Sim } from './sim.ts';
+import { middle, postsOf, shares } from './three-way.ts';
 import { CUSTOM, FLUIDS, SUBSTANCES, canPhase, circuitPhase, docSubstance, gasAt, hvap, liquidAt, migrateEl, offReason, psat, satProp, stateAt, tsat } from './substances.ts';
 
 const phase = { massFlow, init, step, evaluate, check, charge, infoTwo, results, march, share, fmtG, kvM, tubeM };
 const VAC = {
   // parts and parameters
   TYPES, P, GAUGES, MATERIALS, SOLIDS, SPECS, opening, parseCurve, curveS, parseBends, bendK, bendsOf, liqKv,
+  // connection points, 3/2 valve
+  postsOf, middle, shares,
   // simulation
   Sim, DOMAINS, modelOf, solveLinear, liquidThermal, phase, phCount,
   simOf, runCycle, steadyState, CycleRun, cycleFromNames, sensorOf, switchable, targetOf,

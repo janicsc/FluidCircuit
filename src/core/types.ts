@@ -89,6 +89,9 @@ export interface El {
   /** run-up of a pump or opening of an expansion valve */ f: number;
   /** pumping time of a chamber */ tc: number;
   tHit: number | null; pStart: number | null; warn: string; wait: string;
+  // 3/2 valve: values of the path 2–3, position of the spool, the two paths as calculated parts
+  no: string; tsw: number; cross: string; mirror: boolean; C2: number; b2: number; Kv2: number; Cv2: number; deq2: number;
+  _f?: number; _parts?: El[]; _Q2?: number;
   // results and caches of the calculation
   _off?: string; _n: number[]; _Q?: number; _m?: number; _r?: TwoResult | null; _hm?: number;
   _b?: BendSum; _bKey?: string;
@@ -128,7 +131,7 @@ export interface Group { els: El[]; ix: number[]; h: number; hard: number; stuck
 
 /** The parts of Sim (sim.ts) that the models use */
 export interface SimState {
-  sub: string; elements: El[]; net: Net; t: number; Tamb: number; propT: number;
+  sub: string; elements: El[]; /** calculated parts: elements, with a 3/2 valve as its two paths */ parts: El[]; net: Net; t: number; Tamb: number; propT: number;
   domain: Domain; two: boolean; boiled: boolean; boils: boolean;
   readonly ctx: Ctx; readonly fluid: Liquid;
   nodeP(e: El, i?: number): number;
@@ -168,6 +171,8 @@ interface TypeBase {
   fixedT?(e: El, Tamb: number): number;
   timerVal?(e: El, sim: SimState): number; timerLog?: boolean;
   timer?(e: El, ctx: Ctx): string;
+  /** part made of others (3/2 valve): makes them, moves them on by dt, divides a step while they move */
+  split?(e: El): El[]; move?(e: El, dt: number): void; maxStep?(e: El): number;
   // circuits with change of state (phase.ts)
   /** inner volume, m³ */ vol?(e: El): number;
   two?(e: El, a: NodeState, b: NodeState, c: TwoCtx): TwoResult;
