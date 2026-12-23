@@ -1446,7 +1446,7 @@
       P("H0", "Shut-off head", "m", 30),
       P("Qmax", "Max. flow (zero head)", "l/min", 40),
       P("Qset", "Flow (positive displacement)", "l/min", 10),
-      P("prelief", "Relief valve opens at Δp (positive displacement)", "bar", 6),
+      P("prelief", "Own relief valve opens at Δp (positive displacement)", "bar", 6),
       P("on", "Running", "", true, { type: "bool" })
     ],
     desc: "Centrifugal pump: Δp = ρ·g·H₀·(1 − (Q/Q_max)²). Positive displacement: constant flow up to the relief pressure. With a pump curve (points of flow over pressure from the datasheet) the flow follows the curve instead. Drawn from inlet to outlet; click to switch.",
@@ -1469,11 +1469,11 @@
     info(e, pin, pout, Q, ctx) {
       const fl = fluidOf(ctx), rise = pout - pin;
       return [
-        ["State", e.on ? "running" : "off"],
+        ["State", !e.on ? "off" : e.kind === "positive" && !e.curve && rise > e.prelief ? "running, its own relief valve is open" : "running"],
         ["Pressure rise", fmtBar(rise)],
         ["Head", fix(rise * 1e5 / (fl.rho * 9.81), 1) + " m"],
-        ["NPSH available", ((pin + 1.01325 - (fl.pv || 0)) * 1e5 / (fl.rho * 9.81)).toFixed(1) + " m (compare with the pump’s NPSHr)"],
-        ["Hydraulic power", fmtW(Math.max(0, rise * 1e5 * Q * 1e-3))]
+        ["Suction head available (NPSH)", ((pin + 1.01325 - (fl.pv || 0)) * 1e5 / (fl.rho * 9.81)).toFixed(1) + " m (compare with the pump’s NPSHr)"],
+        ["Hydraulic power", fmtW(Q > 1e-9 ? Math.max(0, rise * 1e5 * Q * 1e-3) : 0)]
       ];
     }
   };

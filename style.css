@@ -201,7 +201,7 @@ small.err{color:var(--warn);font-size:14px;grid-column:1/-1}
 #cycle h2{display:inline;margin:0;font-size:15px;font-weight:700}
 #c-body{display:flex;flex-direction:column;gap:7px;padding-top:7px}
 #cycle .row{flex:none}
-#cycle .row button{padding:4px 6px;white-space:nowrap}
+#cycle .row button{padding:4px 6px}
 #c-res table{width:100%;border-collapse:collapse}
 #c-res td{padding:1px 0}
 #c-res td+td{text-align:right;font-weight:600;white-space:nowrap}
