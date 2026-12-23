@@ -1562,10 +1562,10 @@
         ["Part temperature", fmtT(e.T)],
         ["Heat to coolant", fmtW(e._Qh || 0)],
         ["Coolant in → out", fmtT(e._Tin) + " → " + fmtT(e._Tout)],
-        ["h (channel)", fmtNum(ht.h) + " W/(m²·K)"],
-        ["UA", fmtNum(e._UA || 0) + " W/K"],
-        ["Thermal resistance to coolant", e._UA ? fmtNum(1 / e._UA) + " K/W" : "—"],
-        ["Time constant m·c/UA", e._UA ? fmtNum(e.m * (SOLIDS[e.mat] || SOLIDS.al).c / e._UA) + " s" : "—"]
+        ["Heat transfer coefficient h", fmtNum(ht.h) + " W/(m²·K)"],
+        ["Heat transfer U·A", fmtNum(e._UA || 0) + " W/K"],
+        ["Thermal resistance to coolant", e._UA ? +(1 / e._UA).toPrecision(2) + " K/W" : "—"],
+        ["Time constant", e._UA ? fmtNum(e.m * (SOLIDS[e.mat] || SOLIDS.al).c / e._UA) + " s" : "—"]
       ].concat(tubeInfo2(Q, pa, pb, e.dch / 1e3, fl));
     }
   };

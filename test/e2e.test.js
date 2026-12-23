@@ -1069,6 +1069,11 @@ const KV = {
     const st = p.locator('#dlg .step').last();
     ok(/^(1|99)$/.test(await st.locator('.u-v').inputValue()) && await st.locator('.u-el option:checked').textContent() === 'Cylinder' && !/Shop air/.test(await st.textContent()), 'cycle: a new sensor step starts with the end of the cylinder stroke');
     await p.click('#dlg [data-a=cancel]');
+    // colour scale for red-green colour blindness, kept after a reload
+    const bar = () => p.$eval('#legend .bar', b => b.style.background), rainbow = await bar();
+    await menuItem(p, 'Options', 'Colours for red-green'); const cvd = await bar();
+    ok(cvd !== rainbow && await p.evaluate(() => localStorage.getItem('vacsim.cvd')) === '1', 'Options: colour scale for red-green colour blindness');
+    await menuItem(p, 'Options', 'Colours for red-green'); ok(await bar() === rainbow, 'and back to the rainbow');
     // vacuum gripper: force and state of the cups, workpiece taken away by a click
     await menuItem(p, 'Examples', 'Vacuum gripper'); await p.waitForTimeout(400); await p.mouse.click(...await at('valve', 0, 0));
     await p.waitForFunction(() => { const e = vacsim.sim.elements.find(e => e.t === 'cup'); return vacsim.sim.nodeP(e) < 220; }, null, { timeout: 20000 });
