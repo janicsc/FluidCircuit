@@ -108,5 +108,19 @@ for (const ex of VAC_EXAMPLES) {
   const q0 = Math.abs(v._Q); v.open = true; s.rebuild(true); for (let i = 0; i < 50; i++) s.step(0.01);
   ok(q0 === 0 && Math.abs(v._Q) > 1, 'the closed valve stops the flow, the open one lets it through');
 }
+// ---- Ends on a line are joined to it, lines that only cross are not ------------------------------------
+{
+  const { joinTees } = globalThis.VAC, ends = l => l.map(e => [e.x1, e.y1, e.x2, e.y2].join()).join(' ');
+  const w = el('wire', 160, 0, 160, 320), v = el('valve', 160, 128, 320, 128); let r = joinTees([w, v], [v], true, newId);
+  ok(r && r.length === 3 && ends(r.filter(e => e.t === 'wire')) === '160,0,160,128 160,128,160,320', 'a part that ends on a connection is joined there');
+  const c = el('wire', 0, 64, 320, 64);
+  ok(joinTees([el('wire', 160, 0, 160, 320), c], [c], true, newId) === null, 'two connections that cross stay separate');
+  const p = el('pipe', 0, 0, 320, 0, { lm: 4, dmm: 10 }), g = el('gauge', 80, 0, 80, -48); r = joinTees([p, g], [g], true, newId);
+  ok(r && r.filter(e => e.t === 'pipe').map(e => e.lm).join() === '1,3', 'a gauge on a tube divides it, the length stays the same');
+  const a = el('valve', 0, 0, 96, 0), b = el('valve', 0, 64, 96, 64), n = el('wire', 0, -64, 0, 128); r = joinTees([a, b, n], [n], true, newId);
+  ok(r && r.filter(e => e.t === 'wire').length === 3, 'a new connection joins the ends it passes over');
+  const x = el('valve', 64, 0, 128, 0), l = el('wire', 0, 0, 256, 0); r = joinTees([x, l], [l], true, newId);
+  ok(r && ends(r.filter(e => e.t === 'wire')) === '0,0,64,0 128,0,256,0', 'a connection drawn across a part does not bypass it');
+}
 console.log(fails ? `\n${fails} failed` : '\nall passed');
 process.exit(fails ? 1 : 0);

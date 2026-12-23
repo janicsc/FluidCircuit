@@ -1468,14 +1468,16 @@
     if (els) sim.elements = els;
     return !!els;
   }
+  // ends that lie on a line are joined to it
+  function join(parts, over) { sim.elements = VAC.joinTees(sim.elements, parts, over, () => nextId++) || sim.elements; }
 
   function placeDrawn(d) {
     if (d.x1 === d.x2 && d.y1 === d.y2) return null;
     snapshot();
     const e = newElement(presetById(mode), d.x1, d.y1, d.x2, d.y2);
     sim.elements.push(e);
-    if (insert(e)) toast(`${elName(e)} inserted into the line`, ['Undo', undo]);
-    selection = new Set([e]); // its values are in the inspector at once
+    if (insert(e)) toast(`${elName(e)} inserted into the line`, ['Undo', undo]); else join([e], true);
+    selection = new Set(sim.elements.includes(e) ? [e] : []); // its values are in the inspector at once
     changed();
     if (e.t === 'gauge' && !isLiq()) toggleTrace(e);
     return e;
@@ -1517,7 +1519,7 @@
       if (arrows[k] && ev.shiftKey && selection.size) {
         snapshot();
         const mv = new VAC.PartMove(sim.elements, [...selection], () => nextId++), ok = mv.to(arrows[k][0] * GRID, arrows[k][1] * GRID, sim.net);
-        sim.elements = mv.done();
+        sim.elements = mv.done(); join([...selection]);
         changed(); say(ok ? 'Moved' : 'No room: the ends of a part would be connected with each other');
       } else if (arrows[k] && list.length) {
         const i = list.indexOf(cur), nx = list[(i + (k === 'ArrowRight' || k === 'ArrowDown' ? 1 : -1) + list.length + (i < 0 ? 1 : 0)) % list.length];
@@ -1603,9 +1605,9 @@
         undoStack.push(d.snap0); redoStack = [];
         if (d.kind === 'move') {
           sim.elements = d.mv.done();
-          if (!d.mv.attached && selection.size === 1 && insert(d.click)) toast(`${elName(d.click)} inserted into the line`, ['Undo', undo]);
+          if (!d.mv.attached && selection.size === 1 && insert(d.click)) toast(`${elName(d.click)} inserted into the line`, ['Undo', undo]); else join([...selection]);
           changed();
-        }
+        } else { join([d.e], true); changed(); }
         return;
       }
       if (d.kind === 'move' && canToggle(d.click) && ev.detail < 2 && !ev.shiftKey && !ev.ctrlKey && !ev.metaKey) { // Shift/Ctrl-click: select only
@@ -2083,7 +2085,7 @@
 <p><b>More room</b>: the buttons at the top right of the circuit, or the keys <b>1</b> parts, <b>2</b> scope and <b>3</b> properties, hide and show the panels; <b>0</b> shows the drawing only. Drag the borders between the panels to resize them (keyboard: Tab to a border, arrow keys), double-click a border to reset it. In narrow windows panels fold away by themselves.</p>
 <ul>
 <li><b>Place</b>: pick a part in the list on the left (type in “Find a part…” to filter, or use the Parts library for datasheet parts) – or press its key, then drag on the grid. Pumps are drawn from inlet to outlet. One-terminal parts (chamber, gauge, atmosphere…) start at their connection point.</li>
-<li><b>Connect</b>: ends that meet on the same grid point are joined. Red rings mark unconnected (blanked-off) ends. A part moved with the mouse or Shift+arrows takes its lines along; Ctrl-drag moves it without them, and dragging one end detaches only that end. A valve, pump or fitting dropped on a tube or connection is inserted into it; the total tube length stays the same.</li>
+<li><b>Connect</b>: ends that meet on the same grid point are joined, and so is an end put on a line (a dot shows the junction). Lines that only cross are not connected. Red rings mark unconnected (blanked-off) ends. A part moved with the mouse or Shift+arrows takes its lines along; Ctrl-drag moves it without them, and dragging one end detaches only that end. A valve, pump or fitting dropped on a tube or connection is inserted into it; the total tube length stays the same.</li>
 <li><b>Operate</b>: click a valve to open/close it, click a pump to switch it (Shift-click selects without switching; every switch can be undone). Double-click to edit values. Right-click for more (show in scope, reverse pump…).</li>
 <li><b>Colours</b>: red = atmosphere, through yellow and green, to blue/violet = ultra-high vacuum; compressed air from blue = lowest to red = highest pressure; liquids by temperature, or by pressure if everything is equally warm. The scale beside the circuit shows the values. Moving dots show the flow; their speed grows with its logarithm.</li>
 <li><b>Keyboard only</b>: Tab to the circuit, arrow keys select elements, Enter edits, O switches a valve or pump, Shift+arrows move, Delete removes. With a component picked (or its key pressed): arrows move a cursor, Enter sets the start, Enter again places it.</li>

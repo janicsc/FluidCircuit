@@ -325,7 +325,7 @@ export function liquidThermal(sim: SimState, dt: number) {
     if (cw) w.push(cw);
     if (u.sat && e._n.some(i => nodes[i].T < u.d.Tt)) w.push(`below the freezing point (${fmtNum(u.d.Tt)} °C) – solid state is not calculated`);
     const D = e.t === 'pipe' || e.t === 'radiator' ? e.dmm / 1000 : e.t === 'lpart' ? e.dch / 1000 : 0;
-    if (D && e._Q) { const v = tubeState(e._Q, D, fl).v; if (v > 3) w.push(`velocity ${v.toFixed(1)} m/s > 3 m/s (erosion, noise, pressure surges)`); }
+    if (D && e._Q) { const v = tubeState(e._Q, D, fl).v; if (v > 3) w.push(`velocity ${v.toFixed(1)} m/s > 3 m/s (erosion, noise, pressure surges); ⌀${Math.ceil(D * 1000 * Math.sqrt(v / 3))} mm would bring it below 3 m/s`); }
     e.warn = w.join('; ');
   }
   // liquid properties follow the mean temperature of the circuit (in steps, so that a steady state settles)
