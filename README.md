@@ -26,11 +26,11 @@ browser; circuits are stored there and in the files you save, nothing is sent to
 ## Substance and state
 
 - Substances: air, N₂, O₂, Ar, He, H₂, water, CO₂, R134a, propane, water–glycol 30 %,
-  Galden HT135 and an own liquid. One substance per circuit.
+  Galden HT135, hydraulic oil ISO VG 32 and 46 (at 40 °C) and an own liquid. One substance per circuit.
 - The vapour pressure curve decides the state at each supply and chamber. If one of
   them starts liquid, the circuit is calculated as a liquid, otherwise as a gas. The
   state is shown next to the substance, the reason in the inspector; it can also be
-  set by hand. Air, glycol mixtures, Galden and the own liquid have no change of state.
+  set by hand. Air, glycol mixtures, Galden, hydraulic oil and the own liquid have no change of state.
 - Tubes, valves, fittings, supplies, pressure gauges and flow meters work with both. Parts that do
   not fit (e.g. a turbo pump with water) stay in the circuit, greyed out and left out
   of the calculation.
@@ -39,8 +39,8 @@ browser; circuits are stored there and in the files you save, nothing is sent to
   the circuit (see below). Otherwise – helium, hydrogen, glycol mixture, own liquid, a
   state set by hand, a gas that would condense – the parts are marked red with the
   boiling point.
-- Pressures are stored in mbar absolute and shown in mbar absolute for gases and in
-  bar gauge for liquids.
+- Pressures are stored in mbar absolute. Liquids are shown in bar(g). Gases are shown in mbar absolute, compressed
+  air (a supply or chamber above 2 bar absolute, no vacuum pump) in bar(g); Options offers mbar, bar(g), Pa, Torr and psi(g).
 - Tables: `js/substance-data.js`, generated from CoolProp by
   `validation/substance_tables.py` (vapour pressure, density, viscosity, heat capacity,
   conductivity and enthalpy on the saturation line; pressure–enthalpy tables with
@@ -177,13 +177,15 @@ up to its max. fore-vacuum pressure; above it the speed falls in a straight line
 - Radiator / heat exchanger: ε-NTU against air or water of constant temperature with one U·A value.
 - The liquid itself stores no heat: a closed circuit warms up as fast as its parts do. Boiling is only reported there.
 - Coolant temperature is carried with the flow and mixed at junctions.
-- Fluids: water 20/40 °C, water–glycol 30 %, propylene glycol 30 %, Galden.
+- Fluids: water 20/40 °C, water–glycol 30 %, propylene glycol 30 %, Galden, hydraulic oil ISO VG 32/46 at 40 °C.
 
 ## Controls
 
-Pick a component (parts list on the left, the Parts library or its key), drag on the grid. Click valves/pumps to switch,
+Pick a component (parts list on the left, the Parts library or its key), drag on the grid. The search field also knows
+everyday names (compressed air, safety valve, heat sink) and names the state a part needs. Click valves/pumps to switch,
 double-click to edit, right-click for more (scope, reverse, duplicate). Ctrl+S = save as project, Ctrl+Z/Y,
 Ctrl+C/V, Del, Space = run/stop, wheel = zoom, Alt/middle-drag = pan.
+Keys 1, 2, 3 hide and show parts, scope and properties, 0 shows the drawing only; the borders between the panels can be dragged.
 Values can be typed with a unit (`7 bar`, `700 kPa`, `2.5 cm`); they are converted to the unit of the field.
 A moved part takes its lines along (Ctrl-drag: without them). A valve, pump or fitting drawn or dropped on a tube is inserted into it.
 

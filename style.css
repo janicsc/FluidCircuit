@@ -11,7 +11,8 @@
 *{box-sizing:border-box;min-width:0}
 [hidden]{display:none!important}
 html,body{height:100%}
-body{margin:0;background:var(--cabinet);color:var(--ink);font:15px/1.4 "Sofia Sans Semi Condensed",system-ui,sans-serif;font-variant-numeric:tabular-nums;display:flex;flex-direction:column;overflow:hidden;min-width:1100px}
+body{margin:0;background:var(--cabinet);color:var(--ink);font:15px/1.4 "Sofia Sans Semi Condensed",system-ui,sans-serif;font-variant-numeric:tabular-nums;display:flex;flex-direction:column;overflow:auto hidden;min-width:480px;
+  --wt:212px;--ws:316px;--hs:clamp(220px,29vh,330px)} /* sizes of the panels, set by js/panels.js */
 .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 .skip{position:absolute;left:8px;top:-60px;z-index:100;background:var(--acc);color:#fff;padding:8px 12px;border-radius:var(--r)}
 .skip:focus{top:8px}
@@ -67,9 +68,25 @@ kbd{color:var(--dim);font:inherit;font-size:13px}
 #speed-v{min-width:92px;color:var(--ink)}
 #saved{color:var(--dim);font-size:14px;text-align:right;min-width:50px;white-space:nowrap}
 
-/* ---- Layout by workflow: parts (left) · circuit (centre) · inspector (right) · scope + cycle/analysis (bottom) ---- */
-#work{flex:1;display:grid;grid-template-columns:212px minmax(0,1fr) 316px;grid-template-rows:minmax(0,1fr) clamp(220px,29vh,330px);gap:var(--gap);padding:var(--gap);min-height:0}
-#tools{grid-column:1;grid-row:1/3;overflow:auto;display:grid;grid-template-columns:auto 1fr;align-content:start;scrollbar-width:thin}
+/* ---- Layout by workflow: parts (left) · circuit and scope (centre) · inspector and cycle/analysis (right); the gaps are the drag handles ---- */
+#work{flex:1;display:grid;grid-template-columns:var(--wt) var(--gt,var(--gap)) minmax(0,1fr) var(--gs,var(--gap)) var(--ws);grid-template-rows:minmax(0,1fr) var(--gh,var(--gap)) var(--hs);padding:var(--gap);min-height:0}
+.no-tools{--gt:0px}
+.no-side{--gs:0px}
+.no-scope{--gh:0px}
+.no-tools :is(#tools,#sp-tools),.no-side :is(#right,#sp-side),.no-scope :is(#scope,#sp-scope){display:none}
+.split{position:relative;z-index:2;touch-action:none;cursor:col-resize;outline:none}
+#sp-tools{grid-area:1/2/4/3}
+#sp-side{grid-area:1/4/4/5}
+#sp-scope{grid-area:2/3/3/4;cursor:row-resize}
+/* wider to grab than to see: the handle reaches a little over the drawing */
+.split::before{content:"";position:absolute;inset:0 -5px 0 0}
+#sp-side::before{inset:0 0 0 -5px}
+#sp-scope::before{inset:-5px 0 0}
+.split::after{content:"";position:absolute;inset:calc(50% - 16px) 3px;background:var(--line);border-radius:var(--r)}
+#sp-scope::after{inset:3px calc(50% - 16px)}
+.split:hover::after,.split:active::after,.split:focus-visible::after{inset:0 2px;background:var(--acc-t)}
+#sp-scope:is(:hover,:active,:focus-visible)::after{inset:2px 0}
+#tools{grid-area:1/1/4/2;overflow:auto;display:grid;grid-template-columns:auto 1fr;align-content:start;scrollbar-width:thin}
 #tools>*{grid-column:1/-1}
 #tools .pq{position:sticky;top:0;z-index:1;margin:0 0 6px;font-size:15px}
 #tools h3{margin:10px 0 2px;padding:0 6px;font-size:14px;font-weight:700}
@@ -86,14 +103,19 @@ kbd{color:var(--dim);font:inherit;font-size:13px}
 
 /* ---- Screens ---- */
 #stage,#scope{background:var(--screen);border-radius:var(--r);overflow:hidden;min-height:0}
-#stage{grid-column:2;grid-row:1;position:relative;color:var(--s-ink)}
+#stage{grid-area:1/3/2/4;position:relative;color:var(--s-ink)}
 #cv{position:absolute;inset:0;width:100%;height:100%;touch-action:none;cursor:crosshair}
 #cv:focus-visible{outline:2px solid var(--s-acc);outline-offset:-2px;border-radius:var(--r)}
 #hint{position:absolute;left:12px;right:96px;bottom:8px;color:var(--s-dim);font-size:13px;pointer-events:none}
-#zoom{position:absolute;right:10px;top:10px;display:flex}
+#zoom{position:absolute;right:10px;top:10px;display:flex;gap:10px}
+.seg{display:flex}
+.seg svg{display:block;width:18px;height:14px;fill:none;stroke:currentColor;stroke-width:1.5}
+.seg [aria-pressed=true] .p{fill:currentColor}
+.seg [aria-pressed=false] .p{opacity:.45}
+#v-only[aria-pressed=true]{background:var(--acc);border-color:var(--acc);color:#fff}
 #zoom button{min-width:32px;padding:2px 8px;min-height:28px;color:var(--ink);border-radius:0;margin-left:-1px}
-#zoom button:first-child{border-radius:var(--r) 0 0 var(--r)}
-#zoom button:last-child{border-radius:0 var(--r) var(--r) 0}
+.seg button:first-child{border-radius:var(--r) 0 0 var(--r)}
+.seg button:last-child{border-radius:0 var(--r) var(--r) 0}
 /* the colour scale stands upright like a manometer; the pointers are the curves of the scope */
 #legend{position:absolute;right:10px;top:72px;bottom:20px;width:66px;pointer-events:none;color:var(--s-dim);font-size:13px;line-height:1}
 #legend .unit{position:absolute;right:0;top:-22px}
@@ -112,9 +134,10 @@ kbd{color:var(--dim);font:inherit;font-size:13px}
 #empty .row{pointer-events:auto}
 #empty .row button{flex:none;white-space:nowrap}
 #empty button:not(.primary){color:var(--ink)}
-#scope{grid-column:2;grid-row:2;display:flex;flex-direction:column}
+#scope{grid-area:3/3/4/4;display:flex;flex-direction:column}
 .shead{display:flex;gap:14px;align-items:center;padding:6px 10px 4px 12px;font-size:14px;color:var(--s-dim)}
-#s-title{flex:1;color:var(--s-ink)}
+#s-title{flex:1;color:var(--s-ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.shead>:not(#s-title){flex:none}
 .shead label{display:flex;align-items:center;gap:6px}
 .shead button{min-height:26px;padding:1px 10px;font-size:14px;background:none;color:var(--s-ink);border-color:var(--s-frame)}
 .shead button:hover{background:var(--s-line);border-color:var(--s-acc)}
@@ -122,7 +145,8 @@ kbd{color:var(--dim);font:inherit;font-size:13px}
 #sc{flex:1;width:100%;min-height:0}
 
 /* ---- Inspector: measured values on a screen, settings on the panel ---- */
-#side{grid-row:1;grid-column:3;overflow:auto;display:flex;flex-direction:column;gap:10px;padding:2px 6px 2px 4px;scrollbar-width:thin}
+#right{grid-area:1/5/4/6;display:flex;flex-direction:column;gap:var(--gap)}
+#side{flex:1;min-height:0;overflow:auto;display:flex;flex-direction:column;gap:10px;padding:2px 6px 2px 4px;scrollbar-width:thin}
 #side>*{flex:none}
 #info h4{margin:0 0 2px;font-size:20px;font-weight:700;line-height:1.2}
 #info .d{color:var(--dim);font-size:14px;margin:0 0 6px}
@@ -165,8 +189,10 @@ small.err{color:var(--warn);font-size:14px;grid-column:1/-1}
 #notes{margin-top:4px}
 
 /* ---- Cycle and analysis ---- */
-#cycle{grid-column:3;grid-row:2;border-top:1px solid var(--line);padding:8px 6px 2px 4px;overflow:auto;display:flex;flex-direction:column;gap:7px;scrollbar-width:thin}
-#cycle h2{margin:0;font-size:15px;font-weight:700}
+#cycle{flex:none;max-height:50%;border-top:1px solid var(--line);padding:8px 6px 2px 4px;overflow:auto;scrollbar-width:thin}
+#cycle summary{cursor:pointer;border-radius:var(--r)}
+#cycle h2{display:inline;margin:0;font-size:15px;font-weight:700}
+#c-body{display:flex;flex-direction:column;gap:7px;padding-top:7px}
 #cycle .row{flex:none}
 #cycle .row button{padding:4px 6px;white-space:nowrap}
 #c-res table{width:100%;border-collapse:collapse}
@@ -247,7 +273,7 @@ dialog .ogl select{width:auto}
 .st{align-items:baseline;justify-content:space-between}
 
 /* ---- Messages and tour ---- */
-#toast{position:fixed;left:50%;bottom:calc(clamp(220px,29vh,330px) + 18px);transform:translate(-50%,12px);background:var(--plate);color:var(--ink);padding:8px 10px 8px 16px;border-radius:var(--r);border:1px solid var(--line);box-shadow:0 8px 28px #0005;opacity:0;pointer-events:none;display:flex;align-items:center;gap:14px;transition:opacity .2s ease-out,transform .2s ease-out;z-index:50}
+#toast{position:fixed;left:50%;bottom:calc(var(--hs) + 18px);transform:translate(-50%,12px);background:var(--plate);color:var(--ink);padding:8px 10px 8px 16px;border-radius:var(--r);border:1px solid var(--line);box-shadow:0 8px 28px #0005;opacity:0;pointer-events:none;display:flex;align-items:center;gap:14px;transition:opacity .2s ease-out,transform .2s ease-out;z-index:50}
 #toast.show{opacity:1;transform:translate(-50%,0);pointer-events:auto}
 #toast button{min-height:30px;padding:2px 12px;border-color:var(--acc-t);color:var(--acc-t);background:none;font-weight:650}
 #toast button:hover{background:var(--acc);color:#fff}
@@ -278,5 +304,9 @@ dialog .ogl select{width:auto}
   #run{gap:5px;margin-left:6px}
   #run button{min-width:56px;padding:5px 8px}
   #clock{min-width:112px;padding:0 8px;font-size:15px}
-  #work{grid-template-columns:200px minmax(0,1fr) 290px}
+}
+/* the top bar takes two lines: menus and substance, simulation */
+@media(max-width:1099px){
+  #bar{flex-wrap:wrap;row-gap:6px}
+  #run{margin-left:auto}
 }

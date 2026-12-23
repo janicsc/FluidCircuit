@@ -157,6 +157,8 @@
   const sc = $('#sc'), sx = sc.getContext('2d');
   let W = 0, H = 0, SW = 0, SH = 0, DPR = 1;
   function resize() {
+    const v = { ...view }; fit(); // a drawing that fills the view fills it again in the new size; a view set by hand stays
+    const fitted = ['s', 'ox', 'oy'].every(k => Math.abs(view[k] - v[k]) < 1e-6);
     DPR = window.devicePixelRatio || 1;
     const r = cv.getBoundingClientRect();
     W = r.width; H = r.height;
@@ -164,8 +166,9 @@
     const r2 = sc.getBoundingClientRect();
     SW = r2.width; SH = r2.height;
     sc.width = Math.round(SW * DPR); sc.height = Math.round(SH * DPR);
+    if (fitted) fit(); else Object.assign(view, v);
   }
-  const ro = new ResizeObserver(resize);
+  const ro = new ResizeObserver(() => { resize(); render(0); drawScope(); }); // a new size empties the canvases: draw before they are shown
   ro.observe(cv); ro.observe(sc);
 
   const toWorld = (mx, my) => ({ x: (mx - view.ox) / view.s, y: (my - view.oy) / view.s });
@@ -1089,7 +1092,7 @@
     if (more) more.addEventListener('click', () => { rareOpen = !more.parentNode.open; });
     box.querySelector('#i-more').onclick = () => openEdit(e);
     const tr = box.querySelector('#i-trace');
-    if (tr) { const lbl = () => { tr.textContent = scope.traces.some(t => t.id === e.id) ? 'Remove from scope' : 'Show in scope'; }; lbl(); tr.onclick = () => { toggleTrace(e); lbl(); }; }
+    if (tr) { const lbl = () => { tr.textContent = scope.traces.some(t => t.id === e.id) ? 'Remove from scope' : 'Show in scope'; }; lbl(); tr.onclick = () => { toggleTrace(e); lbl(); if (scope.traces.some(t => t.id === e.id)) panels.open('scope'); }; }
     box.querySelector('#i-del').onclick = () => deleteEls([e]);
   }
   // datasheet parts carry all alternative flow values; only the chosen one is used
@@ -1601,7 +1604,7 @@
       const T = TYPES[e.t];
       items.push(['Edit…', () => openEdit(e)]);
       if (canToggle(e)) items.push([isOn(e) ? (TYPES[e.t].toggle === 'open' ? 'Close' : 'Switch off') : (TYPES[e.t].toggle === 'open' ? 'Open' : 'Switch on'), () => toggle(e)]);
-      if (e.t !== 'wire') items.push([scope.traces.some(t => t.id === e.id) ? 'Remove from scope' : 'Show in scope', () => toggleTrace(e)]);
+      if (e.t !== 'wire') items.push([scope.traces.some(t => t.id === e.id) ? 'Remove from scope' : 'Show in scope', () => { toggleTrace(e); if (scope.traces.some(t => t.id === e.id)) panels.open('scope'); }]);
       items.push([T.pump && T.n === 2 ? 'Reverse direction' : 'Swap ends', () => flip(e)]);
       items.push(['Duplicate', () => duplicate(selection.has(e) ? [...selection] : [e])]);
       items.push(['Delete', () => deleteEls(selection.has(e) ? [...selection] : [e])]);
@@ -1654,6 +1657,7 @@
     if (k === 'Delete' || k === 'Backspace') { deleteEls(selection.size ? [...selection] : hover ? [hover] : []); return; }
     if (k === 'Escape') { if (mode === 'select') selection.clear(); setMode('select'); closeMenus(); return; } // first stop placing, then deselect
     if (k === ' ') { ev.preventDefault(); setRunning(!running); return; }
+    if (!ev.altKey && panels.key(k)) return;
     const pr = PRESETS.find(p => p.key === k.toLowerCase());
     if (pr) { if (pr.id === 'lib') openLibrary(); else setMode(pr.id); }
   });
@@ -1996,7 +2000,8 @@
 <p><b>Substance</b> (top bar): choose what flows through the circuit – one substance per circuit. Pressure and temperature of the supplies and chambers decide whether it is calculated as a <b>gas</b> or a <b>liquid</b>; the state is shown next to the substance and the reason in the inspector. Gases show pressure in mbar absolute (including vacuum), liquids in bar gauge. Parts that do not fit the state, e.g. a turbo pump with water, stay in the circuit greyed out and are left out of the calculation. If a liquid reaches its boiling point, <b>evaporation and condensation</b> are calculated; hover over a point to see the vapour share. Water–glycol, Galden and own liquids have no phase change: there a warning appears instead.</p>
 <p><b>Refrigerator</b>: choose a refrigerant (R134a, propane, CO₂) and connect compressor, condenser, receiver, expansion valve and evaporator to a closed circuit. The receiver holds the filling; Reset starts with the whole circuit at the temperature of the surroundings. The <b>p–h diagram</b> shows the cycle.</p>
 <p>Build a circuit like an electric one: <b>pressure</b> plays the role of voltage, <b>throughput</b> (pV flow, mbar·l/s) that of current, and <b>conductance</b> (l/s) that of electrical conductance – “Ohm's law of vacuum technology”, q = C·Δp. Chambers are capacitors (their volume stores gas), pumps are sinks or sources, the atmosphere is a fixed-pressure source.</p>
-<p><b>Layout</b> – left to right as you work: <b>parts</b> (left) · <b>circuit</b> (centre) · <b>inspector</b> with the values of the selected part (right). Simulation controls sit in the top bar; the scope and the cycle &amp; analysis tools are below the circuit.</p>
+<p><b>Layout</b> – left to right as you work: <b>parts</b> (left) · <b>circuit</b> (centre) · <b>inspector</b> with the values of the selected part (right). Simulation controls sit in the top bar, the scope is below the circuit, and the cycle &amp; analysis tools are at the bottom right (click their title to fold them).</p>
+<p><b>More room</b>: the buttons at the top right of the circuit, or the keys <b>1</b> parts, <b>2</b> scope and <b>3</b> properties, hide and show the panels; <b>0</b> shows the drawing only. Drag the borders between the panels to resize them (keyboard: Tab to a border, arrow keys), double-click a border to reset it. In narrow windows panels fold away by themselves.</p>
 <ul>
 <li><b>Place</b>: pick a part in the list on the left (type in “Find a part…” to filter, or use the Parts library for datasheet parts) – or press its key, then drag on the grid. Pumps are drawn from inlet to outlet. One-terminal parts (chamber, gauge, atmosphere…) start at their connection point.</li>
 <li><b>Connect</b>: ends that meet on the same grid point are joined. Red rings mark unconnected (blanked-off) ends. A part moved with the mouse or Shift+arrows takes its lines along; Ctrl-drag moves it without them, and dragging one end detaches only that end. A valve, pump or fitting dropped on a tube or connection is inserted into it; the total tube length stays the same.</li>
@@ -2113,14 +2118,18 @@
     setMode(presetById(mode) ? mode : 'select'); // a part that does not fit the state is not offered
   }
   function optMenu() {
-    const lbl = (k, s) => (opts[k] ? '✓ ' : ' ') + s;
+    const tick = (on, s) => (on ? '✓ ' : ' ') + s, lbl = (k, s) => tick(opts[k], s);
     const flipOpt = k => () => { opts[k] = !opts[k]; optMenu(); };
     const units = Object.keys(VAC.PRESS_UNITS), auto = compressed() ? 'bar(g)' : 'mbar';
     const press = [['auto', `Automatic (${auto})`], ...units.map(u => [u, u + (/\(g\)/.test(u) ? ' – above the atmosphere' : ' absolute')])];
-    menu('#m-opt', [[lbl('dots', 'Show flow dots'), flipOpt('dots')], [lbl('labels', 'Show labels'), flipOpt('labels')], [lbl('grid', 'Show grid'), flipOpt('grid')], '-',
-      ...(isLiq() ? [] : [{ h: 'Gas pressures in' }, ...press.map(([u, l]) => [(opts.press === u ? '✓ ' : ' ') + l, () => { opts.press = u; try { localStorage.setItem('vacsim.press', u); } catch (_) { /* storage blocked */ } syncPressUnit(); showPressUnit(); }]), '-']),
+    menu('#m-opt', [[tick(panels.shown('tools'), 'Show parts'), () => panels.toggle('tools'), '1'], [tick(panels.shown('scope'), 'Show scope'), () => panels.toggle('scope'), '2'],
+      [tick(panels.shown('side'), 'Show properties'), () => panels.toggle('side'), '3'], [tick(panels.isOnly(), 'Drawing only'), panels.only, '0'], [tick(false, 'Reset panels'), panels.reset], '-',
+      [lbl('dots', 'Show flow dots'), flipOpt('dots')], [lbl('labels', 'Show labels'), flipOpt('labels')], [lbl('grid', 'Show grid'), flipOpt('grid')], '-',
+      ...(isLiq() ? [] : [{ h: 'Gas pressures in' }, ...press.map(([u, l]) => [tick(opts.press === u, l), () => { opts.press = u; try { localStorage.setItem('vacsim.press', u); } catch (_) { /* storage blocked */ } syncPressUnit(); showPressUnit(); }]), '-']),
       [isLiq() ? 'Restart gauge timers' : 'Restart gauge cycle timers', () => { sim.startTimer(); toast('Timers restarted'); }]]);
   }
+  let panels = null;
+  panels = window.initPanels(() => { if (panels) { optMenu(); if (tourI >= 0) placeTour(); } });
   optMenu();
 
   menu('#m-help', [['How it works', () => showText('How it works', HELP, true)], ['Quick tour', () => startTour()]]);
@@ -2825,9 +2834,10 @@
       if (t.pumps.length) R.table([{ label: 'Pump', w: 0.4 }, { label: 'Inlet', w: 0.2, align: 'right' }, { label: 'Outlet', w: 0.2, align: 'right' }, { label: liq ? 'Flow' : 'Throughput', w: 0.2, align: 'right' }], t.pumps);
       if (t.warns.length) { R.h3('Design warnings'); for (const [a, b, rem] of t.warns) R.para(`(!) ${a}: ${b}${rem.length ? ' → ' + rem.join('; ') : ''}`, { color: '#b3261e' }); }
     }
-    if (!(sim.cycle && sim.cycle.steps && sim.cycle.steps.length) && scope.traces.length && sc.width > 0) {
+    if (!(sim.cycle && sim.cycle.steps && sim.cycle.steps.length) && scope.traces.length) {
       R.h3(`Scope (live simulation, t = ${fmtTime(sim.t)})`);
-      { setColours(LIGHT); drawScope(); const im = reportImage(sc); setColours(c0); drawScope(); R.image(im.url, im.w, im.h, 200); }
+      if (!panels.shown('scope')) { DPR = 2; SW = 900; SH = 260; sc.width = SW * DPR; sc.height = SH * DPR; } // hidden: drawn for the report only
+      { setColours(LIGHT); drawScope(); const im = reportImage(sc); setColours(c0); resize(); drawScope(); render(0); R.image(im.url, im.w, im.h, 200); }
     }
     R.h2('Input data');
     R.table([{ label: 'Element', w: 0.22 }, { label: 'Type / part', w: 0.24 }, { label: 'Values', w: 0.54 }],
@@ -3012,6 +3022,7 @@
 
   // ---- Quick tour (skippable, can be replayed from Help) ---------------------------------------------
   const TOUR_KEY = 'vacsim.tour';
+  let tourOpened = false; // “Cycle & analysis” unfolded by the tour
   const TOUR = [
     ['#medium', 'Substance', 'Choose what flows through the circuit, such as air, water or R134a. Pressure and temperature decide whether it is calculated as a gas or a liquid; parts and units follow.'],
     ['#menus', 'Examples and files', 'Examples has ready-made circuits such as a pump-down and vent cycle. File has the results report (CSV, PDF) and save / load.'],
@@ -3022,7 +3033,11 @@
     ['#scope', 'Scope', 'Gauges and sensors are plotted over time. Right-click an element to add it to or remove it from the scope.'],
   ];
   let tourI = -1;
+  const PANEL_OF = { '#tools': 'tools', '#side': 'side', '#cycle': 'side', '#scope': 'scope' }; // hidden panels are shown for their step
   function placeTour() {
+    const cyc = $('#cycle');
+    panels.peek(PANEL_OF[TOUR[tourI][0]] || null);
+    if (TOUR[tourI][0] === '#cycle' && !cyc.open) cyc.open = tourOpened = true;
     const [sel, title, text] = TOUR[tourI], el = $(sel);
     const r = el.getBoundingClientRect(), hl = $('#tour-hl'), card = $('#tour-card');
     Object.assign(hl.style, { left: r.left - 4 + 'px', top: r.top - 4 + 'px', width: r.width + 8 + 'px', height: r.height + 8 + 'px' });
@@ -3037,7 +3052,7 @@
     card.style.left = Math.max(8, Math.min(vw - cw - 8, x)) + 'px'; card.style.top = Math.max(8, Math.min(vh - ch - 8, y)) + 'px';
   }
   function startTour() { if (dlg.open) dlg.close(); closeMenus(); tourI = 0; $('#tour').hidden = false; placeTour(); $('#tour-next').focus(); }
-  function endTour() { tourI = -1; $('#tour').hidden = true; try { localStorage.setItem(TOUR_KEY, '1'); } catch (_) { /* storage unavailable */ } }
+  function endTour() { tourI = -1; $('#tour').hidden = true; panels.peek(null); if (tourOpened) $('#cycle').open = tourOpened = false; try { localStorage.setItem(TOUR_KEY, '1'); } catch (_) { /* storage unavailable */ } }
   $('#tour-next').addEventListener('click', () => { if (tourI >= TOUR.length - 1) endTour(); else { tourI++; placeTour(); } });
   $('#tour-back').addEventListener('click', () => { if (tourI > 0) { tourI--; placeTour(); } });
   $('#tour-skip').addEventListener('click', endTour);
