@@ -209,16 +209,33 @@
     Object.assign(sim, o.m);
     sim.elements = els; hover = null;
     selection = new Set(els.filter(e => ids.has(e.id))); // undo keeps what was selected
+    const text = o.doc || o.old;
+    if (text) { notes = text.notes; $('#notes').textContent = notes; sim.cycle = text.cycle; crun = null; renderCycle(); }
     changed(); syncMedium();
     if (!o.doc) return;
-    sim.cycle = o.doc.cycle; crun = null; renderCycle();
-    notes = o.doc.notes; $('#notes').textContent = notes;
     curProject = o.doc.project;
     scope.traces = [];
     for (const id of o.doc.traces) { const e = els.find(x => x.id === id); if (e) toggleTrace(e); }
     sim.reset(); clearScope(); fit();
   }
+  // Description and cycle belong to parts. Once none of those is left, e.g. after an example was deleted to draw an own circuit, they go too.
+  function dropStale() {
+    const els = sim.elements, steps = (sim.cycle && sim.cycle.steps) || [];
+    const ex = VAC_EXAMPLES.find(x => notes === x.name + ' — ' + x.notes);
+    const left = ex && ex.els.some(a => a.name && els.some(b => b.t === a.t && (b.name === a.name || ['x1', 'y1', 'x2', 'y2'].every(k => a[k] === b[k]))));
+    const noNotes = !!notes && (!els.length || !!ex && !left);
+    const ids = steps.flatMap(s => [...(s.set || []).map(a => a.id), ...(s.until && s.until.kind === 'value' ? [s.until.id] : [])]);
+    const noCycle = steps.length > 0 && (!els.length || ids.length > 0 && !ids.some(id => els.some(e => e.id === id)) ||
+      noNotes && !!ex && !!ex.cycle && ex.cycle.length === steps.length && ex.cycle.every((s, i) => s.name === steps[i].name));
+    if (!noNotes && !noCycle) return null;
+    const old = { notes, cycle: sim.cycle };
+    if (noNotes) { notes = ''; $('#notes').textContent = ''; }
+    if (noCycle) { sim.cycle = { steps: [] }; crun = null; renderCycle(); }
+    return old;
+  }
   function changed() {
+    const old = dropStale(), top = undoStack.length - 1;
+    if (old && top >= 0 && !JSON.parse(undoStack[top]).doc) undoStack[top] = undoStack[top].slice(0, -1) + `,"old":${JSON.stringify(old)}}`; // undo brings them back
     sim.rebuild(true); dirty = true;
     if (syncPhase()) toast(sim.two ? 'Now calculated with evaporation and condensation' : `Now calculated as a ${isLiq() ? 'liquid' : 'gas'} – parts and units follow`);
   }
@@ -2647,6 +2664,7 @@
     scope.traces = [];
     for (const id of d.traces || []) { const e = sim.elements.find(x => x.id === id); if (e) toggleTrace(e); }
     notes = d.notes; $('#notes').textContent = notes;
+    if (dropStale()) dirty = true; // saved before they were removed with the parts
     clearScope(); fit();
     crun = null; renderCycle(); syncMedium(); undoStack = []; redoStack = [];
     if (fixed.length) toast(`${fixed.length} invalid value${fixed.length > 1 ? 's' : ''} of the saved circuit replaced or left out: ${fixed.slice(0, 3).join(', ')}${fixed.length > 3 ? ' …' : ''}`);

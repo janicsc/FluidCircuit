@@ -865,6 +865,24 @@ const KV = {
     }
     ok(!cut.length, 'the top bar with the logo fits from 1100 px window width' + (cut.length ? ' – cut off at ' + cut.join(', ') : ''));
     await p.setViewportSize({ width: 1400, height: 900 });
+    // description and cycle of an example go with its parts, and come back with undo
+    const doc = () => p.evaluate(() => [document.querySelector('#notes').textContent.length > 0, vacsim.sim.cycle.steps.length].join());
+    const full = await doc();
+    await p.focus('#cv'); await p.keyboard.press('Control+a'); await p.keyboard.press('Delete');
+    const gone = await doc();
+    await p.keyboard.press('Control+z');
+    const back = await doc();
+    await p.keyboard.press('Control+y');
+    ok(full === 'true,3' && gone === 'false,0' && back === full && await doc() === gone, `description and cycle go with the parts of an example, undo and redo included (${full} / ${gone} / ${back})`);
+    // a state saved before that: own circuit with the text and the steps of the vacuum example
+    await p.evaluate(() => {
+      const ex = VAC_EXAMPLES[0], src = (id, x, name) => ({ id, t: 'source', x1: x, y1: 160, x2: x, y2: 96, p: 2000, T: 20, name });
+      window.addEventListener('pagehide', () => localStorage.setItem('vacsim.v3', JSON.stringify({ v: 3, speed: 1, doc: { sub: 'water', sel: 'auto', custom: null, Tamb: 20,
+        notes: ex.name + ' — ' + ex.notes, cycle: { steps: ex.cycle.map(s => ({ name: s.name, max: 600, set: [], until: { kind: 'time', s: 1 } })) }, traces: [],
+        elements: [src(101, 96, 'Supply'), { id: 102, t: 'wire', x1: 96, y1: 160, x2: 288, y2: 160 }, src(103, 288, 'Return')] } })));
+    });
+    await p.reload(); await p.waitForTimeout(500);
+    ok(await p.evaluate(() => vacsim.sim.elements.length) === 3 && await doc() === 'false,0', 'a saved own circuit loses the left-over text and steps of an example (' + await doc() + ')');
     const names = () => p.evaluate(() => vacsim.sim.elements.map(e => e.name).filter(Boolean).join(','));
     const want = PUMPDOWN.elements.map(e => e.name).filter(Boolean).join(',');
     await importCircuit(p, Object.assign({ app: 'vacsim' }, PUMPDOWN));
