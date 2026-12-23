@@ -323,6 +323,7 @@ export function liquidThermal(sim: SimState, dt: number) {
     if (e.t === 'lpart' && e.P > 0 && !(Math.abs(e._Q || 0) > 1e-7)) w.push('no flow through this part, so it keeps heating up');
     const cw = e.t === 'lpump' && curveWarn(e, nodes[e._n[1]].p - nodes[e._n[0]].p, fl.rho);
     if (cw) w.push(cw);
+    if (e.t === 'lpump' && e.on && e.kind !== 'positive' && nodes[e._n[0]].p - nodes[e._n[1]].p > 0.02) w.push('the pressure before the pump alone drives more than its max. flow: the pump slows the flow instead of raising the pressure');
     if (u.sat && e._n.some(i => nodes[i].T < u.d.Tt)) w.push(`below the freezing point (${fmtNum(u.d.Tt)} °C) – solid state is not calculated`);
     const D = e.t === 'pipe' || e.t === 'radiator' ? e.dmm / 1000 : e.t === 'lpart' ? e.dch / 1000 : 0;
     if (D && e._Q) { const v = tubeState(e._Q, D, fl).v; if (v > 3) w.push(`velocity ${v.toFixed(1)} m/s > 3 m/s (erosion, noise, pressure surges); ⌀${Math.ceil(D * 1000 * Math.sqrt(v / 3))} mm would bring it below 3 m/s`); }
