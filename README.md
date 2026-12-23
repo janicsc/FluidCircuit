@@ -206,6 +206,7 @@ holds old links to guard this.
 node test/build.test.mjs         # js/core.js matches src/core (needs npm install)
 node test/check-links.test.mjs   # no links to Claude conversations in files, commits and pull requests
 node test/open-pr.test.mjs       # when a workflow opens a pull request, and with which text
+node test/already-tested.test.mjs # when main needs no second test after a merge
 node test/physics.test.js
 node test/drawing.test.js          # moving parts with their lines, inserting parts into tubes
 node test/line-flow.test.js        # flow through connections and leads, shown as moving dots
@@ -226,8 +227,8 @@ Other features: steady state with pump operating points, pump curves in the
 pump dialog, value editing in the side panel, named projects, a kept reference
 run in the scope, and complete keyboard operation of the editor.
 
-`npm test` runs all of them except the Safari test. `BROWSER=firefox` or `BROWSER=webkit` runs the three browser
-suites in another browser (first `npx playwright install firefox webkit`); GitHub runs them in all three. The tool targets desktop PCs; phones are not tested. The browser suite drives the real UI: tour, grouped
+`npm test` runs all of them except the Safari test, several files at the same time (`test/run.mjs`). `BROWSER=firefox` or `BROWSER=webkit` runs the three browser
+suites in another browser (first `npx playwright install firefox webkit`); GitHub runs them in all three with the one-file version, and in Chromium also with the separate files. The tool targets desktop PCs; phones are not tested. The browser suite drives the real UI: tour, grouped
 toolbar and keyboard menus, drawing/undo, edit dialog validation, parts library,
 empty state, every example, substance and state, old files, persistence, reduced motion, keyboard-only editing, projects,
 reference run, WCAG AA text contrast everywhere – and checks the numbers the UI
@@ -249,10 +250,12 @@ npm run build -- --bundle      # also dist/fluidcircuit.html, the whole tool in 
 npm run typecheck
 ```
 
-GitHub runs the tests for every pull request (`.github/workflows/test.yml`). `.github/workflows/pages.yml`
-publishes `main` to GitHub Pages after every change, as the one-file version, so that a browser cannot mix cached files of two versions. `.github/workflows/open-pr.yml` opens a pull request for
-a `claude/` branch when the message of its last commit has the line `Pull-Request: open`. Unfinished branches can be
-tested with Actions > Tests > "Run workflow": failed tests show in the jobs, but the run passes and sends no email.
+GitHub runs the tests for every pull request (`.github/workflows/test.yml`). After a merge `.github/workflows/pages.yml`
+tests `main` and publishes it to GitHub Pages only if the tests pass; if the pull request was tested with exactly this
+content, it is published at once. What gets published is the one-file version, so that a browser cannot mix cached files of
+two versions. `.github/workflows/open-pr.yml` opens a pull request for a `claude/` branch when the message of its last
+commit has the line `Pull-Request: open`. Unfinished branches can be tested with Actions > Tests > "Run workflow": failed
+tests show in the jobs, but the run passes and sends no email.
 
 ## Sources and accuracy
 

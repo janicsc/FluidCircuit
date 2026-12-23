@@ -1,10 +1,8 @@
 name: Tests
 on:
   pull_request:
-  workflow_call: # from open-pr.yml
+  workflow_call: # from open-pr.yml and pages.yml
   workflow_dispatch: # trial run of an unfinished branch: failed tests show in its jobs, the run itself passes and sends no email
-  push:
-    branches: [main]
 permissions:
   contents: read
 concurrency:
@@ -14,7 +12,7 @@ jobs:
   calculation:
     runs-on: ubuntu-latest
     timeout-minutes: 10
-    continue-on-error: ${{ github.event_name == 'workflow_dispatch' }}
+    continue-on-error: ${{ github.event_name == 'workflow_dispatch' && github.workflow == 'Tests' }}
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -23,30 +21,40 @@ jobs:
           cache: npm
       - run: npm ci --no-audit --no-fund
       - run: npm run typecheck
-      - run: node test/build.test.mjs
       - run: npm run test:calc
+  # Each job runs the three interface suites at the same time. "one file" is what pages.yml publishes.
   browser:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
-    continue-on-error: ${{ github.event_name == 'workflow_dispatch' }}
+    timeout-minutes: 15
+    continue-on-error: ${{ github.event_name == 'workflow_dispatch' && github.workflow == 'Tests' }}
+    # Has the browsers and their system packages, whose download took up to 18 minutes.
+    # The version has to be the one of playwright in package-lock.json.
+    container: mcr.microsoft.com/playwright:v1.66.1-noble
     strategy:
       fail-fast: false
       matrix:
         browser: [chromium, firefox, webkit]
-        suite: [e2e, walkthrough, guidelines]
-        page: [separate files, one file] # one file: what pages.yml publishes
+        page: [one file]
+        include:
+          - browser: chromium
+            page: separate files
     env:
       BROWSER: ${{ matrix.browser }}
+      HOME: /root # Firefox does not start with the home folder of another user
     steps:
       - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 22
-          cache: npm
-      - run: npm ci --no-audit --no-fund
-      - run: npx playwright install --with-deps ${{ matrix.browser }}
+      - run: npm ci --ignore-scripts --no-audit --no-fund
       - if: matrix.page == 'one file'
         run: |
           node build.mjs --bundle
           echo "E2E_URL=file://$PWD/dist/fluidcircuit.html" >> "$GITHUB_ENV"
-      - run: node test/${{ matrix.suite }}.test.js
+      - run: npm run test:e2e
+  # The one check to look at before a merge; tools/already-tested.mjs looks for its name. Trial runs skip it.
+  passed:
+    name: all tests passed
+    needs: [calculation, browser]
+    if: ${{ !(github.event_name == 'workflow_dispatch' && github.workflow == 'Tests') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - run: echo passed

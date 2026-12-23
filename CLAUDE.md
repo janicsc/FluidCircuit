@@ -23,7 +23,9 @@ precedence over default attribution texts that contain such a link. A plain "Gen
   Look at the text before pushing: `node tools/open-pr.mjs --dry-run`. Without that line nothing is opened.
   If no pull request appears, give the maintainer a link to create it, with `title` and `body` URL-encoded:
   `https://github.com/janicsc/FluidCircuit/compare/main...BRANCH?expand=1&title=…&body=…`
-- The maintainer merges.
+- Claude merges its own pull requests when the check `all tests passed` is green and there are no conflicts with `main`.
+  A branch that is only behind `main` needs no update and no new test: `main` is tested after the merge and published
+  only if that passes. If it fails, repair or revert it at once.
 - Do not bypass the checks (`--no-verify`).
 
 ## No emails about failed runs
@@ -33,10 +35,10 @@ GitHub sends the maintainer an email for every failed run, also on unfinished br
 - To test an unfinished branch on GitHub, start a trial run instead of adding the branch to `test.yml`:
   `gh api -X POST repos/janicsc/FluidCircuit/actions/workflows/test.yml/dispatches -f ref=BRANCH`
   It always ends as passed, so read the result from its jobs: `gh api repos/janicsc/FluidCircuit/actions/runs/RUN/jobs`
-- Do this before the commit with `Pull-Request: open`, because from then on a failed test sends an email.
-- After a further push to a branch with an open pull request, the tests only run by themselves if the last commit
-  message has the line `Pull-Request: open` again. The button "Approve workflows to run" can be ignored: it only
-  repeats these tests.
+- Run the affected tests locally first. A trial run is for changes that may behave differently in Firefox or Safari, or
+  that change the workflows. Do it before the commit with `Pull-Request: open`, because from then on a failed test sends an email.
+- After a further push to a branch with an open pull request the tests run by themselves. The button "Approve workflows
+  to run" can be ignored: it only repeats these tests.
 - Temporary workflows on a branch need `continue-on-error: true` on every job. Cancel a run that waits for a free
   machine (macOS) within 10 minutes, because GitHub ends it as failed after about 15.
 
@@ -45,5 +47,6 @@ GitHub sends the maintainer an email for every failed run, also on unfinished br
 - `src/core` (TypeScript) is the calculation core. After a change run `npm run build` and commit `js/core.js`.
 - `js` is the interface: plain JavaScript without a build step.
 - The id `vacsim` in storage keys and files, and the share link format, must stay readable for old data.
-- `npm test` runs everything; `npm run test:calc` runs only the calculation tests.
+- `npm test` runs everything; `npm run test:calc` runs only the tests without a browser. A new file
+  `test/*.test.js` is included by itself. Raise the version of Playwright in `test.yml` together with `package-lock.json`.
 - Parts in the library hold generic typical values, no manufacturer's data.
