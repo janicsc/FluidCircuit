@@ -1,7 +1,7 @@
 /* Part types for gases, and the parts that work with gases and liquids (their liquid models: liquid.ts). */
 import { PATM, clamp, fmtBarG, fmtC, fmtNum, fmtP, fmtQ, fmtTime, timerText } from './format.ts';
-import { GASES, T0, flowRegime, gasTube, gasTubeFwd, isoQ, kvQ, orificeC, slm, tubeC, type TubeFlow } from './gas-flow.ts';
-import type { Ctx, CurvePoint, El, Gas, OnePort, Option, Param, PartType, Rows, TwoPort } from './types.ts';
+import { GASES, T0, colebrook, flowRegime, gasTube, gasTubeFwd, isoQ, kvQ, orificeC, slm, tubeC, type TubeFlow } from './gas-flow.ts';
+import type { Bend, BendSum, Ctx, CurvePoint, El, Gas, OnePort, Option, Param, PartType, Rows, TwoPort } from './types.ts';
 
 // Outgassing rates after 1 h (Table X), mbar·l/(s·cm²), and decay exponent.
 export const MATERIALS: Record<string, Option & { q1h: number; a: number }> = {
@@ -32,18 +32,49 @@ TYPES.wire = {
   desc: 'Zero-resistance connection; both ends are the same node.',
 };
 
+// Bends of a pipe: "2x90R60;1x45R30" = two of 90° and one of 45° with 60 and 30 mm radius of the centre line.
+// Returns null if the text is not a list of bends.
+export function parseBends(str: string | undefined): Bend[] | null {
+  const s = String(str || '').trim();
+  if (!s) return [];
+  const out: Bend[] = [];
+  for (const x of s.split(';')) {
+    const m = /^(\d{1,3})x(\d+(?:\.\d+)?)R(\d+(?:\.\d+)?(?:e[-+]?\d+)?)$/.exec(x.trim());
+    const b = m && { n: +m[1], a: +m[2], r: +m[3] };
+    if (!b || b.n < 1 || !(b.a > 0 && b.a <= 180) || !(b.r > 0 && b.r <= 1e6)) return null;
+    out.push(b);
+  }
+  return out;
+}
+/* Loss coefficient of a smooth round bend, Rennels & Hudson, Pipe Flow (2012): r/d ≥ 0.5, angle a ≤ 180°. Their first
+ * term, the wall friction f·α·r/d, is left out: the length of the pipe includes the bends. f: Darcy friction factor. */
+export function bendK(a: number, rd: number, f: number) {
+  const al = a * Math.PI / 180, s = Math.sin(al / 2);
+  return (0.1 + 2.4 * f) * s + 6.6 * f * (Math.sqrt(s) + s) / Math.max(rd, 0.5) ** (4 * al / Math.PI);
+}
+// all bends of a pipe; f at Re = 10⁵, because K is handed to the flow models as a constant
+export function bendsOf(e: El): BendSum {
+  const key = [e.bends, e.dmm, e.rough].join('|');
+  if (e._b && e._bKey === key) return e._b;
+  const sum: BendSum = { a: 0, K: 0, l: 0 }, list = parseBends(e.bends) || [];
+  const f = list.length ? colebrook(1e5, (e.rough == null ? 0.0015 : e.rough) / e.dmm) : 0;
+  for (const b of list) { sum.a += b.n * b.a; sum.K += b.n * bendK(b.a, b.r / e.dmm, f); sum.l += b.n * b.a * Math.PI / 180 * b.r / 1000; }
+  e._bKey = key;
+  return e._b = sum;
+}
+
 export const pipe: TwoPort & {
   /** loss coefficient incl. ends */ Kt(e: El): number;
   calc(e: El, pa: number, pb: number, ctx: Ctx): TubeFlow;
 } = {
   name: 'Pipe / hose', n: 2, key: 'p',
-  params: [P('dmm', 'Inner diameter', 'mm', 40), P('lm', 'Length', 'm', 1),
-    P('K', 'Extra loss coefficient K (bends, fittings)', '', 0), P('ends', 'Include entry + exit loss (0.5 + 1)', '', true, { type: 'bool' }),
-    P('bend', 'Sum of bend angles (molecular)', '°', 0), P('rough', 'Wall roughness', 'mm', 0.0015)],
-  desc: 'Round tube from 10⁻⁶ mbar to several bar. Molecular/transition: Clausing transmission probability with the Knudsen factor of eq. 1.26. Viscous: compressible isothermal flow p₁² − p₂² = G²RT(f·L/D + K + 2 ln p₁/p₂) with Colebrook friction (roughness) and choking. Roughness: PE/PA/PTFE/PU hose ≈ 0.0015 mm, drawn stainless tube ≈ 0.0015–0.015 mm, corrugated bellows hose: add K ≈ 0.5–1 per metre (or more).',
-  Kt(e) { return (e.K || 0) + (e.ends ? 1.5 : 0); },
+  params: [P('dmm', 'Inner diameter', 'mm', 40), P('lm', 'Length (centre line, with bends)', 'm', 1), P('bends', 'Bends', '', undefined, { type: 'bends' }),
+    P('K', 'Extra loss coefficient K', '', 0), P('ends', 'Include entry + exit loss (0.5 + 1)', '', true, { type: 'bool' }),
+    P('bend', 'Additional bend angle, high vacuum only', '°', 0, { hint: 'From before pipes had a list of bends. Set it to 0 once the bends are in the list; a K entered for them as well.' }), P('rough', 'Wall roughness', 'mm', 0.0015)],
+  desc: 'Round tube from 10⁻⁶ mbar to several bar. Molecular/transition: Clausing transmission probability with the Knudsen factor of eq. 1.26. Viscous: compressible isothermal flow p₁² − p₂² = G²RT(f·L/D + K + 2 ln p₁/p₂) with Colebrook friction (roughness) and choking. Roughness: PE/PA/PTFE/PU hose ≈ 0.0015 mm, drawn stainless tube ≈ 0.0015–0.015 mm, corrugated bellows hose: add K ≈ 0.5–1 per metre (or more). Bends: loss coefficient from radius, bore and angle (Rennels & Hudson 2012) in viscous flow and for liquids, 1.33·d per 180° of additional length in molecular flow (1.32).',
+  Kt(e) { return (e.K || 0) + (e.ends ? 1.5 : 0) + bendsOf(e).K; },
   migrate(e) { if (e.d != null && e.dmm == null) { e.dmm = e.d * 10; if (e.l != null) e.lm = e.l / 100; delete e.d; delete e.l; } },
-  calc(e, pa, pb, ctx) { return gasTube(e.dmm / 10, e.lm * 100, this.Kt(e), pa, pb, ctx.gas, e.bend, e.rough == null ? 0.0015 : e.rough); },
+  calc(e, pa, pb, ctx) { return gasTube(e.dmm / 10, e.lm * 100, this.Kt(e), pa, pb, ctx.gas, (e.bend || 0) + bendsOf(e).a, e.rough == null ? 0.0015 : e.rough); },
   flow(e, pa, pb, ctx) { return this.calc(e, pa, pb, ctx).Q; },
   volume(e) { const v = Math.PI * e.dmm * e.dmm / 4 * e.lm / 1000; return [v / 2, v / 2]; },
   label(e) { return `⌀${fmtNum(e.dmm)} mm × ${fmtNum(e.lm)} m`; },

@@ -249,21 +249,51 @@
     params: [],
     desc: "Zero-resistance connection; both ends are the same node."
   };
+  function parseBends(str) {
+    const s = String(str || "").trim();
+    if (!s) return [];
+    const out = [];
+    for (const x of s.split(";")) {
+      const m = /^(\d{1,3})x(\d+(?:\.\d+)?)R(\d+(?:\.\d+)?(?:e[-+]?\d+)?)$/.exec(x.trim());
+      const b = m && { n: +m[1], a: +m[2], r: +m[3] };
+      if (!b || b.n < 1 || !(b.a > 0 && b.a <= 180) || !(b.r > 0 && b.r <= 1e6)) return null;
+      out.push(b);
+    }
+    return out;
+  }
+  function bendK(a, rd, f) {
+    const al = a * Math.PI / 180, s = Math.sin(al / 2);
+    return (0.1 + 2.4 * f) * s + 6.6 * f * (Math.sqrt(s) + s) / Math.max(rd, 0.5) ** (4 * al / Math.PI);
+  }
+  function bendsOf(e) {
+    const key = [e.bends, e.dmm, e.rough].join("|");
+    if (e._b && e._bKey === key) return e._b;
+    const sum2 = { a: 0, K: 0, l: 0 }, list = parseBends(e.bends) || [];
+    const f = list.length ? colebrook(1e5, (e.rough == null ? 15e-4 : e.rough) / e.dmm) : 0;
+    for (const b of list) {
+      sum2.a += b.n * b.a;
+      sum2.K += b.n * bendK(b.a, b.r / e.dmm, f);
+      sum2.l += b.n * b.a * Math.PI / 180 * b.r / 1e3;
+    }
+    e._bKey = key;
+    return e._b = sum2;
+  }
   var pipe = {
     name: "Pipe / hose",
     n: 2,
     key: "p",
     params: [
       P("dmm", "Inner diameter", "mm", 40),
-      P("lm", "Length", "m", 1),
-      P("K", "Extra loss coefficient K (bends, fittings)", "", 0),
+      P("lm", "Length (centre line, with bends)", "m", 1),
+      P("bends", "Bends", "", void 0, { type: "bends" }),
+      P("K", "Extra loss coefficient K", "", 0),
       P("ends", "Include entry + exit loss (0.5 + 1)", "", true, { type: "bool" }),
-      P("bend", "Sum of bend angles (molecular)", "°", 0),
+      P("bend", "Additional bend angle, high vacuum only", "°", 0, { hint: "From before pipes had a list of bends. Set it to 0 once the bends are in the list; a K entered for them as well." }),
       P("rough", "Wall roughness", "mm", 15e-4)
     ],
-    desc: "Round tube from 10⁻⁶ mbar to several bar. Molecular/transition: Clausing transmission probability with the Knudsen factor of eq. 1.26. Viscous: compressible isothermal flow p₁² − p₂² = G²RT(f·L/D + K + 2 ln p₁/p₂) with Colebrook friction (roughness) and choking. Roughness: PE/PA/PTFE/PU hose ≈ 0.0015 mm, drawn stainless tube ≈ 0.0015–0.015 mm, corrugated bellows hose: add K ≈ 0.5–1 per metre (or more).",
+    desc: "Round tube from 10⁻⁶ mbar to several bar. Molecular/transition: Clausing transmission probability with the Knudsen factor of eq. 1.26. Viscous: compressible isothermal flow p₁² − p₂² = G²RT(f·L/D + K + 2 ln p₁/p₂) with Colebrook friction (roughness) and choking. Roughness: PE/PA/PTFE/PU hose ≈ 0.0015 mm, drawn stainless tube ≈ 0.0015–0.015 mm, corrugated bellows hose: add K ≈ 0.5–1 per metre (or more). Bends: loss coefficient from radius, bore and angle (Rennels & Hudson 2012) in viscous flow and for liquids, 1.33·d per 180° of additional length in molecular flow (1.32).",
     Kt(e) {
-      return (e.K || 0) + (e.ends ? 1.5 : 0);
+      return (e.K || 0) + (e.ends ? 1.5 : 0) + bendsOf(e).K;
     },
     migrate(e) {
       if (e.d != null && e.dmm == null) {
@@ -274,7 +304,7 @@
       }
     },
     calc(e, pa, pb, ctx) {
-      return gasTube(e.dmm / 10, e.lm * 100, this.Kt(e), pa, pb, ctx.gas, e.bend, e.rough == null ? 15e-4 : e.rough);
+      return gasTube(e.dmm / 10, e.lm * 100, this.Kt(e), pa, pb, ctx.gas, (e.bend || 0) + bendsOf(e).a, e.rough == null ? 15e-4 : e.rough);
     },
     flow(e, pa, pb, ctx) {
       return this.calc(e, pa, pb, ctx).Q;
@@ -2905,6 +2935,9 @@
     opening,
     parseCurve,
     curveS,
+    parseBends,
+    bendK,
+    bendsOf,
     liqKv,
     // simulation
     Sim,

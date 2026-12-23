@@ -50,7 +50,7 @@ for (let n = 0; n < 60; n++) {
   const els = Array.from({ length: Math.floor(R() * 25) }, (_, i) => {
     const t = pick(Object.keys(TYPES)), e = { id: 1000 - i, t };
     for (const k of ['x1', 'y1', 'x2', 'y2']) e[k] = R() < 0.05 ? R() * 100 : 16 * Math.floor(R() * 80 - 40);
-    for (const p of TYPES[t].params) if (R() < 0.9) e[p.k] = R() < 0.4 ? p.def : p.type === 'bool' ? R() < 0.5 : p.type === 'enum' ? pick(Object.keys(p.opts)) : p.type === 'curve' ? '1000:15; 1:3' : p.type === 'optnum' && R() < 0.3 ? null : (R() - 0.3) * 10 ** Math.floor(R() * 30 - 15);
+    for (const p of TYPES[t].params) if (p.type === 'bends') { if (R() < 0.3) e[p.k] = '2x90R60;1x45R30.5'; } else if (R() < 0.9) e[p.k] = R() < 0.4 ? p.def : p.type === 'bool' ? R() < 0.5 : p.type === 'enum' ? pick(Object.keys(p.opts)) : p.type === 'curve' ? '1000:15; 1:3' : p.type === 'optnum' && R() < 0.3 ? null : (R() - 0.3) * 10 ** Math.floor(R() * 30 - 15);
     if (R() < 0.5) e.name = pick(['V1', 'Kühler 2 “groß”', '真空', '🧊', '<b>x</b>', 'a'.repeat(50)]);
     if (R() < 0.1) e.part = 'My pump';
     return e;

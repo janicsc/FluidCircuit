@@ -172,7 +172,7 @@
     if (h.t === 'pipe') { // together as long as before; bends and end losses stay in the first piece
       const l = h.lm;
       h.lm = +(l * a / (a + b)).toPrecision(4); rest.lm = +(l - h.lm).toPrecision(6);
-      Object.assign(rest, { K: 0, bend: 0, ends: false });
+      Object.assign(rest, { K: 0, bend: 0, bends: undefined, ends: false });
     }
     const i = elements.indexOf(h) + 1;
     return [...elements.slice(0, i), rest, ...elements.slice(i)];

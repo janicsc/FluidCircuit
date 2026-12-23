@@ -166,6 +166,12 @@ kbd{color:var(--dim);font:inherit;font-size:13px}
 #info-edit .f .u{color:var(--dim)}
 #info-edit input[type=text],#info-edit select{font-size:15px;padding:3px 7px}
 #info-edit input[type=checkbox]{justify-self:end;width:20px;height:20px}
+.bends{display:grid;gap:6px;grid-column:1/-1}
+.bends .bd{display:grid;grid-template-columns:1fr 1fr 1fr auto;gap:6px;align-items:end}
+.bends .bd label{display:grid;gap:2px;font-size:13px;min-width:0}
+.bends .bd input{width:100%;min-width:0;box-sizing:border-box}
+.bends .bd button{padding:3px 9px}
+.bends [data-add]{justify-self:start}
 #info-edit .acts{display:flex;gap:6px;flex-wrap:wrap;margin-top:4px}
 #info-edit .acts button{flex:1}
 small.err{color:var(--warn);font-size:14px;grid-column:1/-1}
