@@ -881,7 +881,7 @@ const KV = {
     await p.click('#i_curve'); await p.waitForTimeout(200);
     ok((await lp()).vis === 'H0,Qmax', 'centrifugal pump without a curve: head and maximum flow only');
     await p.selectOption('#f_curve [data-ax=x]', 'psi');
-    await cell(1, 1).evaluate(i => { const d = new DataTransfer(); d.setData('text', '5\t4,6\n10\t3,8\n15\t2,4\n18\t1,2\n20\t0'); i.dispatchEvent(new ClipboardEvent('paste', { clipboardData: d, bubbles: true, cancelable: true })); });
+    await cell(1, 1).evaluate(i => { const d = new DataTransfer(); d.setData('text', '5\t4,6\n10\t3,8\n15\t2,4\n18\t1,2\n20\t0'); const ev = new Event('paste', { bubbles: true, cancelable: true }); Object.defineProperty(ev, 'clipboardData', { value: d }); i.dispatchEvent(ev); }); // Firefox drops the data given to a new ClipboardEvent
     let q = await lp();
     ok(q.c === 'psi:l/min; 5:4.6; 10:3.8; 15:2.4; 18:1.2; 20:0' && q.vis === '' && q.l === 'Q(p) ≤ 4.6 l/min', 'pump curve pasted from a spreadsheet in psi, single values hidden: ' + q.c);
     await p.click('#dlg menu button[value=ok]');
