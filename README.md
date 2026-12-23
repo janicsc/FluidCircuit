@@ -197,6 +197,7 @@ holds old links to guard this.
 ```
 node test/build.test.mjs         # js/core.js matches src/core (needs npm install)
 node test/check-links.test.mjs   # no links to Claude conversations in files, commits and pull requests
+node test/open-pr.test.mjs       # when a workflow opens a pull request, and with which text
 node test/physics.test.js
 node test/drawing.test.js          # moving parts with their lines, inserting parts into tubes
 node test/circuit-file.test.js     # files from outside: invalid or manipulated content
@@ -240,7 +241,8 @@ npm run typecheck
 ```
 
 GitHub runs the tests for every pull request (`.github/workflows/test.yml`). `.github/workflows/pages.yml`
-publishes `main` to GitHub Pages after every change.
+publishes `main` to GitHub Pages after every change. `.github/workflows/open-pr.yml` opens a pull request for
+a `claude/` branch when the message of its last commit has the line `Pull-Request: open`.
 
 ## Sources and accuracy
 
