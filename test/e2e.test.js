@@ -677,6 +677,13 @@ const KV = {
     ok(await p.$eval('#dlg', d => d.open) && await p.getAttribute('.u-v', 'aria-invalid') === 'true', 'cycle: a unit that does not fit is marked and not saved');
     await p.click('[data-a=cancel]');
 
+    // the list of bends takes units as well
+    await menuItem(p, 'Examples', 'Rough pump-down');
+    await p.evaluate(() => vacsim.select(vacsim.sim.elements.find(e => e.t === 'pipe'))); await p.waitForTimeout(200);
+    await p.click('#info-edit [data-add]'); await p.fill('#info-edit [data-k=r]', '12 cm'); await p.press('#info-edit [data-k=r]', 'Enter'); await p.waitForTimeout(100);
+    ok(/R120$/.test(await p.evaluate(() => vacsim.sim.elements.find(e => e.t === 'pipe').bends)) && await p.inputValue('#info-edit [data-k=r]') === '120', 'bend radius: 12 cm is 120 mm');
+    await importCircuit(p, PUMPDOWN);
+
     // saving under an existing name can be undone
     const saved = () => p.evaluate(() => JSON.parse(localStorage.getItem('vacsim.projects')).map(x => x.name + ':' + x.state.doc.elements.length).join());
     const save = async () => { await p.focus('#cv'); await p.keyboard.press('Control+s'); await p.waitForSelector('#pj-n'); await p.fill('#pj-n', 'Lesson 1'); await p.press('#pj-n', 'Enter'); await p.waitForTimeout(100); };

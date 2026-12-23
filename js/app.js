@@ -1047,12 +1047,13 @@
     const fail = (inp, msg) => { inp.setAttribute('aria-invalid', msg ? 'true' : 'false'); er.textContent = msg; er.hidden = !msg; };
     box._sums = sums;
     box.addEventListener('change', ev => {
-      const inp = ev.target, i = +inp.dataset.i, k = inp.dataset.k, v = parseNum(inp.value), l = VAC.parseBends(e.bends) || [];
+      const inp = ev.target, i = +inp.dataset.i, k = inp.dataset.k, { v, err } = parseField(inp.value, F.find(x => x[0] === k)[2]), l = VAC.parseBends(e.bends) || [];
       if (!l[i] || l[i][k] === v) { if (l[i]) fail(inp, ''); return; }
-      const msg = v == null ? 'Enter a number' : k === 'n' ? (Number.isInteger(v) && v >= 1 && v <= 999 ? '' : 'Whole number from 1 to 999')
+      const msg = v == null ? err || 'Enter a number' : k === 'n' ? (Number.isInteger(v) && v >= 1 && v <= 999 ? '' : 'Whole number from 1 to 999')
         : k === 'a' ? (v > 0 && v <= 180 ? '' : 'More than 0 and at most 180°; enter a coil as several bends') : v >= e.dmm / 2 && v <= 1e6 ? '' : `At least half the diameter (${fmtNum(e.dmm / 2)} mm)`;
       fail(inp, msg);
       if (msg) return;
+      if (/[a-z°]/i.test(inp.value)) inp.value = v; // typed with a unit
       l[i][k] = v; apply(l);
       sums();
     });
