@@ -18,11 +18,22 @@ export function fmtNum(x: number) {
 }
 const SUP: Record<string, string> = { '-': '⁻', 0: '⁰', 1: '¹', 2: '²', 3: '³', 4: '⁴', 5: '⁵', 6: '⁶', 7: '⁷', 8: '⁸', 9: '⁹' };
 const supNum = (s: string) => String(+s).split('').map(c => SUP[c] || c).join('');
+// Units in which pressures of gases are shown: f mbar per unit, counted from ref (gauge pressures: from the atmosphere)
+export const PRESS_UNITS: Record<string, { f: number; ref: number }> = { mbar: { f: 1, ref: 0 }, 'bar(g)': { f: 1000, ref: PATM }, Pa: { f: 0.01, ref: 0 }, Torr: { f: 1.333224, ref: 0 }, 'psi(g)': { f: 68.94757, ref: PATM } };
+let unit = 'mbar';
+export const pressUnit = () => unit;
+export function setPressUnit(u: string) { if (PRESS_UNITS[u]) unit = u; }
+export const toPress = (p: number) => (unit === 'mbar' ? p : (p - PRESS_UNITS[unit].ref) / PRESS_UNITS[unit].f);
+export const fromPress = (x: number) => (unit === 'mbar' ? x : x * PRESS_UNITS[unit].f + PRESS_UNITS[unit].ref);
+/** Pressure of a gas, given in mbar absolute */
 export function fmtP(p: number) {
-  if (!(p > 0)) return '0 mbar';
-  if (p >= 0.1 && p < 1e4) return (p >= 10 ? p.toFixed(0) : p.toPrecision(2)) + ' mbar';
-  const [m, ex] = p.toExponential(1).split('e');
-  return m + '·10' + supNum(ex) + ' mbar';
+  if (unit === 'bar(g)') return fmtBarG((p - PATM) / 1000);
+  const x = toPress(p);
+  if (unit === 'psi(g)') return fix(x, Math.abs(x) >= 100 ? 0 : 1) + ' psi(g)';
+  if (!(x > 0)) return '0 ' + unit;
+  if (x >= 0.1 && x < (unit === 'Pa' ? 1e6 : 1e4)) return (x >= 10 ? x.toFixed(0) : x.toPrecision(2)) + ' ' + unit;
+  const [m, ex] = x.toExponential(1).split('e');
+  return m + '·10' + supNum(ex) + ' ' + unit;
 }
 export const fmtC = (c: number) => fmtNum(c) + ' l/s';
 export const fmtQ = (q: number) => fmtNum(q) + ' mbar·l/s';

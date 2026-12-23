@@ -401,14 +401,14 @@ const KV = {
     // steam table: at 150 °C water is liquid above 4.76 bar
     ok(await p.evaluate(() => vacsim.sim.domain) === 'gas' && /4\.76 bar abs/.test(await p.textContent('#state-why')), 'at 150 °C water at 4 bar absolute is steam; the reason names the vapour pressure 4.76 bar');
     await p.evaluate(() => vacsim.select(vacsim.sim.elements[0])); await p.waitForTimeout(250);
-    ok(await p.inputValue('#i_p') === '4013', 'gas: the same pressure is shown in mbar absolute');
-    await p.fill('#i_p', '6000'); await p.press('#i_p', 'Enter'); await p.waitForTimeout(400);
+    ok(await p.inputValue('#i_p') === '3', 'gas above atmospheric pressure without a pump: shown in bar gauge as well');
+    await p.fill('#i_p', '6000 mbar(a)'); await p.press('#i_p', 'Enter'); await p.waitForTimeout(400);
     ok(await p.evaluate(() => vacsim.sim.domain) === 'liquid' && await p.inputValue('#i_p') === '4.987', 'raising it above the vapour pressure makes it liquid, the field follows in bar gauge');
     ok(await p.textContent('#state') === 'liquid + vapour' && await p.evaluate(() => vacsim.sim.two), 'the badge says that the water evaporates on its way to the open drain');
     await p.focus('#cv'); await p.keyboard.press('Control+z'); await p.waitForTimeout(200);
     ok(await p.evaluate(() => vacsim.sim.domain === 'gas' && vacsim.sim.elements[0].p === 4013), 'Undo restores pressure and state');
     // the same change in the edit dialog rebuilds its fields
-    await p.evaluate(() => vacsim.edit(vacsim.sim.elements[0])); await p.fill('#f_p', '6000'); await p.press('#f_p', 'Tab'); await p.waitForTimeout(200);
+    await p.evaluate(() => vacsim.edit(vacsim.sim.elements[0])); await p.fill('#f_p', '4.987'); await p.press('#f_p', 'Tab'); await p.waitForTimeout(200);
     ok(await p.inputValue('#f_p') === '4.987', 'edit dialog: units follow the state too');
     await p.keyboard.press('Escape');
     // own liquid
@@ -954,6 +954,20 @@ const KV = {
     ok(Math.abs(await p.evaluate(() => vacsim.sim.elements.find(x => x.t === 'relief').pset) - 7013) < 0.01 && /6 bar above/.test(await p.textContent('#i_pset-hint')), 'a gauge pressure can be typed for a gas, the hint shows it');
     await menuItem(p, 'Examples', 'Closed cooling loop'); await p.waitForTimeout(400);
     ok(/W\/K/.test(await info('radiator')) && await p.evaluate(() => !vacsim.sim.elements.some(e => e.warn)), 'cooling loop with a radiator runs without a warning');
+    // compressed air in bar above the atmosphere
+    await menuItem(p, 'Examples', 'Compressed air'); await p.waitForTimeout(400);
+    ok(/bar\(g\)/.test(await info('regulator')) && await p.inputValue('#i_pset') === '5' && await p.textContent('#legend .unit') === 'bar(g)', 'compressed air: pressures and fields in bar(g)');
+    await p.fill('#i_pset', '4'); await p.press('#i_pset', 'Enter');
+    ok(await p.evaluate(() => vacsim.sim.elements.find(x => x.t === 'regulator').pset) === 5013, 'a set pressure entered in bar(g) is stored in mbar absolute');
+    await p.click('text=Edit cycle…');
+    ok(await p.locator('#dlg .u-v').first().inputValue() === '4', 'cycle: target in bar(g)');
+    await p.locator('#dlg .u-v').first().fill('3.5'); await p.click('#dlg [data-a="save"]');
+    ok(await p.evaluate(() => vacsim.sim.cycle.steps[0].until.v) === 4513, 'cycle: target stored in mbar absolute');
+    await menuItem(p, 'Options', 'psi(g)'); await p.waitForTimeout(250);
+    ok(/116 psi\(g\)/.test(await p.textContent('#info-live')), 'Options: another unit');
+    await menuItem(p, 'Options', 'Automatic');
+    await menuItem(p, 'Examples', 'Vacuum chamber'); await p.waitForTimeout(300);
+    ok(/mbar/.test(await info('chamber')) && await p.textContent('#legend .unit') === 'mbar', 'vacuum circuits stay in mbar absolute');
     ok(!p.errs.length, 'no console errors (parts and hints) ' + p.errs.join(' | '));
     await p.context().close();
   }

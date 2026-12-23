@@ -45,7 +45,7 @@
     {
       id: 'air', name: 'Compressed air: regulator, valve and cylinder volume',
       notes: 'Shop air at 8 bar (gauge) → pressure regulator 5 bar → 3/2 valve → 5 m tube with 4 mm bore → a volume of 0.5 l, like the chamber of a pneumatic cylinder. Click the 3/2 valve to fill the volume, click it again to vent it through port 3. ' +
-        'Run cycle measures both times. Pressures of gases are absolute here: 1013 mbar is the atmosphere. Compare tube sizes with “Compare variants…”.',
+        'Run cycle measures both times. Pressures are shown above the atmosphere, bar(g), as on a gauge; Options offers other units. Compare tube sizes with “Compare variants…”.',
       els: [
         E('source', 2, 8, 2, 4, { p: barg(8), name: 'Shop air' }),
         E('regulator', 2, 8, 8, 8, { pset: barg(5), droop: 300, spec: 'iso', C: 5, b: 0.4, name: 'Regulator' }),
@@ -58,8 +58,8 @@
       ],
       scope: ['Line', 'Cylinder pressure'],
       cycle: [
-        { name: 'Fill to 5 bar abs', set: [['Valve', true]], until: { kind: 'value', el: 'Cylinder pressure', op: '>', v: 5000 } },
-        { name: 'Vent to 1.1 bar abs', set: [['Valve', false]], until: { kind: 'value', el: 'Cylinder pressure', op: '<', v: 1100 } },
+        { name: 'Fill to 4 bar', set: [['Valve', true]], until: { kind: 'value', el: 'Cylinder pressure', op: '>', v: barg(4) } },
+        { name: 'Vent to 0.1 bar', set: [['Valve', false]], until: { kind: 'value', el: 'Cylinder pressure', op: '<', v: barg(0.1) } },
       ],
     },
     {

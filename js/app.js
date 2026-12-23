@@ -21,7 +21,7 @@
   let drag = null;
   let nextId = 1;
   const reduceMotion = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
-  const opts = { dots: !reduceMotion, labels: true, grid: true }; // moving flow dots off when the user asked for less motion
+  const opts = { dots: !reduceMotion, labels: true, grid: true, press: 'auto' }; // moving flow dots off when the user asked for less motion
   let notes = '';
   let undoStack = [], redoStack = [];
   let dirty = true;
@@ -116,7 +116,20 @@
   let C = lightMode.matches ? LIGHT : DARK;
 
   // ---- Pressure colours ----------------------------------------------------
-  const hueOf = p => 270 * (1 - clamp((Math.log10(Math.max(p, 1e-14)) + 10) / 13, 0, 1));
+  // Unit for the pressures of gases (Options). Automatic: compressed-air circuits in bar above the atmosphere, others in mbar absolute
+  const gaugeUnit = () => /\(g\)$/.test(VAC.pressUnit());
+  try { opts.press = localStorage.getItem('vacsim.press') || 'auto'; } catch (_) { /* storage blocked */ }
+  const compressed = () => !isLiq() && !sim.elements.some(e => TYPES[e.t].pump && !e._off) && sim.elements.some(e => (e.t === 'source' ? e.p : e.t === 'chamber' ? e.p0 : 0) > 2000);
+  function syncPressUnit() { // true if it changed
+    const u = opts.press === 'auto' ? (compressed() ? 'bar(g)' : 'mbar') : opts.press;
+    if (u === VAC.pressUnit()) return false;
+    VAC.setPressUnit(u); return true;
+  }
+  // a value with the unit “mbar” (pressure of a gas) in the unit it is shown in
+  const shownUnit = u => (u === 'mbar' ? VAC.pressUnit() : u);
+  const shown = (v, u) => (u === 'mbar' && typeof v === 'number' ? +VAC.toPress(v).toPrecision(8) : v);
+  const prange = { lo: PATM, hi: PATM + 1000 }; // gauge pressures: linear scale over the pressures in the circuit
+  const hueOf = p => gaugeUnit() ? 270 * (1 - clamp((p - prange.lo) / (prange.hi - prange.lo), 0, 1)) : 270 * (1 - clamp((Math.log10(Math.max(p, 1e-14)) + 10) / 13, 0, 1));
   const pcol = (p, a) => `hsl(${hueOf(p).toFixed(0)} 85% ${C.light(hueOf(p))}%${a != null ? ' / ' + a : ''})`;
   const trange = { lo: 18, hi: 22 };
   const thue = t => 235 * (1 - clamp((t - trange.lo) / (trange.hi - trange.lo), 0, 1));
@@ -124,6 +137,10 @@
   const tOf = (e, i = 0) => (sim.net && e._n ? sim.net.nodes[e._n[i]].T : 20);
   const ncol = (e, i, a) => (isLiq() ? tcol(tOf(e, i), a) : pcol(pOf(e, i), a));
   function updateTRange() {
+    if (!isLiq() && sim.net && gaugeUnit()) {
+      const l = sim.net.nodes.filter(x => x.conn).map(x => x.p);
+      prange.lo = Math.min(PATM, ...l); prange.hi = Math.max(PATM + 100, ...l);
+    }
     if (!isLiq() || !sim.net) return;
     let lo = Infinity, hi = -Infinity;
     for (const n of sim.net.nodes) { lo = Math.min(lo, n.T); hi = Math.max(hi, n.T); }
@@ -156,11 +173,13 @@
   const sup = n => String(n).replace(/./g, c => '⁰¹²³⁴⁵⁶⁷⁸⁹'['0123456789'.indexOf(c)] || (c === '-' ? '⁻' : c));
 
   // ---- Element helpers -----------------------------------------------------
+  // usual sizes for liquids and compressed air; the standard values of the parts are those of vacuum lines
+  const usual = t => (isLiq() ? { pipe: { dmm: 10 } } : gaugeUnit() ? { pipe: { dmm: 6 }, valve: { dmm: 6, lmm: 20 }, chamber: { V: 2 } } : {})[t];
   function newElement(preset, x1, y1, x2, y2) {
     const T = TYPES[preset.t];
     const e = { id: nextId++, t: preset.t, x1, y1, x2, y2 };
     for (const p of T.params) e[p.k] = p.def;
-    Object.assign(e, preset.p || {});
+    Object.assign(e, icon ? {} : usual(preset.t), preset.p || {});
     return e;
   }
   function geom(e) {
@@ -248,6 +267,7 @@
     const old = dropStale(), top = undoStack.length - 1;
     if (old && top >= 0 && !JSON.parse(undoStack[top]).doc) undoStack[top] = undoStack[top].slice(0, -1) + `,"old":${JSON.stringify(old)}}`; // undo brings them back
     sim.rebuild(true); dirty = true;
+    if (syncPressUnit() && !isLiq()) { showPressUnit(); toast(`Pressures are now shown in ${gaugeUnit() ? VAC.pressUnit() + ', above the atmosphere' : VAC.pressUnit() + ' absolute'} – choose another unit under Options`); }
     if (syncPhase()) toast(sim.two ? 'Now calculated with evaporation and condensation' : `Now calculated as a ${isLiq() ? 'liquid' : 'gas'} – parts and units follow`);
   }
 
@@ -841,18 +861,20 @@
   function axisFor(unit, traces) {
     let lo = Infinity, hi = -Infinity;
     for (const tr of traces) for (const v of tr.v) if (isFinite(v) && (unit !== 'mbar' || v > 0)) { lo = Math.min(lo, v); hi = Math.max(hi, v); }
-    if (unit === 'mbar') {
+    const g = unit === 'mbar' ? VAC.toPress : v => v; // the axis is drawn in the unit shown
+    if (unit === 'mbar' && !gaugeUnit()) {
+      lo = g(lo); hi = g(hi);
       if (!isFinite(lo)) { lo = 1e-3; hi = 1e3; }
       let y0 = Math.floor(Math.log10(lo)), y1 = Math.ceil(Math.log10(hi));
       if (y1 - y0 < 2) { y0 -= 1; y1 += 1; }
-      y0 = Math.max(y0, -14); y1 = Math.min(y1, 5);
-      return { log: true, lo: y0, hi: y1, f: v => Math.log10(v) };
+      y0 = Math.max(y0, -14); y1 = Math.min(y1, 7);
+      return { log: true, lo: y0, hi: y1, f: v => Math.log10(g(v)) };
     }
-    if (!isFinite(lo)) { lo = 0; hi = 1; }
+    if (isFinite(lo)) { lo = g(lo); hi = g(hi); } else { lo = 0; hi = 1; }
     const top = Math.max(Math.abs(lo), Math.abs(hi)), small = unit === 'sl/min' && top > 0; // gas flows may be tiny
     if (hi - lo < (small ? 1e-6 * top : 1e-6)) { const d = small ? top / 2 : 0.5; lo -= d; hi += d; }
     const st = niceStep(hi - lo, 4);
-    return { log: false, lo: Math.floor(lo / st) * st, hi: Math.ceil(hi / st) * st, st, f: v => v };
+    return { log: false, lo: Math.floor(lo / st) * st, hi: Math.ceil(hi / st) * st, st, f: g };
   }
   function drawScope() {
     const c = sx;
@@ -869,13 +891,13 @@
     const Yf = ax => v => Tp + (1 - (ax.f(v) - ax.lo) / (ax.hi - ax.lo)) * ph;
     c.font = '10px "IBM Plex Mono", monospace'; c.textBaseline = 'middle';
     axes.forEach((ax, k) => {
-      const Y = Yf(ax), right = k === 1;
+      const right = k === 1, Y = u => Tp + (1 - (u - ax.lo) / (ax.hi - ax.lo)) * ph; // u: value on the axis
       c.textAlign = right ? 'left' : 'right';
       const lab = v => (ax.log ? '10' + sup(v) : fmtNum(v) + (k === 0 && v === ax.lo ? '' : ''));
       if (ax.log) {
         const dstep = ph / (ax.hi - ax.lo) < 16 ? 2 : 1;
         for (let d = ax.lo; d <= ax.hi; d += dstep) {
-          const y = Y(10 ** d);
+          const y = Y(d);
           if (!right) { c.strokeStyle = C.rule; c.lineWidth = 1; c.beginPath(); c.moveTo(L, y); c.lineTo(L + pw, y); c.stroke(); }
           c.fillStyle = C.axis; c.fillText(lab(d), right ? L + pw + 6 : L - 6, y);
         }
@@ -887,7 +909,7 @@
         }
       }
       c.save(); c.fillStyle = C.axis; c.translate(right ? SW - 8 : 10, Tp + ph / 2); c.rotate(-Math.PI / 2); c.textAlign = 'center';
-      c.fillText((units[k] === 'bar' ? 'bar(g)' : units[k]) || (isLiq() ? '°C' : 'mbar'), 0, 0); c.restore();
+      c.fillText((units[k] === 'bar' ? 'bar(g)' : shownUnit(units[k])) || (isLiq() ? '°C' : shownUnit('mbar')), 0, 0); c.restore();
     });
     // time axis
     c.textAlign = 'center'; c.textBaseline = 'top';
@@ -996,6 +1018,8 @@
 
   // ---- Info panel ---------------------------------------------------------------------
   let infoTimer = 0;
+  // compressed air: standard litres as on a flow meter, vacuum: throughput
+  const gasFlowRow = (name, q) => (gaugeUnit() ? ['Flow', gasFlow(VAC.slmOf(q, sim.ctx))] : [name, fmtQ(q)]);
   function infoRows(e) {
     const T = TYPES[e.t];
     const pa = pOf(e, 0), pb = T.n === 2 ? pOf(e, 1) : null;
@@ -1029,13 +1053,14 @@
     } else if (T.n === 2) {
       const pump = T.pump;
       rows.push([pump ? 'p inlet' : 'p₁', fmtP(pa)], [pump ? 'p outlet' : 'p₂', fmtP(pb)]);
-      if (T.flow) rows.push(['Throughput', fmtQ(Math.abs(Q) < 1e-13 * Math.max(pa, pb) ? 0 : Q)]) /* rounding */;
+      if (T.flow) rows.push(gasFlowRow('Throughput', Math.abs(Q) < 1e-13 * Math.max(pa, pb) ? 0 : Q)) /* rounding */;
     } else {
       rows.push(['Pressure', fmtP(pa)]);
       if (e.t === 'gauge') { rows.push(['Reading', T.read(e, pa, sim.ctx).txt]); const tm = T.timer(e, sim.ctx); if (tm) rows.push(['Cycle timer', tm.slice(2)]); }
-      else if (T.flow && e.t !== 'chamber') rows.push([T.pump ? 'Pumped' : 'Gas flow', fmtQ(Math.abs(Q))]);
+      else if (T.flow && e.t !== 'chamber') rows.push(gasFlowRow(T.pump ? 'Pumped' : 'Gas flow', Math.abs(Q)));
     }
     if (sim.two && sim._st) { if (T.n === 2 && T.two) rows.push(...VAC.phase.infoTwo(e, pa, pb, sim)); else if (T.info1) rows.push(...T.info1(e, sim._st[e._n[0]])); } else if (T.info && !(isLiq() && T.n === 1)) { const c = sim.ctx, M = VAC.modelOf(T, c); rows.push(...M.info(e, pa, pb, Q, c)); }
+    if (gaugeUnit() && !isLiq()) { const i = rows.findIndex(r => r[0] === 'Flow'), j = rows.findLastIndex(r => r[0] === 'Flow'); if (j > i) rows.splice(j, 1); } // pipes and valves list it themselves too
     if (e.t !== 'wire') { const st = stateText(e._n ? e._n[0] : 0); if (st) rows.push(['State of substance', st]); }
     return rows;
   }
@@ -1062,7 +1087,7 @@
   for (const t of ['check', 'regulator', 'relief']) SPEC_KEYS[t] = { iso: ['C', 'b'], kv: ['Kv'], cv: ['Cv'], dia: ['deq'] };
   // a pump curve replaces the single values; otherwise only those of the chosen type count
   const PUMP_KEYS = { H0: 'centrifugal', Qmax: 'centrifugal', Qset: 'positive', prelief: 'positive' };
-  const usedParam = (e, p) => { if (e.t === 'lpump' && PUMP_KEYS[p.k]) return !e.curve && PUMP_KEYS[p.k] === e.kind; if (e.t === 'rotary' && p.k === 'S') return !e.curve; if (e.t === 'evaporator' && ['T0', 'C', 'UAi', 'load'].includes(p.k)) return e.med !== 'fixed'; if (e.t === 'evaporator' && p.k === 'Tm') return e.med === 'fixed'; if (e.sw === false && (p.k === 'pos' || (p.k === 'open' && e.open))) return false; if (e.t === 'gauge' && p.k === 'fs') return e.kind === 'cdg'; if (e.t === 'gauge' && isLiq() && (p.k === 'target' || p.k === 'tdir')) return false; if (isLiq() && ((e.t === 'orifice' && p.k === 'cd') || (e.t === 'pipe' && p.k === 'bend'))) return false; if (e.t === 'pipe' && p.k === 'bend' && !e.bend) return false; const m = SPEC_KEYS[e.t]; if (!m || !m[e.spec]) return true; const all = [].concat(...Object.values(m)); return !all.includes(p.k) || m[e.spec].includes(p.k); };
+  const usedParam = (e, p) => { if (e.t === 'lpump' && PUMP_KEYS[p.k]) return !e.curve && PUMP_KEYS[p.k] === e.kind; if (e.t === 'rotary' && p.k === 'S') return !e.curve; if (e.t === 'evaporator' && ['T0', 'C', 'UAi', 'load'].includes(p.k)) return e.med !== 'fixed'; if (e.t === 'evaporator' && p.k === 'Tm') return e.med === 'fixed'; if (e.sw === false && (p.k === 'pos' || (p.k === 'open' && e.open))) return false; if (e.t === 'chamber' && p.k === 'A') return e.mat !== 'none'; if (e.t === 'chamber' && p.k === 'mat') return e.mat !== 'none' || !gaugeUnit(); if (e.t === 'gauge' && p.k === 'fs') return e.kind === 'cdg'; if (e.t === 'gauge' && isLiq() && (p.k === 'target' || p.k === 'tdir')) return false; if (isLiq() && ((e.t === 'orifice' && p.k === 'cd') || (e.t === 'pipe' && p.k === 'bend'))) return false; if (e.t === 'pipe' && p.k === 'bend' && !e.bend) return false; const m = SPEC_KEYS[e.t]; if (!m || !m[e.spec]) return true; const all = [].concat(...Object.values(m)); return !all.includes(p.k) || m[e.spec].includes(p.k); };
   // valves and fittings: whether it can be switched and the kind of flow data come first. The bore is one more kind of flow
   // data here, although it is a part type of its own in files (js/valve.js); only switchable parts have it
   const BORE = { bore: { name: 'Bore and body', desc: 'Nominal bore, body length and loss coefficient K. Valid from high vacuum to several bar; the usual choice for vacuum valves.' } };
@@ -1077,9 +1102,9 @@
     for (const p of TYPES[e.t].params) { const f = root.querySelector('#' + pre + p.k); if (f) f.closest('.f').hidden = !usedParam(e, p); }
   }
   // Pressures marked press are stored in mbar absolute; with liquids they are shown and entered in bar gauge
-  const unitOf = p => (p.press && isLiq() ? 'bar(g)' : p.press ? 'mbar abs.' : p.unit);
-  const toUi = (p, v) => (p.press && isLiq() && v != null ? +((v - PATM) / 1000).toFixed(9) : v);
-  const fromUi = (p, v) => (p.press && isLiq() && v != null ? +(v * 1000 + PATM).toFixed(6) : v);
+  const unitOf = p => (p.press && isLiq() ? 'bar(g)' : p.press ? (u => (gaugeUnit() ? u : u + ' abs.'))(VAC.pressUnit()) : p.unit);
+  const toUi = (p, v) => (!p.press || v == null ? v : isLiq() ? +((v - PATM) / 1000).toFixed(9) : +VAC.toPress(v).toPrecision(8));
+  const fromUi = (p, v) => (!p.press || v == null ? v : isLiq() ? +(v * 1000 + PATM).toFixed(6) : +VAC.fromPress(v).toPrecision(8));
   const optsOf = p => (isLiq() && p.optsL) || p.opts;
   function fieldHtml(e, p, pre) {
     const id = pre + p.k;
@@ -1096,11 +1121,11 @@
   // explanation under a field: the description of the chosen option, or the field's own hint
   function hintText(e, p) {
     if (p.type === 'enum') { const O = optsOf(p), o = O[valueOf(e, p)]; return Object.values(O).some(x => x.desc) ? (o && o.desc) || '' : null; }
-    if (p.press && !isLiq()) return `Absolute: vacuum = 0, atmosphere = 1013 mbar.` + (e[p.k] > PATM * 1.02 ? ` This is ${fmtNum((e[p.k] - PATM) / 1000)} bar above the atmosphere (gauge); you can also type e.g. “6 bar(g)”.` : '');
+    if (p.press && !isLiq()) return gaugeUnit() ? 'Above the atmosphere (gauge): 0 = atmosphere.' : `Absolute: vacuum = 0, atmosphere = ${fmtP(PATM)}.` + (e[p.k] > PATM * 1.02 ? ` This is ${fmtNum((e[p.k] - PATM) / 1000)} bar above the atmosphere (gauge); you can also type e.g. “6 bar(g)”.` : '');
     return isLiq() && p.hintL ? p.hintL : p.hint != null ? p.hint : null;
   }
   function numError(p, v) {
-    if (p.press && v != null && fromUi(p, v) < 0) return isLiq() ? 'Below vacuum (−1.013 bar gauge)' : 'Must not be negative';
+    if (p.press && v != null && fromUi(p, v) < 0) return isLiq() || gaugeUnit() ? `Below vacuum (${VAC.pressUnit() === 'psi(g)' && !isLiq() ? '−14.7 psi' : '−1.013 bar'} gauge)` : 'Must not be negative';
     if (p.k === 'T' && v != null && v < -273.15) return 'Below absolute zero';
     return v == null ? 'Enter a number, e.g. 4.5 or 1e-3' : v <= 0 && !ZERO_OK.includes(p.k) && !NEG_OK.includes(p.k) ? 'Must be greater than 0'
       : v < 0 && !NEG_OK.includes(p.k) ? 'Must not be negative' : '';
@@ -1159,9 +1184,9 @@
     // the field shows the number that is used, not the typed unit
     const tidy = () => { const v = parseNum(inp.value, unitOf(p)); if (v != null && /[^\d.,\s]/.test(inp.value) && parseField(inp.value).v == null) inp.value = v; };
     if (ev === 'input' && numeric(p)) inp.addEventListener('change', tidy);
-    const bound = sim.domain; // state for whose unit the field was drawn
+    const unitNow = () => sim.domain + VAC.pressUnit(), bound = unitNow(); // state for whose unit the field was drawn
     inp.addEventListener(ev, () => {
-      if (p.press && sim.domain !== bound) return; // Enter fires twice; after gas ↔ liquid the text is still in the old unit
+      if (p.press && unitNow() !== bound) return; // Enter fires twice; after gas ↔ liquid the text is still in the old unit
       let v;
       if (p.type === 'bool') v = inp.checked;
       else if (p.type === 'enum') v = inp.value;
@@ -1181,7 +1206,7 @@
       if (valueOf(e, p) === v) return;
       if (commit) snapshot();
       if (e.part && !e.part.endsWith('(modified)') && p.k !== 'open' && p.k !== 'on') e.part += ' (modified)';
-      const ph = sim.domain, t = e.t;
+      const ph = unitNow(), t = e.t;
       if (VAC.isValve(e) && p.k === 'spec') VAC.setFlowData(e, v, isLiq());
       else if (VAC.isValve(e) && p.k === 'sw') VAC.setSwitchable(e, v, isLiq());
       else e[p.k] = v;
@@ -1193,13 +1218,13 @@
         if (e.t !== t) toast('Values converted to about the same flow – enter the real ones');
         return;
       }
-      if (p.k === 'spec' || p.k === 'med' || p.k === 'kind') syncSpec(e, root, pre);
+      if (['spec', 'med', 'kind', 'mat'].includes(p.k)) syncSpec(e, root, pre);
       const bd = e.t === 'pipe' && root.querySelector('#' + pre + 'bends');
       if (bd) bd._sums();
       const h = root.querySelector('#' + pre + p.k + '-hint');
       if (h) h.textContent = hintText(e, p);
       changed();
-      if (!commit && sim.domain !== ph && dlg.open) openEdit(e, true); // gas ↔ liquid: other units and choices
+      if (!commit && unitNow() !== ph && dlg.open) openEdit(e, true); // gas ↔ liquid: other units and choices
     });
     if (commit && numeric(p)) inp.addEventListener('keydown', k => { if (k.key === 'Enter') inp.dispatchEvent(new Event('change')); });
   }
@@ -1637,10 +1662,10 @@
   });
   // Typed number, with or without a unit, in the unit of the field: "7 bar" in a field in mbar is 7000.
   // Returns { v } or { v: null, err }: a unit that does not fit is never ignored.
-  const UNITS = { pa: ['p', 0.01], hpa: ['p', 1], mbar: ['p', 1], kpa: ['p', 10], bar: ['p', 1000], mpa: ['p', 1e4], mm: ['l', 1], cm: ['l', 10], m: ['l', 1000],
+  const UNITS = { pa: ['p', 0.01], hpa: ['p', 1], mbar: ['p', 1], torr: ['p', 1.333224], mmhg: ['p', 1.333224], psi: ['p', 68.94757], kpa: ['p', 10], bar: ['p', 1000], mpa: ['p', 1e4], mm: ['l', 1], cm: ['l', 10], m: ['l', 1000],
     mm2: ['A', 0.01], cm2: ['A', 1], m2: ['A', 1e4], ml: ['V', 0.001], l: ['V', 1], m3: ['V', 1000], s: ['t', 1], min: ['t', 60], h: ['t', 3600], 'l/min': ['S', 1 / 60], 'l/s': ['S', 1], 'm3/h': ['S', 1 / 3.6] };
   function unitParts(u) { // 'bar(g)' → bar, g
-    const n = u.toLowerCase().replace(/\s/g, '').replace('²', '2').replace('³', '3'), m = n.match(/^(m?bar|[hkm]?pa)\(?(g|a)?(?:auge|bs\.?)?\)?$/);
+    const n = u.toLowerCase().replace(/\s/g, '').replace('²', '2').replace('³', '3'), m = n.match(/^(m?bar|[hkm]?pa|torr|mmhg|psi)\(?(g|a)?(?:auge|bs\.?)?\)?$/);
     return m ? { name: m[1], ref: m[2] } : { name: n };
   }
   function parseField(s, unit) {
@@ -2075,7 +2100,10 @@
   function optMenu() {
     const lbl = (k, s) => (opts[k] ? '✓ ' : ' ') + s;
     const flipOpt = k => () => { opts[k] = !opts[k]; optMenu(); };
+    const units = Object.keys(VAC.PRESS_UNITS), auto = compressed() ? 'bar(g)' : 'mbar';
+    const press = [['auto', `Automatic (${auto})`], ...units.map(u => [u, u + (/\(g\)/.test(u) ? ' – above the atmosphere' : ' absolute')])];
     menu('#m-opt', [[lbl('dots', 'Show flow dots'), flipOpt('dots')], [lbl('labels', 'Show labels'), flipOpt('labels')], [lbl('grid', 'Show grid'), flipOpt('grid')], '-',
+      ...(isLiq() ? [] : [{ h: 'Gas pressures in' }, ...press.map(([u, l]) => [(opts.press === u ? '✓ ' : ' ') + l, () => { opts.press = u; try { localStorage.setItem('vacsim.press', u); } catch (_) { /* storage blocked */ } syncPressUnit(); showPressUnit(); }]), '-']),
       [isLiq() ? 'Restart gauge timers' : 'Restart gauge cycle timers', () => { sim.startTimer(); toast('Timers restarted'); }]]);
   }
   optMenu();
@@ -2110,7 +2138,12 @@
     if (bad) return;
     snapshot(); sim.custom = Object.assign({}, CUSTOM, sim.custom, { [k]: v / f }); changed();
   });
+  function showPressUnit() { // fields, colours and scope follow
+    editFor = null; const a = document.activeElement; if (a && a.closest('#info-edit')) a.blur();
+    updateLegend(true); optMenu();
+  }
   function syncMedium() {
+    syncPressUnit();
     const liq = isLiq(), u = SUBSTANCES[sim.sub];
     $('#sub').value = sim.sub;
     $('#tamb').value = $('#tamb').defaultValue = sim.Tamb; $('#tamb').setAttribute('aria-invalid', 'false');
@@ -2166,14 +2199,14 @@
   let legendKey = '';
   function updateLegend(force) {
     const liq = isLiq();
-    const key = liq ? trange.lo.toFixed(1) + '/' + trange.hi.toFixed(1) : 'gas';
+    const lin = !liq && gaugeUnit(), key = liq ? trange.lo.toFixed(1) + '/' + trange.hi.toFixed(1) : VAC.pressUnit() + (lin ? fmtP(prange.lo) + fmtP(prange.hi) : '');
     if (!force && key === legendKey) return;
     legendKey = key;
     const stops = Array.from({ length: 13 }, (_, i) => (liq ? 235 : 270) * i / 12);
     $('#legend .bar').style.background = `linear-gradient(${stops.map(h => `hsl(${h.toFixed(0)} 85% ${C.light(h)}%)`)})`;
-    $('#legend .unit').textContent = liq ? 'Temperature' : 'mbar';
+    $('#legend .unit').textContent = liq ? 'Temperature' : VAC.pressUnit();
     // highest value on top; the pressure marks sit where hueOf() puts their colour
-    $('#legend .ticks').innerHTML = (liq ? [[0, fmtT(trange.hi)], [1, fmtT(trange.lo)]] : [3, 0, -3, -6, -10].map(d => [(3 - d) / 13, d ? '10' + sup(d) : '1']))
+    $('#legend .ticks').innerHTML = (liq ? [[0, fmtT(trange.hi)], [1, fmtT(trange.lo)]] : lin ? [[0, fmtNum(shown(prange.hi, 'mbar'))], [1, fmtNum(shown(prange.lo, 'mbar'))]] : (VAC.pressUnit() === 'Pa' ? [5, 2, -1, -4, -8] : [VAC.pressUnit() === 'Torr' ? 2 : 3, 0, -3, -6, -10]).map(d => [(3 - Math.log10(VAC.fromPress(10 ** d))) / 13, d ? '10' + sup(d) : '1']))
       .map(([y, x]) => `<span style="top:${(y * 100).toFixed(1)}%">${esc(x)}</span>`).join(' ');
   }
   // pointers on the colour scale: present value of every scope curve with that unit, in the colour of the curve
@@ -2182,7 +2215,7 @@
     for (const tr of scope.traces) {
       const v = tr.v[tr.v.length - 1];
       if (tr.unit !== (liq ? '°C' : 'mbar') || !isFinite(v)) continue;
-      l.push([traceCol(tr), clamp(liq ? (trange.hi - v) / (trange.hi - trange.lo) : (3 - Math.log10(Math.max(v, 1e-14))) / 13, 0, 1)]);
+      l.push([traceCol(tr), clamp(liq ? (trange.hi - v) / (trange.hi - trange.lo) : gaugeUnit() ? (prange.hi - v) / (prange.hi - prange.lo) : (3 - Math.log10(Math.max(v, 1e-14))) / 13, 0, 1)]);
     }
     while (box.children.length > l.length) box.lastChild.remove();
     while (box.children.length < l.length) box.append(document.createElement('i'));
@@ -2270,7 +2303,7 @@
           <div class="until">then wait until
             <select class="u-kind"><option value="time" ${u.kind === 'time' ? 'selected' : ''}>time has passed</option>${sens.length ? `<option value="value" ${u.kind === 'value' ? 'selected' : ''}>a sensor reaches</option>` : ''}</select>
             ${u.kind === 'time' ? `<input type="text" inputmode="decimal" class="u-s" value="${esc(u.s ?? 1)}" aria-label="Seconds"> s`
-              : `<select class="u-el">${opt(sens, u.id)}</select><select class="u-op"><option value="<" ${u.op === '<' ? 'selected' : ''}>≤ (falls to)</option><option value=">" ${u.op === '>' ? 'selected' : ''}>≥ (rises to)</option></select><input type="text" inputmode="decimal" class="u-v" value="${esc(u.v ?? '')}" aria-label="Value"> ${esc(se ? sensorUnit(se) : '')}`}
+              : `<select class="u-el">${opt(sens, u.id)}</select><select class="u-op"><option value="<" ${u.op === '<' ? 'selected' : ''}>≤ (falls to)</option><option value=">" ${u.op === '>' ? 'selected' : ''}>≥ (rises to)</option></select><input type="text" inputmode="decimal" class="u-v" value="${esc(shown(u.v, se && sensorUnit(se)) ?? '')}" aria-label="Value"> ${esc(se ? shownUnit(sensorUnit(se)) : '')}`}
             <span class="d">timeout</span> <input type="text" inputmode="decimal" class="u-max" value="${esc(st.max || 600)}" aria-label="Timeout seconds"> s</div></div>`;
       }).join('');
       dlg.innerHTML = `<form method="dialog"><h3>Cycle</h3><p class="desc">Each step switches valves/pumps, then waits for a time or for a sensor (gauge, chamber, temperature, flow) to reach a value. “Run cycle” resets the circuit and measures every step – also used by “Compare variants”.</p>
@@ -2288,7 +2321,7 @@
       else if (t.classList.contains('a-el')) a.id = +t.value;
       else if (t.classList.contains('a-on')) a.on = t.value === '1';
       else if (t.classList.contains('u-s')) u.s = Math.max(0, num(t, 's') ?? u.s);
-      else if (t.classList.contains('u-v')) u.v = num(t, sensorUnit(sens.find(e => e.id === u.id))) ?? u.v;
+      else if (t.classList.contains('u-v')) { const su = sensorUnit(sens.find(e => e.id === u.id)), v = num(t, shownUnit(su)); if (v != null) u.v = su === 'mbar' ? +VAC.fromPress(v).toPrecision(8) : v; }
       else if (t.classList.contains('u-max')) st.max = num(t, 's') ?? st.max;
       else if (t.classList.contains('u-op')) u.op = t.value;
       else if (ev.type === 'change' && t.classList.contains('u-el')) { u.id = +t.value; u.unit = sensorUnit(sens.find(e => e.id === u.id)); draw(); }
@@ -2591,7 +2624,7 @@
             if (!r.failed) m['Cycle time [s]'] = r.total; else err = r.failed + (r.res.length ? ' in step ' + r.res.length : '');
           } else {
             const r = VAC.steadyState(doc);
-            for (const v of r.vals) m[`${elLabel(v.e)} [${v.unit}]`] = v.v;
+            for (const v of r.vals) m[`${elLabel(v.e)} [${shownUnit(v.unit)}]`] = shown(v.v, v.unit);
             if (!r.settled) err = 'not settled after ' + fmtTime(r.t);
           }
         } catch (ex) { err = ex.message; }
@@ -2663,7 +2696,7 @@
     const sw = (st.set || []).map(a => { const e = byId(a.id); return e ? elLabel(e) + (a.on ? ' open / on' : ' close / off') : ''; }).filter(Boolean).join('; ');
     const u = st.until || { kind: 'time', s: 0 };
     let w;
-    if (u.kind === 'value') { const e = byId(u.id); w = (e ? elLabel(e) : '?') + (u.op === '<' ? ' ≤ ' : ' ≥ ') + (e ? stepTarget(u, e) : u.v) + ' ' + (e ? sensorUnit(e) : ''); }
+    if (u.kind === 'value') { const e = byId(u.id); w = (e ? elLabel(e) : '?') + (u.op === '<' ? ' ≤ ' : ' ≥ ') + (e ? shown(stepTarget(u, e), sensorUnit(e)) : u.v) + ' ' + (e ? shownUnit(sensorUnit(e)) : ''); }
     else w = (u.s || 0) + ' s';
     return [sw || '–', w + ' (timeout ' + (st.max || 600) + ' s)'];
   }
@@ -2691,7 +2724,7 @@
   function cycleChart(rec, res) {
     const units = [...new Set(rec.s.map(x => x.s.unit))];
     const unit = units.includes('mbar') ? 'mbar' : units.includes('°C') ? '°C' : units[0];
-    const ser = rec.s.filter(x => x.s.unit === unit).slice(0, 8), log = unit === 'mbar';
+    const ser = rec.s.filter(x => x.s.unit === unit).slice(0, 8), log = unit === 'mbar' && !gaugeUnit();
     const N = rec.t.length, step = Math.max(1, Math.ceil(N / 900)), idx = [];
     for (let i = 0; i < N; i += step) idx.push(i);
     if (idx[idx.length - 1] !== N - 1) idx.push(N - 1);
@@ -2699,22 +2732,22 @@
     const c = document.createElement('canvas'); c.width = W; c.height = H;
     const g = c.getContext('2d');
     g.fillStyle = '#fff'; g.fillRect(0, 0, W, H);
-    const f = v => (log ? Math.log10(Math.max(v, 1e-12)) : v);
+    const d = v => (unit === 'mbar' ? VAC.toPress(v) : v), fd = v => (log ? Math.log10(Math.max(v, 1e-12)) : v), f = v => fd(d(v));
     let y0 = Infinity, y1 = -Infinity;
     for (const x of ser) for (const i of idx) { const v = f(x.v[i]); if (isFinite(v)) { y0 = Math.min(y0, v); y1 = Math.max(y1, v); } }
     if (!isFinite(y0)) return null;
     if (log) { y0 = Math.floor(y0); y1 = Math.ceil(y1); } else { const pad = (y1 - y0) * 0.08 || 1; y0 -= pad; y1 += pad; }
     if (y1 === y0) y1 = y0 + 1;
     const t0 = rec.t[0], t1 = rec.t[N - 1];
-    const X = t => L + (t - t0) / (t1 - t0 || 1) * (W - L - Rm), Y = v => H - B - (f(v) - y0) / (y1 - y0) * (H - T - B);
+    const X = t => L + (t - t0) / (t1 - t0 || 1) * (W - L - Rm), Yd = v => H - B - (fd(v) - y0) / (y1 - y0) * (H - T - B), Y = v => Yd(d(v)); // Yd: value in the unit shown
     g.font = '22px Helvetica, Arial, sans-serif'; g.lineWidth = 1.5; g.strokeStyle = '#dfe3e8'; g.fillStyle = '#444';
     const yt = []; if (log) { const st = Math.max(1, Math.ceil((y1 - y0) / 8)); for (let d = y0; d <= y1; d += st) yt.push(10 ** d); } else { const st = niceStep(y1 - y0, 6); for (let v = Math.ceil(y0 / st) * st; v <= y1 + 1e-9; v += st) yt.push(+v.toPrecision(6)); }
     g.textAlign = 'right';
-    for (const v of yt) { g.beginPath(); g.moveTo(L, Y(v)); g.lineTo(W - Rm, Y(v)); g.stroke(); g.fillText(log ? '10' + sup(Math.round(Math.log10(v))) : fmtNum(v), L - 10, Y(v) + 8); }
+    for (const v of yt) { g.beginPath(); g.moveTo(L, Yd(v)); g.lineTo(W - Rm, Yd(v)); g.stroke(); g.fillText(log ? '10' + sup(Math.round(Math.log10(v))) : fmtNum(v), L - 10, Yd(v) + 8); }
     const xs = niceStep(t1 - t0, 8); g.textAlign = 'center';
     for (let t = Math.ceil(t0 / xs) * xs; t <= t1 + 1e-9; t += xs) { g.beginPath(); g.moveTo(X(t), T); g.lineTo(X(t), H - B); g.stroke(); g.fillText(fmtNum(+t.toPrecision(6)), X(t), H - B + 30); }
     g.fillText('time [s]', (L + W - Rm) / 2, H - 14);
-    g.save(); g.translate(30, (T + H - B) / 2); g.rotate(-Math.PI / 2); g.fillText(unit, 0, 0); g.restore();
+    g.save(); g.translate(30, (T + H - B) / 2); g.rotate(-Math.PI / 2); g.fillText(shownUnit(unit), 0, 0); g.restore();
     // step boundaries
     g.strokeStyle = '#9aa4b1'; g.setLineDash([8, 6]); g.fillStyle = '#5b6573'; g.textAlign = 'left';
     res.forEach((r, i) => { const x = X(r.start); g.beginPath(); g.moveTo(x, T); g.lineTo(x, H - B); g.stroke(); g.fillText(String(i + 1), x + 6, T + 24); });
