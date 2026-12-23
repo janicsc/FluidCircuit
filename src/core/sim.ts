@@ -1,6 +1,7 @@
 /* Simulation of a circuit: implicit nodal solver (backward Euler + Newton, dense LU), timers, state of the substance. */
 import { clamp, fmtNum, fmtP } from './format.ts';
 import { TYPES } from './elements.ts';
+import { openEnds, pumpEnds } from './ends.ts';
 import { solveLinear } from './linear.ts';
 import { liquidThermal } from './liquid.ts';
 import { DOMAINS, buildNet, evalFlows, pressureMap } from './network.ts';
@@ -119,6 +120,12 @@ export class Sim implements SimState {
   checkState(dt: number) {
     if (this.two) phase.check(this); else if (this.domain === 'liquid') { liquidThermal(this, dt); if (dt > 0) this.startBoiling(); } else gasStateCheck(this);
     for (const e of this.elements) if (e._parts) { const [a, b] = e._parts; e._Q = a._Q; e._Q2 = b._Q; e.warn = a.warn || b.warn || ''; }
+    const x = openEnds(this);
+    for (const e of this.elements) if (TYPES[e.t].pump) { // on top of the warnings of the pump itself
+      if (e._ends && e.warn === e._ends) e.warn = '';
+      e._ends = pumpEnds(e, this, x);
+      if (e._ends) e.warn = e._ends;
+    }
   }
   // a liquid reached its boiling point: go on with the calculation of the change of state from the present pressures and temperatures
   startBoiling() {

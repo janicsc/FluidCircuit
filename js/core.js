@@ -640,7 +640,7 @@
       return [
         ["State", e.on ? "running" : "off"],
         [e.curve ? "S from curve at p inlet" : "S nominal", e.curve ? `${fmtNum(curveS(e, pin))} l/s (${fmtNum(curveS(e, pin) * 3.6)} m³/h)` : `${fmtNum(e.S)} l/s (${fmtNum(e.S * 3.6)} m³/h)`],
-        ["S effective", fmtC(pin > 0 ? Q / pin : 0)],
+        ["S effective", fmtC(e.on && pin > 0 ? Q / pin : 0)],
         ["Compression", fmtNum(pin > 0 ? pout / pin : 0)]
       ];
     }
@@ -722,10 +722,9 @@
       return pumpQ(this.Seff(e, pin, ctx), this.K(e, pout, ctx), this.Coff(e, pin, pout, ctx) * (1 - e.f) ** 2, pin, pout);
     },
     step(e, dt, pin, pout) {
-      const overload = pout > 2 * e.pcrit || pin > 1;
-      if (e.on && !overload) e.f = Math.min(1, e.f + dt / e.tup);
-      else e.f = Math.max(0, e.f - dt / (e.on ? 30 : 300));
-      e.wait = e.on && overload ? pout > 2 * e.pcrit ? "fore-vacuum too high" : "inlet pressure too high" : "";
+      const max = !e.on || pin > 1 ? 0 : clamp(2 - pout / e.pcrit, 0, 1);
+      e.f = e.f <= max ? Math.min(max, e.f + dt / e.tup) : Math.max(max, e.f - dt / (e.on ? 30 : 300));
+      e.wait = e.on && max < 1 ? pout > e.pcrit ? "fore-vacuum too high" : "inlet pressure too high" : "";
       e.warn = e.wait && e.f > 0.05 ? e.wait + " – rotor braking" : "";
     },
     label(e) {
@@ -1011,9 +1010,37 @@
   };
   TYPES.gauge = gauge;
 
+  // src/core/ends.ts
+  function openEnds(sim) {
+    const nodes = sim.net.nodes, used = nodes.map(() => 0), root2 = nodes.map((_, i) => i);
+    const find = (i) => {
+      while (root2[i] !== i) i = root2[i];
+      return i;
+    };
+    for (const e of sim.parts) {
+      const T = TYPES[e.t];
+      if (e.t === "wire" || !e._n || !(T.flow || T.fixed) || e.t === "gauge") continue;
+      for (const i of new Set(e._n)) used[i]++;
+      if (T.n === 2) root2[find(e._n[0])] = find(e._n[1]);
+    }
+    const held = nodes.map(() => 0);
+    nodes.forEach((x, i) => {
+      if (x.fixed != null) held[find(i)]++;
+    });
+    return { free: (e) => !held[find(e._n[0])], loop: (e) => held[find(e._n[0])] === 1, alone: (i) => used[i] < 2 };
+  }
+  function pumpEnds(e, sim, x) {
+    const T = TYPES[e.t];
+    if (!T.pump || T.n !== 2 || T.only === "phase" || !e.on || e._off) return "";
+    if (x.alone(e._n[1])) return sim.domain === "gas" ? "the outlet is not connected" : "not connected at the outlet";
+    if (x.alone(e._n[0])) return "not connected at the inlet";
+    return sim.domain === "liquid" && (!sim.two || sim.boiled) && x.free(e) ? "no tank or supply in this circuit, so its pressure is not defined" : "";
+  }
+
   // src/core/linear.ts
-  function solveLinear(A, b) {
-    const n = b.length;
+  var solveLinear = (A, b) => solveAll(A, [b])[0];
+  function solveAll(A, B) {
+    const n = A.length;
     for (let c = 0; c < n; c++) {
       let piv = c, mx = Math.abs(A[c][c]);
       for (let r = c + 1; r < n; r++) if (Math.abs(A[r][c]) > mx) {
@@ -1023,7 +1050,7 @@
       if (mx === 0) continue;
       if (piv !== c) {
         [A[c], A[piv]] = [A[piv], A[c]];
-        [b[c], b[piv]] = [b[piv], b[c]];
+        for (const b of B) [b[c], b[piv]] = [b[piv], b[c]];
       }
       const d = A[c][c];
       for (let r = c + 1; r < n; r++) {
@@ -1031,209 +1058,40 @@
         if (f === 0) continue;
         const Ar = A[r], Ac = A[c];
         for (let k = c; k < n; k++) Ar[k] -= f * Ac[k];
-        b[r] -= f * b[c];
+        for (const b of B) b[r] -= f * b[c];
       }
     }
-    const x = new Float64Array(n);
-    for (let r = n - 1; r >= 0; r--) {
-      let s = b[r];
-      for (let k = r + 1; k < n; k++) s -= A[r][k] * x[k];
-      x[r] = A[r][r] !== 0 ? s / A[r][r] : 0;
-    }
-    return x;
-  }
-
-  // src/core/three-way.ts
-  var GRID = 16;
-  function postsOf(e) {
-    const a = { x: e.x1, y: e.y1 }, b = { x: e.x2, y: e.y2 };
-    if (TYPES[e.t].n !== 2) return [a];
-    if (!TYPES[e.t].split) return [a, b];
-    const m = middle(e), s = e.mirror ? -1 : 1, dx = e.x2 - e.x1, dy = e.y2 - e.y1;
-    return [a, b, Math.abs(dx) >= Math.abs(dy) ? { x: m.x, y: m.y + 2 * GRID * s * (dx < 0 ? -1 : 1) } : { x: m.x - 2 * GRID * s * (dy < 0 ? -1 : 1), y: m.y }];
-  }
-  function middle(e) {
-    const g = (u2, v) => {
-      const m = (u2 + v) / 2;
-      return u2 === v ? m : Math.floor(m / GRID) * GRID;
-    };
-    return { x: g(e.x1, e.x2), y: g(e.y1, e.y2) };
-  }
-  var NORMAL = {
-    nc: { name: "Normally closed (NC)", desc: "At rest the supply (1) is closed and 2 is connected with 3. Switched on: 1 with 2." },
-    no: { name: "Normally open (NO)", desc: "At rest 1 is connected with 2. Switched on: the supply (1) is closed and 2 is connected with 3." }
-  };
-  var CROSS = {
-    open: { name: "Both paths open", desc: "Usual for directly operated poppet valves: for a moment all three ports are connected and some supply is lost through port 3." },
-    closed: { name: "Both paths closed", desc: "Usual for spool valves with overlap: one path closes before the other opens." }
-  };
-  function shares(e) {
-    const f = e._f ?? (e.on ? 1 : 0), x = e.no === "no" ? 1 - f : f;
-    return e.cross === "closed" ? [clamp(2 * x - 1, 0, 1), clamp(1 - 2 * x, 0, 1)] : [clamp(2 * x, 0, 1), clamp(2 - 2 * x, 0, 1)];
-  }
-  function set(e) {
-    e._parts.forEach((q, i) => {
-      const s = shares(e)[i];
-      q.open = s > 0;
-      q.pos = s * 100;
+    return B.map((b) => {
+      const x = new Float64Array(n);
+      for (let r = n - 1; r >= 0; r--) {
+        let s = b[r];
+        for (let k = r + 1; k < n; k++) s -= A[r][k] * x[k];
+        x[r] = A[r][r] !== 0 ? s / A[r][r] : 0;
+      }
+      return x;
     });
   }
-  var value = (e, two) => e.spec === "kv" ? "Kv " + fmtNum(two ? e.Kv2 : e.Kv) : e.spec === "cv" ? "Cv " + fmtNum(two ? e.Cv2 : e.Cv) : e.spec === "dia" ? "⌀" + fmtNum(two ? e.deq2 : e.deq) : "C " + fmtNum(two ? e.C2 : e.C);
-  var data = (k, name, unit, def2) => [P(k, name + ", 1 → 2", unit, def2), P(`${k}2`, name + ", 2 → 3", unit, def2)];
-  var { iso, kv, cv, dia } = SPECS;
-  var valve3 = {
-    name: "3/2 valve",
-    n: 2,
-    toggle: "on",
-    params: [
-      P("no", "At rest", "", "nc", { type: "enum", opts: NORMAL }),
-      P("on", "Switched on", "", false, { type: "bool" }),
-      P("spec", "Flow data", "", "iso", { type: "enum", opts: { iso, kv, cv, dia } }),
-      ...data("C", "Sonic conductance C", "dm³/(s·bar)", 0.4),
-      ...data("b", "Critical pressure ratio b", "", 0.3),
-      ...data("Kv", "Flow coefficient Kv", "m³/h", 0.1),
-      ...data("Cv", "Flow coefficient Cv", "US gpm", 0.12),
-      ...data("deq", "Smallest diameter", "mm", 2),
-      P("tsw", "Switching time (0 = at once)", "s", 0.02),
-      P("cross", "While switching", "", "open", { type: "enum", opts: CROSS }),
-      P("mirror", "Port 3 on the other side", "", false, { type: "bool" })
-    ],
-    desc: "3/2-way valve: connects port 2 either with the supply (1) or with the exhaust (3). Each path has its own flow value from the datasheet and is calculated like a valve with that value, for gases and liquids. Port 1 is the start of the drawn line, 2 its end, 3 lies beside it. Click to switch.",
-    split(e) {
-      if (e._f == null || !(e.tsw > 0)) e._f = e.on ? 1 : 0;
-      const [a, b, c] = postsOf(e), at2 = (p, q, two) => ({
-        t: "cvalve",
-        id: e.id,
-        x1: p.x,
-        y1: p.y,
-        x2: q.x,
-        y2: q.y,
-        spec: e.spec,
-        C: two ? e.C2 : e.C,
-        b: two ? e.b2 : e.b,
-        Kv: two ? e.Kv2 : e.Kv,
-        Cv: two ? e.Cv2 : e.Cv,
-        deq: two ? e.deq2 : e.deq,
-        inlet: "round",
-        shape: "straight",
-        sw: true,
-        warn: ""
-      });
-      e._parts = [at2(a, b, false), at2(b, c, true)];
-      set(e);
-      return e._parts;
-    },
-    maxStep(e) {
-      return e._f === (e.on ? 1 : 0) ? Infinity : e.tsw / 10;
-    },
-    move(e, dt) {
-      const f = e._f + (e.on ? dt : -dt) / e.tsw;
-      e._f = f > 1 - 1e-6 ? 1 : f < 1e-6 ? 0 : f;
-      set(e);
-    },
-    reset(e) {
-      delete e._f;
-    },
-    label(e) {
-      return `${value(e, false)} / ${value(e, true).replace(/^\D+ ?/, "")}`;
-    }
-  };
-  TYPES.valve3 = valve3;
-
-  // src/core/line-flow.ts
-  var NOISE = 1e-6;
-  function lineFlows(sim) {
-    const out = /* @__PURE__ */ new Map(), up = /* @__PURE__ */ new Map(), posts = /* @__PURE__ */ new Map(), rho = /* @__PURE__ */ new Map();
-    const find = (k) => {
-      while (up.has(k)) k = up.get(k);
-      return k;
-    };
-    const post = (k) => {
-      let p = posts.get(k);
-      if (!p) posts.set(k, p = { q: 0, sink: 0, V: 0, src: [], vessels: [] });
-      return p;
-    };
-    const ends = (e) => TYPES[e.t].n === 2 ? [e.x1 + "," + e.y1, e.x2 + "," + e.y2] : [e.x1 + "," + e.y1];
-    const parts = sim.elements.flatMap((e) => {
-      const p = postsOf(e);
-      return e._parts ? e._parts.map((x, i) => ({ ...x, x1: p[i].x, y1: p[i].y, x2: p[i + 1].x, y2: p[i + 1].y })) : [e];
+  function expm(A) {
+    const n = A.length, norm = Math.max(...A.map((r) => r.reduce((a, x) => a + Math.abs(x), 0)));
+    const k = Math.max(0, Math.ceil(Math.log2(norm || 1)) + 1), f = 2 ** -k;
+    const mul = (X, Y, g) => X.map((r) => {
+      const o = new Float64Array(n);
+      for (let i = 0; i < n; i++) if (r[i]) for (let j = 0; j < n; j++) o[j] += r[i] * Y[i][j] * g;
+      return o;
     });
-    const wires = parts.filter((e) => e.t === "wire");
-    for (const e of wires) {
-      const [a, b] = ends(e);
-      post(a);
-      post(b);
-      const ra = find(a), rb = find(b);
-      if (ra !== rb) up.set(ra, rb);
+    let term = A.map((_, i) => {
+      const r = new Float64Array(n);
+      r[i] = 1;
+      return r;
+    }), S2 = term.map((r) => r.slice());
+    for (let i = 1; i <= 14; i++) {
+      term = mul(term, A, f / i);
+      S2.forEach((r, a) => term[a].forEach((x, b) => {
+        r[b] += x;
+      }));
     }
-    for (const e of parts) {
-      if (e.t === "wire" || e._off) continue;
-      const T = TYPES[e.t], k = ends(e), vessel = e.t === "chamber" || e.t === "receiver";
-      if (sim.two && e._n) k.forEach((x, i) => {
-        const s = sim._st[e._n[i]];
-        if (s) rho.set(find(x), s.rho);
-      });
-      if (e.t === "source") {
-        post(k[0]).src.push(e);
-        continue;
-      }
-      const V = sim.two ? k.map(() => T.vol ? T.vol(e) / k.length : 0) : sim.domain === "gas" && T.volume ? T.volume(e) : [];
-      k.forEach((x, i) => {
-        if (V[i]) post(x).V += V[i];
-      });
-      if (vessel) {
-        post(k[0]).vessels.push({ e, V: V[0] || 0 });
-        continue;
-      }
-      const q = (sim.two ? e._m : e._Q) || 0;
-      post(k[0]).q -= q;
-      if (k[1] != null) post(k[1]).q += q;
-    }
-    const nodes = /* @__PURE__ */ new Map();
-    const node = (k) => {
-      const r = find(k);
-      let n = nodes.get(r);
-      if (!n) nodes.set(r, n = { posts: [], ix: /* @__PURE__ */ new Map(), wires: [] });
-      return n;
-    };
-    for (const [k, p] of posts) {
-      const n = node(k);
-      n.ix.set(k, n.posts.length);
-      n.posts.push(p);
-    }
-    for (const e of wires) node(ends(e)[0]).wires.push(e);
-    for (const [root2, { posts: ps, ix, wires: ws }] of nodes) {
-      const scale = ps.reduce((m, p) => Math.max(m, Math.abs(p.q)), 0);
-      const rest = ps.reduce((s, p) => s + p.q, 0);
-      const share2 = (f) => {
-        const s = ps.reduce((a, p) => a + f(p), 0);
-        if (s > 0) for (const p of ps) p.sink = rest * f(p) / s;
-        return s > 0;
-      };
-      share2((p) => p.src.length) || share2((p) => p.V) || share2((p) => Math.abs(p.q));
-      const val = (q) => Math.abs(q) <= NOISE * scale ? 0 : sim.two ? q / (rho.get(root2) || 1e3) * 1e3 : q;
-      for (const p of ps) {
-        for (const e of p.src) out.set(e, val(p.sink / p.src.length));
-        for (const { e, V } of p.vessels) out.set(e, val(p.src.length || !p.V ? 0 : p.sink * V / p.V));
-      }
-      if (!ws.length) continue;
-      const n = ps.length - 1, A = Array.from({ length: n }, () => new Float64Array(n)), b = Float64Array.from({ length: n }, (_, i) => ps[i].q - ps[i].sink);
-      const lines = ws.map((e) => {
-        const [i, j] = ends(e).map((k) => ix.get(k));
-        return { e, i, j, g: i === j ? 0 : 1 / Math.hypot(e.x2 - e.x1, e.y2 - e.y1) };
-      });
-      for (const { i, j, g } of lines) {
-        if (i < n) A[i][i] += g;
-        if (j < n) A[j][j] += g;
-        if (i < n && j < n) {
-          A[i][j] -= g;
-          A[j][i] -= g;
-        }
-      }
-      const u2 = scale ? solveLinear(A, b) : b;
-      for (const { e, i, j, g } of lines) out.set(e, val(scale ? g * ((i < n ? u2[i] : 0) - (j < n ? u2[j] : 0)) : 0));
-    }
-    return out;
+    for (let i = 0; i < k; i++) S2 = mul(S2, S2, 1);
+    return S2;
   }
 
   // src/core/substances.ts
@@ -1470,7 +1328,7 @@
       return tubeFlow(pa, pb, e.dmm / 1e3, e.lm, pipe.Kt(e), (e.rough == null ? 15e-4 : e.rough) / 1e3, fluidOf(ctx));
     },
     info(e, pa, pb, Q, ctx) {
-      return hydInfo(Q, pa, pb, e.dmm / 1e3, fluidOf(ctx));
+      return tubeInfo2(Q, pa, pb, e.dmm / 1e3, fluidOf(ctx));
     }
   };
   valve.liq = {
@@ -1478,7 +1336,7 @@
       return e.open ? tubeFlow(pa, pb, e.dmm / 1e3, e.lmm / 1e3, e.K + (e.angle ? 1.5 : 0), 15e-7, fluidOf(ctx)) : 0;
     },
     info(e, pa, pb, Q, ctx) {
-      return [["State", e.open ? "open" : "closed"]].concat(e.open ? hydInfo(Q, pa, pb, e.dmm / 1e3, fluidOf(ctx)) : []);
+      return [["State", e.open ? "open" : "closed"]].concat(e.open ? tubeInfo2(Q, pa, pb, e.dmm / 1e3, fluidOf(ctx)) : []);
     }
   };
   var K_ORIFICE = 2.7;
@@ -1487,7 +1345,7 @@
       return tubeFlow(pa, pb, e.dia / 1e3, e.dia / 1e4, K_ORIFICE, 0, fluidOf(ctx));
     },
     info(e, pa, pb, Q, ctx) {
-      return hydInfo(Q, pa, pb, e.dia / 1e3, fluidOf(ctx)).concat([["Loss coefficient K", K_ORIFICE + " (thin plate, estimate)"]]);
+      return tubeInfo2(Q, pa, pb, e.dia / 1e3, fluidOf(ctx)).concat([["Loss coefficient K", K_ORIFICE + " (thin plate, estimate)"]]);
     }
   };
   var needleD = (e) => Math.sqrt(4 * Math.max(e.amax, 0) * clamp(e.open, 0, 100) / 100 / Math.PI) / 1e3;
@@ -1498,10 +1356,10 @@
     },
     info(e, pa, pb, Q, ctx) {
       const d = needleD(e);
-      return d > 0 ? hydInfo(Q, pa, pb, d, fluidOf(ctx)) : [["State", "closed"]];
+      return d > 0 ? tubeInfo2(Q, pa, pb, d, fluidOf(ctx)) : [["State", "closed"]];
     }
   };
-  function hydInfo(Q, pa, pb, Dm, fl) {
+  function tubeInfo2(Q, pa, pb, Dm, fl) {
     const s = tubeState(Q, Dm, fl);
     return [["Δp", fmtBar(Math.abs(pa - pb))], ["Velocity", s.v.toFixed(2) + " m/s"], ["Reynolds", fmtNum(s.Re) + " (" + s.regime + (s.regime === "transitional" ? ", Δp ±30 %" : "") + ")"]];
   }
@@ -1532,9 +1390,9 @@
       return opening(e) * (e.spec === "K" ? tubeFlow(pa, pb, e.d / 1e3, e.d / 1e3, e.K, 0, fl) : e.spec === "dia" ? tubeFlow(pa, pb, e.deq / 1e3, e.deq / 1e3, diaK(e), 0, fl) : kvFlow(pa, pb, kvOf(e), fl));
     },
     info(e, pa, pb) {
-      const K = diaK(e), kv2 = (x) => +x.toPrecision(3) + " m³/h";
+      const K = diaK(e), kv3 = (x) => +x.toPrecision(3) + " m³/h";
       return [["State", e.open ? "open" : "closed"], ["Δp", fmtBar(Math.abs(pa - pb))]].concat(
-        e.spec === "dia" ? [["Loss coefficient K", K.toFixed(2)], ["Estimated Kv", kv2(kvD(e.deq, K))]] : e.spec === "iso" ? [["Estimated Kv", kv2(kvOf(e)) + " (from C)"]] : []
+        e.spec === "dia" ? [["Loss coefficient K", K.toFixed(2)], ["Estimated Kv", kv3(kvD(e.deq, K))]] : e.spec === "iso" ? [["Estimated Kv", kv3(kvOf(e)) + " (from C)"]] : []
       );
     }
   };
@@ -1682,238 +1540,106 @@
         ["h (channel)", fmtNum(ht.h) + " W/(m²·K)"],
         ["UA", fmtNum(e._UA || 0) + " W/K"],
         ["Time constant m·c/UA", e._UA ? fmtNum(e.m * (SOLIDS[e.mat] || SOLIDS.al).c / e._UA) + " s" : "—"]
-      ].concat(hydInfo(Q, pa, pb, e.dch / 1e3, fl));
+      ].concat(tubeInfo2(Q, pa, pb, e.dch / 1e3, fl));
     }
   };
+  function temperatures(sim, dt) {
+    const nodes = sim.net.nodes, n = nodes.length, cp = sim.fluid.cp, parts = sim.parts.filter((e) => e.t === "lpart" && !e._off && e._n), m = parts.length;
+    const lines = sim.parts.filter((e) => TYPES[e.t].n === 2 && TYPES[e.t].flow && !e._off && Math.abs(e._Q || 0) >= 1e-12);
+    const inflow = new Float64Array(n), supply = new Float64Array(n), rhs = Array.from({ length: m + 1 }, () => new Float64Array(n));
+    const A = Array.from({ length: n }, () => new Float64Array(n));
+    const media = (e) => e.Tm == null ? sim.Tamb : e.Tm;
+    for (const e of lines) {
+      const Q = e._Q, q = Math.abs(Q), [from, to] = Q > 0 ? e._n : [e._n[1], e._n[0]], eps = e.t === "lpart" || e.t === "radiator" ? e._eps : 0;
+      supply[from] += q;
+      supply[to] -= q;
+      inflow[to] += q;
+      A[to][from] -= q * (1 - eps);
+      if (e.t === "radiator") rhs[0][to] += q * eps * media(e);
+      else if (eps) rhs[parts.indexOf(e) + 1][to] += q * eps;
+    }
+    for (let i = 0; i < n; i++) {
+      if (nodes[i].fixedT != null && supply[i] > 0) {
+        inflow[i] += supply[i];
+        rhs[0][i] += supply[i] * nodes[i].fixedT;
+      }
+      const old = inflow[i] > 1e-12 ? inflow[i] * 1e-9 : 1;
+      if (old === 1) {
+        A[i].fill(0);
+        for (const r of rhs) r[i] = 0;
+        inflow[i] = 0;
+      }
+      A[i][i] += inflow[i] + old;
+      rhs[0][i] += old * nodes[i].T;
+    }
+    const N = solveAll(A, rhs);
+    const Tn = (i) => N[0][i] + parts.reduce((s, e, k) => s + N[k + 1][i] * e.T, 0);
+    const inlet = (e) => e._n[(e._Q || 0) >= 0 ? 0 : 1];
+    if (dt > 0 && m) {
+      const M = parts.map((e, k) => {
+        const C = e.m * (SOLIDS[e.mat] || SOLIDS.al).c, G = e._md * cp * e._eps, i = inlet(e), row = new Float64Array(m + 1);
+        for (let j = 0; j < m; j++) row[j] = dt / C * (G * N[j + 1][i] - (j === k ? G + e.hamb : 0));
+        row[m] = dt / C * (e.P + G * N[0][i] + e.hamb * sim.Tamb);
+        return row;
+      });
+      M.push(new Float64Array(m + 1));
+      const X = expm(M), T02 = parts.map((e) => e.T);
+      parts.forEach((e, k) => {
+        e.T = T02.reduce((s, t, j) => s + X[k][j] * t, X[k][m]);
+      });
+    }
+    const T = nodes.map((_, i) => Tn(i));
+    nodes.forEach((x, i) => {
+      x.T = T[i];
+    });
+    for (const e of sim.parts) if ((e.t === "lpart" || e.t === "radiator") && e._n) {
+      e._Tin = T[inlet(e)];
+      const d = e._eps * ((e.t === "lpart" ? e.T : media(e)) - e._Tin);
+      e._Tout = e._Tin + d;
+      e._Qh = (e.t === "lpart" ? 1 : -1) * e._md * cp * d;
+    }
+  }
   function liquidThermal(sim, dt) {
     const fl = sim.fluid;
     const nodes = sim.net.nodes, n = nodes.length, els = sim.parts;
-    for (const e of els) if (e.t === "lpart") {
-      if (e.T == null) e.T = e.T0;
+    for (const e of els) {
+      if (e.t !== "lpart" && e.t !== "radiator") continue;
       const md = Math.abs(e._Q || 0) * 1e-3 * fl.rho;
-      const ht = channelHA(e.dch / 1e3, e.Lch, e._Q || 0, fl);
-      const UA = 1 / (1 / ht.hA + Math.max(e.Rc, 0));
-      e._UA = UA;
       e._md = md;
+      if (e.t === "radiator") {
+        e._eps = md > 0 ? 1 - Math.exp(-e.UA / (md * fl.cp)) : 0;
+        continue;
+      }
+      if (e.T == null) e.T = e.T0;
+      const UA = 1 / (1 / channelHA(e.dch / 1e3, e.Lch, e._Q || 0, fl).hA + Math.max(e.Rc, 0));
+      e._UA = UA;
       e._eps = md > 0 ? 1 - Math.exp(-UA / (md * fl.cp)) : 0;
     }
-    const supply = new Float64Array(n);
-    for (const e of els) {
-      const T = TYPES[e.t];
-      if (T.n !== 2 || !T.flow || e._off) continue;
-      const Q = e._Q || 0, [a, b] = e._n;
-      supply[a] += Q;
-      supply[b] -= Q;
-    }
-    for (let it = 0; it < n + 2; it++) {
-      const sQ = new Float64Array(n), sQT = new Float64Array(n);
-      for (let i = 0; i < n; i++) if (nodes[i].fixedT != null && supply[i] > 0) {
-        sQ[i] += supply[i];
-        sQT[i] += supply[i] * nodes[i].fixedT;
-      }
-      for (const e of els) {
-        const T = TYPES[e.t];
-        if (T.n !== 2 || !T.flow || e._off) continue;
-        const Q = e._Q || 0;
-        if (Math.abs(Q) < 1e-12) continue;
-        const [a, b] = e._n, from = Q > 0 ? a : b, to = Q > 0 ? b : a;
-        const Tin = nodes[from].T;
-        const Tout = e.t === "lpart" ? Tin + e._eps * (e.T - Tin) : Tin;
-        sQ[to] += Math.abs(Q);
-        sQT[to] += Math.abs(Q) * Tout;
-      }
-      let md = 0;
-      for (let i = 0; i < n; i++) if (sQ[i] > 1e-12) {
-        const nt = sQT[i] / sQ[i];
-        md = Math.max(md, Math.abs(nt - nodes[i].T));
-        nodes[i].T = nt;
-      }
-      if (md < 1e-7) break;
-    }
+    temperatures(sim, dt);
     const u2 = SUBSTANCES[sim.sub], bara = (i) => nodes[i].p + 1.01325;
     const pvAt = (i) => !u2.sat ? fl.pv || 0 : nodes[i].T >= u2.d.Tc ? Infinity : psat(sim.sub, Math.max(nodes[i].T, u2.d.Tt));
-    sim.boils = !!u2.sat && nodes.some((x, i) => x.conn && x.T < u2.d.Tc && bara(i) < pvAt(i) * (1 - 1e-9) && els.some((e) => e._n && !e._off && e.t !== "wire" && e._n.includes(i)));
+    const ends = openEnds(sim), { free } = ends;
+    sim.boils = !!u2.sat && nodes.some((x, i) => x.conn && x.T < u2.d.Tc && bara(i) < pvAt(i) * (1 - 1e-9) && els.some((e) => e._n && !e._off && e.t !== "wire" && !free(e) && !ends.loop(e) && e._n.includes(i)));
     for (const e of els) {
       if (e.t === "wire" || e._off || !e._n) continue;
-      const w = [], bi = e._n.find((i) => bara(i) < pvAt(i));
+      const w = [], bi = free(e) ? null : e._n.find((i) => bara(i) < pvAt(i));
       if (bi != null) {
         const pv = pvAt(bi), T = nodes[bi].T, tb = u2.sat ? tsat(sim.sub, bara(bi)) : NaN;
-        w.push(!isFinite(pv) ? `above the critical temperature (${fmtNum(u2.d.Tc)} °C) there is no liquid – not calculated` : `would boil here: pressure ${fmtBar(Math.max(bara(bi), 0))} abs is below the vapour pressure ${fmtBar(pv)} abs at ${fmtT(T)}${isFinite(tb) ? ` (boils at ${fmtT(tb)})` : ""}; no evaporation is calculated for this substance or state setting`);
-      } else if (e.t === "lpump" && e.on && (bara(e._n[0]) - pvAt(e._n[0])) * 1e5 / (fl.rho * 9.81) < 2) w.push("NPSH available < 2 m – cavitation risk");
+        w.push(!isFinite(pv) ? `above the critical temperature (${fmtNum(u2.d.Tc)} °C) there is no liquid – not calculated` : `would boil here: pressure ${fmtBar(Math.max(bara(bi), 0))} abs is below the vapour pressure ${fmtBar(pv)} abs at ${fmtT(T)}${isFinite(tb) ? ` (boils at ${fmtT(tb)})` : ""}; ${ends.loop(e) ? "evaporation is not calculated in a closed loop" : "no evaporation is calculated for this substance or state setting"}`);
+      } else if (e.t === "lpump" && e.on && !free(e) && (bara(e._n[0]) - pvAt(e._n[0])) * 1e5 / (fl.rho * 9.81) < 2) w.push("NPSH available < 2 m – cavitation risk");
       const cw = e.t === "lpump" && curveWarn(e, nodes[e._n[1]].p - nodes[e._n[0]].p, fl.rho);
       if (cw) w.push(cw);
       if (u2.sat && e._n.some((i) => nodes[i].T < u2.d.Tt)) w.push(`below the freezing point (${fmtNum(u2.d.Tt)} °C) – solid state is not calculated`);
-      const D = e.t === "pipe" ? e.dmm / 1e3 : e.t === "lpart" ? e.dch / 1e3 : 0;
+      const D = e.t === "pipe" || e.t === "radiator" ? e.dmm / 1e3 : e.t === "lpart" ? e.dch / 1e3 : 0;
       if (D && e._Q) {
         const v = tubeState(e._Q, D, fl).v;
         if (v > 3) w.push(`velocity ${v.toFixed(1)} m/s > 3 m/s (erosion, noise, pressure surges)`);
       }
       e.warn = w.join("; ");
     }
-    for (const e of els) if (e.t === "lpart") {
-      const Q = e._Q || 0, from = Q >= 0 ? e._n[0] : e._n[1];
-      const Tin = nodes[from].T, Gc = e._md * fl.cp * e._eps;
-      const C = e.m * (SOLIDS[e.mat] || SOLIDS.al).c;
-      if (dt > 0) {
-        const g = Gc + e.hamb;
-        if (g > 0) {
-          const Teq = (e.P + Gc * Tin + e.hamb * sim.Tamb) / g;
-          e.T = Teq + (e.T - Teq) * Math.exp(-g * dt / C);
-        } else e.T += e.P * dt / C;
-      }
-      e._Tin = Tin;
-      e._Tout = Tin + e._eps * (e.T - Tin);
-      e._Qh = Gc * (e.T - Tin);
-    }
     const Tm = nodes.reduce((a, x) => a + x.T, 0) / n;
     if (dt > 0 && u2.sat && Math.abs(Tm - sim.propT) > 0.5) sim.propT = Tm;
   }
-
-  // src/core/network.ts
-  function postKeys(e) {
-    const a = e.x1 + "," + e.y1;
-    return TYPES[e.t].n === 2 ? [a, e.x2 + "," + e.y2] : [a];
-  }
-  function buildNet(elements, prev, dom) {
-    dom = dom || DOMAINS.gas;
-    const parent = /* @__PURE__ */ new Map();
-    const find = (k) => {
-      while (parent.get(k) !== k) {
-        parent.set(k, parent.get(parent.get(k)));
-        k = parent.get(k);
-      }
-      return k;
-    };
-    const add = (k) => {
-      if (!parent.has(k)) parent.set(k, k);
-    };
-    for (const e of elements) for (const k of postKeys(e)) add(k);
-    for (const e of elements) if (e.t === "wire") {
-      const [a, b] = postKeys(e);
-      parent.set(find(a), find(b));
-    }
-    const idx2 = /* @__PURE__ */ new Map();
-    const nodes = [];
-    for (const k of parent.keys()) {
-      const r = find(k);
-      if (!idx2.has(r)) {
-        idx2.set(r, nodes.length);
-        nodes.push({ keys: [], V: dom.V, fixed: null, p: null, T: null, conn: 0 });
-      }
-      const n = nodes[idx2.get(r)];
-      n.keys.push(k);
-      idx2.set(k, idx2.get(r));
-    }
-    for (const e of elements) {
-      const T = TYPES[e.t];
-      e._n = postKeys(e).map((k) => idx2.get(k));
-      for (const ni of e._n) nodes[ni].conn++;
-      if (e._off) continue;
-      if (T.volume && !dom.liq) T.volume(e).forEach((v, i) => {
-        nodes[e._n[i]].V += v;
-      });
-      if (T.fixed && nodes[e._n[0]].fixed == null) {
-        nodes[e._n[0]].fixed = T.fixed(e, dom.liq);
-        nodes[e._n[0]].fixedT = T.fixedT(e, dom.T0 != null ? dom.T0 : 20);
-      }
-    }
-    for (const n of nodes) {
-      if (prev) {
-        for (const k of n.keys) if (prev.has(k)) {
-          const v = prev.get(k);
-          n.p = v[0];
-          n.T = v[1];
-          n.h = v[2];
-          break;
-        }
-      }
-    }
-    for (const e of elements) if (e.t === "chamber" && !e._off) {
-      const n = nodes[e._n[0]];
-      if (n.p == null) n.p = e.p0;
-    }
-    const passive = (e) => e.t === "pipe" || e.t === "orifice" || e.t === "lflow" || e.t === "valve" && e.open || e.t === "needle" && e.open > 0;
-    for (let changed = !dom.liq, guard = 0; changed && guard < nodes.length; guard++) {
-      changed = false;
-      for (const e of elements) {
-        if (!passive(e)) continue;
-        const [a, b] = e._n, na = nodes[a], nb = nodes[b];
-        if (na.p == null && nb.p != null && nb.fixed == null) {
-          na.p = nb.p;
-          changed = true;
-        } else if (nb.p == null && na.p != null && na.fixed == null) {
-          nb.p = na.p;
-          changed = true;
-        }
-      }
-    }
-    for (const n of nodes) {
-      if (n.p == null) n.p = dom.p0;
-      if (n.T == null) n.T = dom.T0 != null ? dom.T0 : 20;
-      if (n.fixed != null) n.p = n.fixed;
-    }
-    return { nodes, idx: idx2 };
-  }
-  function pressureMap(net) {
-    const m = /* @__PURE__ */ new Map();
-    for (const n of net.nodes) for (const k of n.keys) m.set(k, [n.p, n.T, n.h]);
-    return m;
-  }
-  var modelOf = (T, ctx) => ctx.fluid && T.n === 2 && T.liq || T;
-  function evalFlows(elements, p, ctx, F, J) {
-    const n = p.length;
-    F.fill(0);
-    if (J) for (let i = 0; i < n; i++) J[i].fill(0);
-    for (const e of elements) {
-      const type = TYPES[e.t];
-      if (type.n === 2) {
-        const T = ctx.fluid && type.liq ? type.liq : type;
-        if (!T.flow) continue;
-        if (e._off) {
-          e._Q = 0;
-          continue;
-        }
-        const a = e._n[0], b = e._n[1];
-        if (a === b) {
-          e._Q = 0;
-          continue;
-        }
-        const pa = p[a], pb = p[b];
-        const Q = T.flow(e, pa, pb, ctx);
-        e._Q = Q;
-        F[a] -= Q;
-        F[b] += Q;
-        if (J) {
-          const ha = Math.abs(pa) * 1e-7 + ctx.hAbs, hb = Math.abs(pb) * 1e-7 + ctx.hAbs;
-          const dA = (T.flow(e, pa + ha, pb, ctx) - Q) / ha;
-          const dB = (T.flow(e, pa, pb + hb, ctx) - Q) / hb;
-          J[a][a] -= dA;
-          J[a][b] -= dB;
-          J[b][a] += dA;
-          J[b][b] += dB;
-        }
-      } else {
-        if (!type.flow) continue;
-        if (e._off) {
-          e._Q = 0;
-          continue;
-        }
-        const a = e._n[0], pa = p[a];
-        const Q = type.flow(e, pa, ctx);
-        e._Q = Q;
-        F[a] -= Q;
-        if (J) {
-          const h = Math.abs(pa) * 1e-7 + ctx.hAbs;
-          J[a][a] -= (type.flow(e, pa + h, ctx) - Q) / h;
-        }
-      }
-    }
-  }
-  var DOMAINS = {
-    gas: { V: 1e-3, p0: PATM, hAbs: 1e-22, positive: true },
-    liquid: { V: 1e-4, p0: 0, hAbs: 1e-7, positive: false, T0: 20, liq: true }
-    // V = compliance l/bar
-  };
 
   // src/core/properties.ts
   var K02 = 273.15;
@@ -2349,7 +2075,7 @@
     return r ? [["In", r.inn || "—"], ["Out", r.out || "—"]] : [];
   };
   var pipeTwo = (D, L2, K, eps) => (e, a, b, c) => ({ m: tubeM(c.key, a, b.p, D(e), L2(e), K(e), eps(e)), h: a.h });
-  var kvTwo = (kv2) => (e, a, b) => ({ m: kvM(kv2(e), a, b.p), h: a.h });
+  var kvTwo = (kv3) => (e, a, b) => ({ m: kvM(kv3(e), a, b.p), h: a.h });
   pipe.vol = (e) => Math.PI * (e.dmm / 1e3) ** 2 / 4 * e.lm;
   pipe.two = pipeTwo((e) => e.dmm / 1e3, (e) => e.lm, (e) => pipe.Kt(e), (e) => (e.rough == null ? 15e-4 : e.rough) / 1e3);
   valve.two = (e, a, b, c) => e.open ? pipeTwo((x) => x.dmm / 1e3, (x) => x.lmm / 1e3, (x) => x.K + (x.angle ? 1.5 : 0), () => 15e-7)(e, a, b, c) : { m: 0, h: a.h };
@@ -2713,6 +2439,440 @@
   }
   var charge = (sim) => sim.net.nodes.reduce((a, x, i) => a + (x.fixed == null ? x.Vm * sim._st[i].rho : 0), 0);
 
+  // src/core/control.ts
+  var { iso, kv, cv, dia } = SPECS;
+  var flowData = (Kv, C) => [
+    P("spec", "Flow data (fully open)", "", "kv", { type: "enum", opts: { iso, kv, cv, dia } }),
+    P("C", "Sonic conductance C", "dm³/(s·bar)", C),
+    P("b", "Critical pressure ratio b", "", 0.3),
+    P("Kv", "Flow coefficient Kv", "m³/h", Kv),
+    P("Cv", "Flow coefficient Cv", "US gpm", +(Kv / 0.865).toPrecision(2)),
+    P("deq", "Smallest diameter", "mm", 6)
+  ];
+  var value = (e) => e.spec === "iso" ? `C ${fmtNum(e.C)}` : e.spec === "cv" ? `Cv ${fmtNum(e.Cv)}` : e.spec === "dia" ? `⌀${fmtNum(e.deq)} mm` : `Kv ${fmtNum(e.Kv)}`;
+  var gauge2 = (p) => Math.max(p - PATM, 0);
+  function selfActing(name, params, desc, x, own) {
+    const state = (e, p1, p2) => {
+      const f = p1 > p2 ? x(e, p1, p2) : 0;
+      return [["State", f <= 0 ? "closed" : f >= 1 ? "fully open" : `${Math.max(1, Math.round(f * 100))} % open`]];
+    };
+    const bar = (p) => p * 1e3 + PATM;
+    return {
+      name,
+      n: 2,
+      params,
+      desc,
+      oneWay: true,
+      ...own,
+      opens: (e, p1, p2) => p1 > p2 ? x(e, p1, p2) : 0,
+      flow(e, pa, pb, ctx) {
+        const f = pa > pb ? x(e, pa, pb) : 0;
+        return f > 0 ? f * cvalve.fwd(e, pa, pb, ctx.gas) : 0;
+      },
+      info: (e, pa, pb) => state(e, pa, pb),
+      liq: {
+        flow(e, pa, pb, ctx) {
+          return pa > pb ? kvFlow(pa, pb, x(e, bar(pa), bar(pb)) * liqKv(e), ctx.fluid) : 0;
+        },
+        info: (e, pa, pb) => [...state(e, bar(pa), bar(pb)), ["Δp", fmtBar(Math.abs(pa - pb))]]
+      },
+      two: (e, a, b) => ({ m: kvM((a.p > b.p ? x(e, a.p * 1e3, b.p * 1e3) : 0) * liqKv(e), a, b.p), h: a.h })
+    };
+  }
+  TYPES.check = selfActing(
+    "Check valve",
+    [P("pcr", "Opens at Δp", "mbar", 50, { hint: "Opening (cracking) pressure from the datasheet; the valve is fully open at three times this value." }), ...flowData(1.5, 5)],
+    "Check valve (non-return valve): lets the fluid pass in drawing direction only, and only while the inlet pressure is higher than the outlet pressure by the opening pressure of its spring.",
+    (e, p1, p2) => clamp((p1 - p2 - e.pcr) / Math.max(2 * e.pcr, 0.1), 0, 1),
+    { label: value }
+  );
+  TYPES.regulator = selfActing(
+    "Pressure regulator",
+    [
+      P("pset", "Outlet pressure", "mbar", 4013, { press: true }),
+      P("droop", "Pressure drop until fully open", "mbar", 200, { hint: "The outlet pressure falls below the set value as the flow rises. This much below it the regulator is fully open (droop in the flow diagram of the datasheet)." }),
+      ...flowData(1, 4)
+    ],
+    "Pressure regulator (reducing valve): throttles so that the pressure at its outlet stays at the set value, as long as the inlet pressure is higher. Does not relieve: a pressure above the set value stays until the fluid is used.",
+    (e, _, p2) => clamp((e.pset - p2) / Math.max(e.droop, 1), 0, 1),
+    { label: (e, liq) => "→ " + (liq ? fmtBarG((e.pset - PATM) / 1e3) : fmtP(e.pset)) }
+  );
+  TYPES.relief = selfActing(
+    "Relief valve",
+    [P("pset", "Opens at an inlet pressure of", "mbar", 7013, { press: true }), ...flowData(2, 8)],
+    "Relief or safety valve: closed below the set pressure at its inlet, fully open 10 % (gauge) above it. Connect its outlet to the atmosphere, the tank or the suction side.",
+    (e, p1) => clamp((p1 - e.pset) / Math.max(0.1 * gauge2(e.pset), 10), 0, 1),
+    { label: (e, liq) => "opens at " + (liq ? fmtBarG((e.pset - PATM) / 1e3) : fmtP(e.pset)) }
+  );
+  var airT = (e, c) => e.Tm == null ? c.Tamb : e.Tm;
+  TYPES.radiator = {
+    only: "liquid",
+    name: "Radiator / heat exchanger",
+    n: 2,
+    params: [
+      P("UA", "Heat transfer U·A", "W/K", 50, { hint: "From the datasheet: cooling power divided by the temperature difference between liquid and air. Example: 1500 W at 30 K → 50 W/K." }),
+      P("Tm", "Air / water temperature", "°C", null, { type: "optnum", hint: "Empty: the temperature of the surroundings." }),
+      P("dmm", "Tube inner diameter", "mm", 10),
+      P("lm", "Tube length", "m", 4),
+      P("K", "Extra loss coefficient K", "", 5)
+    ],
+    desc: "Gives heat to air or to the water of another circuit at constant temperature: radiator with or without a fan, plate heat exchanger, chiller. The liquid leaves with T = T_air + (T_in − T_air)·exp(−U·A/(ṁ·c_p)). A warmer medium heats the liquid. Pressure drop as a tube.",
+    flow(e, pa, pb, ctx) {
+      return tubeFlow(pa, pb, e.dmm / 1e3, e.lm, e.K, 15e-7, ctx.fluid);
+    },
+    label: (e) => `${fmtNum(e.UA)} W/K`,
+    info(e, pa, pb, Q, ctx) {
+      return [["Heat given off", fmtW(e._Qh || 0)], ["Liquid in → out", fmtT(e._Tin) + " → " + fmtT(e._Tout)], ["Air / water", fmtT(airT(e, ctx))]].concat(tubeInfo2(Q, pa, pb, e.dmm / 1e3, ctx.fluid));
+    },
+    vol: (e) => TYPES.condenser.vol(e),
+    UAends: true,
+    two: (e, a, b, c) => TYPES.condenser.two(e, a, b, c),
+    accept(e, r) {
+      e._Tin = r.Tin;
+      e._Tout = r.Tout;
+      e._Qh = -r.q * 1e3;
+    }
+  };
+
+  // src/core/three-way.ts
+  var GRID = 16;
+  function postsOf(e) {
+    const a = { x: e.x1, y: e.y1 }, b = { x: e.x2, y: e.y2 };
+    if (TYPES[e.t].n !== 2) return [a];
+    if (!TYPES[e.t].split) return [a, b];
+    const m = middle(e), s = e.mirror ? -1 : 1, dx = e.x2 - e.x1, dy = e.y2 - e.y1;
+    return [a, b, Math.abs(dx) >= Math.abs(dy) ? { x: m.x, y: m.y + 2 * GRID * s * (dx < 0 ? -1 : 1) } : { x: m.x - 2 * GRID * s * (dy < 0 ? -1 : 1), y: m.y }];
+  }
+  function middle(e) {
+    const g = (u2, v) => {
+      const m = (u2 + v) / 2;
+      return u2 === v ? m : Math.floor(m / GRID) * GRID;
+    };
+    return { x: g(e.x1, e.x2), y: g(e.y1, e.y2) };
+  }
+  var NORMAL = {
+    nc: { name: "Normally closed (NC)", desc: "At rest the supply (1) is closed and 2 is connected with 3. Switched on: 1 with 2." },
+    no: { name: "Normally open (NO)", desc: "At rest 1 is connected with 2. Switched on: the supply (1) is closed and 2 is connected with 3." }
+  };
+  var CROSS = {
+    open: { name: "Both paths open", desc: "Usual for directly operated poppet valves: for a moment all three ports are connected and some supply is lost through port 3." },
+    closed: { name: "Both paths closed", desc: "Usual for spool valves with overlap: one path closes before the other opens." }
+  };
+  function shares(e) {
+    const f = e._f ?? (e.on ? 1 : 0), x = e.no === "no" ? 1 - f : f;
+    return e.cross === "closed" ? [clamp(2 * x - 1, 0, 1), clamp(1 - 2 * x, 0, 1)] : [clamp(2 * x, 0, 1), clamp(2 - 2 * x, 0, 1)];
+  }
+  function set(e) {
+    e._parts.forEach((q, i) => {
+      const s = shares(e)[i];
+      q.open = s > 0;
+      q.pos = s * 100;
+    });
+  }
+  var value2 = (e, two) => e.spec === "kv" ? "Kv " + fmtNum(two ? e.Kv2 : e.Kv) : e.spec === "cv" ? "Cv " + fmtNum(two ? e.Cv2 : e.Cv) : e.spec === "dia" ? "⌀" + fmtNum(two ? e.deq2 : e.deq) : "C " + fmtNum(two ? e.C2 : e.C);
+  var data = (k, name, unit, def2) => [P(k, name + ", 1 → 2", unit, def2), P(`${k}2`, name + ", 2 → 3", unit, def2)];
+  var { iso: iso2, kv: kv2, cv: cv2, dia: dia2 } = SPECS;
+  var valve3 = {
+    name: "3/2 valve",
+    n: 2,
+    toggle: "on",
+    params: [
+      P("no", "At rest", "", "nc", { type: "enum", opts: NORMAL }),
+      P("on", "Switched on", "", false, { type: "bool" }),
+      P("spec", "Flow data", "", "iso", { type: "enum", opts: { iso: iso2, kv: kv2, cv: cv2, dia: dia2 } }),
+      ...data("C", "Sonic conductance C", "dm³/(s·bar)", 0.4),
+      ...data("b", "Critical pressure ratio b", "", 0.3),
+      ...data("Kv", "Flow coefficient Kv", "m³/h", 0.1),
+      ...data("Cv", "Flow coefficient Cv", "US gpm", 0.12),
+      ...data("deq", "Smallest diameter", "mm", 2),
+      P("tsw", "Switching time (0 = at once)", "s", 0.02),
+      P("cross", "While switching", "", "open", { type: "enum", opts: CROSS }),
+      P("mirror", "Port 3 on the other side", "", false, { type: "bool" })
+    ],
+    desc: "3/2-way valve: connects port 2 either with the supply (1) or with the exhaust (3). Each path has its own flow value from the datasheet and is calculated like a valve with that value, for gases and liquids. Port 1 is the start of the drawn line, 2 its end, 3 lies beside it. Click to switch.",
+    split(e) {
+      if (e._f == null || !(e.tsw > 0)) e._f = e.on ? 1 : 0;
+      const [a, b, c] = postsOf(e), at2 = (p, q, two) => ({
+        t: "cvalve",
+        id: e.id,
+        x1: p.x,
+        y1: p.y,
+        x2: q.x,
+        y2: q.y,
+        spec: e.spec,
+        C: two ? e.C2 : e.C,
+        b: two ? e.b2 : e.b,
+        Kv: two ? e.Kv2 : e.Kv,
+        Cv: two ? e.Cv2 : e.Cv,
+        deq: two ? e.deq2 : e.deq,
+        inlet: "round",
+        shape: "straight",
+        sw: true,
+        warn: ""
+      });
+      e._parts = [at2(a, b, false), at2(b, c, true)];
+      set(e);
+      return e._parts;
+    },
+    maxStep(e) {
+      return e._f === (e.on ? 1 : 0) ? Infinity : e.tsw / 10;
+    },
+    move(e, dt) {
+      const f = e._f + (e.on ? dt : -dt) / e.tsw;
+      e._f = f > 1 - 1e-6 ? 1 : f < 1e-6 ? 0 : f;
+      set(e);
+    },
+    reset(e) {
+      delete e._f;
+    },
+    label(e) {
+      return `${value2(e, false)} / ${value2(e, true).replace(/^\D+ ?/, "")}`;
+    }
+  };
+  TYPES.valve3 = valve3;
+
+  // src/core/line-flow.ts
+  var NOISE = 1e-6;
+  function lineFlows(sim) {
+    const out = /* @__PURE__ */ new Map(), up = /* @__PURE__ */ new Map(), posts = /* @__PURE__ */ new Map(), rho = /* @__PURE__ */ new Map();
+    const find = (k) => {
+      while (up.has(k)) k = up.get(k);
+      return k;
+    };
+    const post = (k) => {
+      let p = posts.get(k);
+      if (!p) posts.set(k, p = { q: 0, sink: 0, V: 0, src: [], vessels: [] });
+      return p;
+    };
+    const ends = (e) => TYPES[e.t].n === 2 ? [e.x1 + "," + e.y1, e.x2 + "," + e.y2] : [e.x1 + "," + e.y1];
+    const parts = sim.elements.flatMap((e) => {
+      const p = postsOf(e);
+      return e._parts ? e._parts.map((x, i) => ({ ...x, x1: p[i].x, y1: p[i].y, x2: p[i + 1].x, y2: p[i + 1].y })) : [e];
+    });
+    const wires = parts.filter((e) => e.t === "wire");
+    for (const e of wires) {
+      const [a, b] = ends(e);
+      post(a);
+      post(b);
+      const ra = find(a), rb = find(b);
+      if (ra !== rb) up.set(ra, rb);
+    }
+    for (const e of parts) {
+      if (e.t === "wire" || e._off) continue;
+      const T = TYPES[e.t], k = ends(e), vessel = e.t === "chamber" || e.t === "receiver";
+      if (sim.two && e._n) k.forEach((x, i) => {
+        const s = sim._st[e._n[i]];
+        if (s) rho.set(find(x), s.rho);
+      });
+      if (e.t === "source") {
+        post(k[0]).src.push(e);
+        continue;
+      }
+      const V = sim.two ? k.map(() => T.vol ? T.vol(e) / k.length : 0) : sim.domain === "gas" && T.volume ? T.volume(e) : [];
+      k.forEach((x, i) => {
+        if (V[i]) post(x).V += V[i];
+      });
+      if (vessel) {
+        post(k[0]).vessels.push({ e, V: V[0] || 0 });
+        continue;
+      }
+      const q = (sim.two ? e._m : e._Q) || 0;
+      post(k[0]).q -= q;
+      if (k[1] != null) post(k[1]).q += q;
+    }
+    const nodes = /* @__PURE__ */ new Map();
+    const node = (k) => {
+      const r = find(k);
+      let n = nodes.get(r);
+      if (!n) nodes.set(r, n = { posts: [], ix: /* @__PURE__ */ new Map(), wires: [] });
+      return n;
+    };
+    for (const [k, p] of posts) {
+      const n = node(k);
+      n.ix.set(k, n.posts.length);
+      n.posts.push(p);
+    }
+    for (const e of wires) node(ends(e)[0]).wires.push(e);
+    for (const [root2, { posts: ps, ix, wires: ws }] of nodes) {
+      const scale = ps.reduce((m, p) => Math.max(m, Math.abs(p.q)), 0);
+      const rest = ps.reduce((s, p) => s + p.q, 0);
+      const share2 = (f) => {
+        const s = ps.reduce((a, p) => a + f(p), 0);
+        if (s > 0) for (const p of ps) p.sink = rest * f(p) / s;
+        return s > 0;
+      };
+      share2((p) => p.src.length) || share2((p) => p.V) || share2((p) => Math.abs(p.q));
+      const val = (q) => Math.abs(q) <= NOISE * scale ? 0 : sim.two ? q / (rho.get(root2) || 1e3) * 1e3 : q;
+      for (const p of ps) {
+        for (const e of p.src) out.set(e, val(p.sink / p.src.length));
+        for (const { e, V } of p.vessels) out.set(e, val(p.src.length || !p.V ? 0 : p.sink * V / p.V));
+      }
+      if (!ws.length) continue;
+      const n = ps.length - 1, A = Array.from({ length: n }, () => new Float64Array(n)), b = Float64Array.from({ length: n }, (_, i) => ps[i].q - ps[i].sink);
+      const lines = ws.map((e) => {
+        const [i, j] = ends(e).map((k) => ix.get(k));
+        return { e, i, j, g: i === j ? 0 : 1 / Math.hypot(e.x2 - e.x1, e.y2 - e.y1) };
+      });
+      for (const { i, j, g } of lines) {
+        if (i < n) A[i][i] += g;
+        if (j < n) A[j][j] += g;
+        if (i < n && j < n) {
+          A[i][j] -= g;
+          A[j][i] -= g;
+        }
+      }
+      const u2 = scale ? solveLinear(A, b) : b;
+      for (const { e, i, j, g } of lines) out.set(e, val(scale ? g * ((i < n ? u2[i] : 0) - (j < n ? u2[j] : 0)) : 0));
+    }
+    return out;
+  }
+
+  // src/core/network.ts
+  function postKeys(e) {
+    const a = e.x1 + "," + e.y1;
+    return TYPES[e.t].n === 2 ? [a, e.x2 + "," + e.y2] : [a];
+  }
+  function buildNet(elements, prev, dom) {
+    dom = dom || DOMAINS.gas;
+    const parent = /* @__PURE__ */ new Map();
+    const find = (k) => {
+      while (parent.get(k) !== k) {
+        parent.set(k, parent.get(parent.get(k)));
+        k = parent.get(k);
+      }
+      return k;
+    };
+    const add = (k) => {
+      if (!parent.has(k)) parent.set(k, k);
+    };
+    for (const e of elements) for (const k of postKeys(e)) add(k);
+    for (const e of elements) if (e.t === "wire") {
+      const [a, b] = postKeys(e);
+      parent.set(find(a), find(b));
+    }
+    const idx2 = /* @__PURE__ */ new Map();
+    const nodes = [];
+    for (const k of parent.keys()) {
+      const r = find(k);
+      if (!idx2.has(r)) {
+        idx2.set(r, nodes.length);
+        nodes.push({ keys: [], V: dom.V, fixed: null, p: null, T: null, conn: 0 });
+      }
+      const n = nodes[idx2.get(r)];
+      n.keys.push(k);
+      idx2.set(k, idx2.get(r));
+    }
+    for (const e of elements) {
+      const T = TYPES[e.t];
+      e._n = postKeys(e).map((k) => idx2.get(k));
+      for (const ni of e._n) nodes[ni].conn++;
+      if (e._off) continue;
+      if (T.volume && !dom.liq) T.volume(e).forEach((v, i) => {
+        nodes[e._n[i]].V += v;
+      });
+      if (T.fixed && nodes[e._n[0]].fixed == null) {
+        nodes[e._n[0]].fixed = T.fixed(e, dom.liq);
+        nodes[e._n[0]].fixedT = T.fixedT(e, dom.T0 != null ? dom.T0 : 20);
+      }
+    }
+    for (const n of nodes) {
+      if (prev) {
+        for (const k of n.keys) if (prev.has(k)) {
+          const v = prev.get(k);
+          n.p = v[0];
+          n.T = v[1];
+          n.h = v[2];
+          break;
+        }
+      }
+    }
+    for (const e of elements) if (e.t === "chamber" && !e._off) {
+      const n = nodes[e._n[0]];
+      if (n.p == null) n.p = e.p0;
+    }
+    const passive = (e) => e.t === "pipe" || e.t === "orifice" || e.t === "lflow" || e.t === "valve" && e.open || e.t === "needle" && e.open > 0;
+    for (let changed = !dom.liq, guard = 0; changed && guard < nodes.length; guard++) {
+      changed = false;
+      for (const e of elements) {
+        if (!passive(e)) continue;
+        const [a, b] = e._n, na = nodes[a], nb = nodes[b];
+        if (na.p == null && nb.p != null && nb.fixed == null) {
+          na.p = nb.p;
+          changed = true;
+        } else if (nb.p == null && na.p != null && na.fixed == null) {
+          nb.p = na.p;
+          changed = true;
+        }
+      }
+    }
+    for (const n of nodes) {
+      if (n.p == null) n.p = dom.p0;
+      if (n.T == null) n.T = dom.T0 != null ? dom.T0 : 20;
+      if (n.fixed != null) n.p = n.fixed;
+    }
+    return { nodes, idx: idx2 };
+  }
+  function pressureMap(net) {
+    const m = /* @__PURE__ */ new Map();
+    for (const n of net.nodes) for (const k of n.keys) m.set(k, [n.p, n.T, n.h]);
+    return m;
+  }
+  var modelOf = (T, ctx) => ctx.fluid && T.n === 2 && T.liq || T;
+  function evalFlows(elements, p, ctx, F, J) {
+    const n = p.length;
+    F.fill(0);
+    if (J) for (let i = 0; i < n; i++) J[i].fill(0);
+    for (const e of elements) {
+      const type = TYPES[e.t];
+      if (type.n === 2) {
+        const T = ctx.fluid && type.liq ? type.liq : type;
+        if (!T.flow) continue;
+        if (e._off) {
+          e._Q = 0;
+          continue;
+        }
+        const a = e._n[0], b = e._n[1];
+        if (a === b) {
+          e._Q = 0;
+          continue;
+        }
+        const pa = p[a], pb = p[b];
+        const Q = T.flow(e, pa, pb, ctx);
+        e._Q = Q;
+        F[a] -= Q;
+        F[b] += Q;
+        if (J) {
+          const ha = Math.abs(pa) * 1e-7 + ctx.hAbs, hb = Math.abs(pb) * 1e-7 + ctx.hAbs;
+          const dA = (T.flow(e, pa + ha, pb, ctx) - Q) / ha;
+          const dB = (T.flow(e, pa, pb + hb, ctx) - Q) / hb;
+          J[a][a] -= dA;
+          J[a][b] -= dB;
+          J[b][a] += dA;
+          J[b][b] += dB;
+        }
+      } else {
+        if (!type.flow) continue;
+        if (e._off) {
+          e._Q = 0;
+          continue;
+        }
+        const a = e._n[0], pa = p[a];
+        const Q = type.flow(e, pa, ctx);
+        e._Q = Q;
+        F[a] -= Q;
+        if (J) {
+          const h = Math.abs(pa) * 1e-7 + ctx.hAbs;
+          J[a][a] -= (type.flow(e, pa + h, ctx) - Q) / h;
+        }
+      }
+    }
+  }
+  var DOMAINS = {
+    gas: { V: 1e-3, p0: PATM, hAbs: 1e-22, positive: true },
+    liquid: { V: 1e-4, p0: 0, hAbs: 1e-7, positive: false, T0: 20, liq: true }
+    // V = compliance l/bar
+  };
+
   // src/core/sim.ts
   function gasStateCheck(sim) {
     const u2 = SUBSTANCES[sim.sub], T = sim.Tamb;
@@ -2871,6 +3031,12 @@
         e._Q = a._Q;
         e._Q2 = b._Q;
         e.warn = a.warn || b.warn || "";
+      }
+      const x = openEnds(this);
+      for (const e of this.elements) if (TYPES[e.t].pump) {
+        if (e._ends && e.warn === e._ends) e.warn = "";
+        e._ends = pumpEnds(e, this, x);
+        if (e._ends) e.warn = e._ends;
       }
     }
     // a liquid reached its boiling point: go on with the calculation of the change of state from the present pressures and temperatures
@@ -3260,6 +3426,7 @@
     modelOf,
     lineFlows,
     solveLinear,
+    expm,
     liquidThermal,
     phase,
     phCount,

@@ -1,0 +1,27 @@
+/* What is connected to what: circuits without a tank or supply, and pumps with an open end. */
+import { TYPES } from './elements.ts';
+import type { El, SimState } from './types.ts';
+
+/** free: no tank or supply in the circuit of the part, so the pressure level of a liquid is undefined there; loop: only one,
+ *  so the liquid circulates; alone: nothing else is connected to the node */
+export function openEnds(sim: SimState) {
+  const nodes = sim.net.nodes, used = nodes.map(() => 0), root = nodes.map((_, i) => i);
+  const find = (i: number) => { while (root[i] !== i) i = root[i]; return i; };
+  for (const e of sim.parts) {
+    const T = TYPES[e.t];
+    if (e.t === 'wire' || !e._n || !(T.flow || T.fixed) || e.t === 'gauge') continue;
+    for (const i of new Set(e._n)) used[i]++;
+    if (T.n === 2) root[find(e._n[0])] = find(e._n[1]);
+  }
+  const held = nodes.map(() => 0);
+  nodes.forEach((x, i) => { if (x.fixed != null) held[find(i)]++; });
+  return { free: (e: El) => !held[find(e._n[0])], loop: (e: El) => held[find(e._n[0])] === 1, alone: (i: number) => used[i] < 2 };
+}
+/** Warning for a running pump whose ends are not connected, or without a tank; '' if all is well */
+export function pumpEnds(e: El, sim: SimState, x: ReturnType<typeof openEnds>): string {
+  const T = TYPES[e.t];
+  if (!T.pump || T.n !== 2 || T.only === 'phase' || !e.on || e._off) return '';
+  if (x.alone(e._n[1])) return sim.domain === 'gas' ? 'the outlet is not connected' : 'not connected at the outlet';
+  if (x.alone(e._n[0])) return 'not connected at the inlet';
+  return sim.domain === 'liquid' && (!sim.two || sim.boiled) && x.free(e) ? 'no tank or supply in this circuit, so its pressure is not defined' : '';
+}

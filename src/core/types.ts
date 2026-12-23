@@ -85,6 +85,7 @@ export interface El {
   H0: number; Qmax: number; Qset: number; prelief: number;
   P: number; m: number; dch: number; Lch: number; eps: number; Rc: number; hamb: number; T0: number | null;
   disp: number; rpm: number; c: number; eta: number; UA: number; Tm: number | null; med: string; UAi: number; load: number;
+  /** check valve, regulator, relief valve: opening pressure, set pressure and droop */ pcr: number; pset: number; droop: number;
   sh: number; band: number; tau: number; fill: number; sep: Separation;
   // state
   /** temperature: supply, cooled part or compartment */ T: number | null;
@@ -95,7 +96,7 @@ export interface El {
   no: string; tsw: number; cross: string; mirror: boolean; C2: number; b2: number; Kv2: number; Cv2: number; deq2: number;
   _f?: number; _parts?: El[]; _Q2?: number;
   // results and caches of the calculation
-  _off?: string; _n: number[]; _Q?: number; _m?: number; _r?: TwoResult | null; _hm?: number;
+  _off?: string; /** warning about an open end or a missing tank */ _ends?: string; _n: number[]; _Q?: number; _m?: number; _r?: TwoResult | null; _hm?: number;
   _b?: BendSum; _bKey?: string;
   _vPrev?: number; _tcFix?: number; _cv?: CurvePoint[] | null; _cvKey?: string; _fc?: FlowCurve | null;
   _UA?: number; _UAk?: number; _md: number; _eps: number; _Tin?: number; _Tout?: number; _Qh?: number;
@@ -185,6 +186,7 @@ interface TypeBase {
   check?(e: El, a: NodeState, sim: SimState, b: NodeState): string;
   info1?(e: El, s: NodeState): Rows;
   /** flows in one direction only */ oneWay?: boolean;
+  /** opening 0…1 of a part that opens by itself, from the pressures in mbar abs */ opens?(e: El, p1: number, p2: number): number;
   /** its ends exchange heat even without flow */ UAends?: boolean;
 }
 export interface TwoPort extends TypeBase, TwoPortModel { n: 2; /** model for liquids of a part that works with both states */ liq?: TwoPortModel }

@@ -220,7 +220,7 @@ TYPES.rotary = {
   label(e) { curveS(e, 1); return e._cv ? `S(p) ≤ ${fmtNum(Math.max(...e._cv.map(x => x[1])))} l/s` : `${fmtNum(e.S)} l/s`; },
   info(e, pin, pout, Q) {
     return [['State', e.on ? 'running' : 'off'], [e.curve ? 'S from curve at p inlet' : 'S nominal', e.curve ? `${fmtNum(curveS(e, pin))} l/s (${fmtNum(curveS(e, pin) * 3.6)} m³/h)` : `${fmtNum(e.S)} l/s (${fmtNum(e.S * 3.6)} m³/h)`],
-      ['S effective', fmtC(pin > 0 ? Q / pin : 0)], ['Compression', fmtNum(pin > 0 ? pout / pin : 0)]];
+      ['S effective', fmtC(e.on && pin > 0 ? Q / pin : 0)], ['Compression', fmtNum(pin > 0 ? pout / pin : 0)]];
   },
 };
 
@@ -270,10 +270,10 @@ const turbo: TwoPort & {
     return pumpQ(this.Seff(e, pin, ctx), this.K(e, pout, ctx), this.Coff(e, pin, pout, ctx) * (1 - e.f) ** 2, pin, pout);
   },
   step(e, dt, pin, pout) {
-    const overload = pout > 2 * e.pcrit || pin > 1;
-    if (e.on && !overload) e.f = Math.min(1, e.f + dt / e.tup);
-    else e.f = Math.max(0, e.f - dt / (e.on ? 30 : 300));
-    e.wait = e.on && overload ? (pout > 2 * e.pcrit ? 'fore-vacuum too high' : 'inlet pressure too high') : '';
+    // above the limit the gas brakes the rotor: at twice the permitted fore-vacuum pressure it stands still
+    const max = !e.on || pin > 1 ? 0 : clamp(2 - pout / e.pcrit, 0, 1);
+    e.f = e.f <= max ? Math.min(max, e.f + dt / e.tup) : Math.max(max, e.f - dt / (e.on ? 30 : 300));
+    e.wait = e.on && max < 1 ? (pout > e.pcrit ? 'fore-vacuum too high' : 'inlet pressure too high') : '';
     e.warn = e.wait && e.f > 0.05 ? e.wait + ' – rotor braking' : '';
   },
   label(e) { return `${fmtNum(e.S)} l/s`; },

@@ -43,6 +43,26 @@
       ],
     },
     {
+      id: 'air', name: 'Compressed air: regulator, valve and cylinder volume',
+      notes: 'Shop air at 8 bar (gauge) → pressure regulator 5 bar → 3/2 valve → 5 m tube with 4 mm bore → a volume of 0.5 l, like the chamber of a pneumatic cylinder. Click the 3/2 valve to fill the volume, click it again to vent it through port 3. ' +
+        'Run cycle measures both times. Pressures of gases are absolute here: 1013 mbar is the atmosphere. Compare tube sizes with “Compare variants…”.',
+      els: [
+        E('source', 2, 8, 2, 4, { p: barg(8), name: 'Shop air' }),
+        E('regulator', 2, 8, 8, 8, { pset: barg(5), droop: 300, spec: 'iso', C: 5, b: 0.4, name: 'Regulator' }),
+        E('gauge', 8, 8, 8, 4, { kind: 'mano', name: 'Line' }),
+        E('valve3', 8, 8, 16, 8, { spec: 'iso', C: 1, b: 0.3, C2: 1, b2: 0.3, tsw: 0.02, name: 'Valve' }),
+        E('source', 12, 10, 12, 13, { name: 'Exhaust' }),
+        E('pipe', 16, 8, 24, 8, { dmm: 4, lm: 5, name: 'Tube' }),
+        E('chamber', 24, 8, 24, 13, { V: 0.5, name: 'Cylinder' }),
+        E('gauge', 24, 8, 28, 8, { kind: 'mano', name: 'Cylinder pressure' }),
+      ],
+      scope: ['Line', 'Cylinder pressure'],
+      cycle: [
+        { name: 'Fill to 5 bar abs', set: [['Valve', true]], until: { kind: 'value', el: 'Cylinder pressure', op: '>', v: 5000 } },
+        { name: 'Vent to 1.1 bar abs', set: [['Valve', false]], until: { kind: 'value', el: 'Cylinder pressure', op: '<', v: 1100 } },
+      ],
+    },
+    {
       id: 'rough', name: 'Rough pump-down',
       notes: 'A 100 l chamber is pumped by a 36 m³/h (10 l/s) rotary vane pump through a DN25 line. ' +
         'Theory (eq. 2.36): t = V/S_eff · ln(1013/p) ≈ 70 s to 1 mbar. Near the ultimate pressure the pump speed falls off and the wall outgassing becomes visible. ' +
@@ -222,6 +242,24 @@
         E('source', 24, 14, 24, 17, { p: barg(0), T: 20, name: 'Tank return' }),
       ],
       scope: ['Flow', 'p pump'],
+    },
+    {
+      id: 'loop', group: 'Liquids', sub: 'eg30', name: 'Closed cooling loop with radiator',
+      notes: 'Pump, cooled part with 800 W, radiator with a fan and a small tank that sets the pressure of the loop. The part warms up until the radiator gives off as much heat as comes in. ' +
+        'Change the heat load, the U·A value of the radiator or the temperature of the surroundings, and read the temperature the part ends at under “Steady state…”. Click the pump to see what happens without flow.',
+      Tamb: 25,
+      els: [
+        E('source', 4, 14, 4, 18, { p: barg(0.2), name: 'Tank' }),
+        E('lpump', 4, 14, 4, 7, { kind: 'centrifugal', H0: 8, Qmax: 25, name: 'Pump' }),
+        E('wire', 4, 7, 4, 4), E('lflow', 4, 4, 10, 4, { name: 'Flow' }),
+        E('pipe', 10, 4, 17, 4, { dmm: 10, lm: 2, ends: false }),
+        E('lpart', 17, 4, 25, 4, { P: 800, m: 3, mat: 'al', dch: 8, Lch: 1.2, K: 5, T0: 25, name: 'Heat sink' }),
+        E('ltemp', 25, 4, 28, 4, { name: 'T hot' }),
+        E('pipe', 25, 4, 25, 14, { dmm: 10, lm: 2, ends: false }),
+        E('radiator', 25, 14, 14, 14, { UA: 60, dmm: 10, lm: 4, K: 5, name: 'Radiator' }),
+        E('pipe', 14, 14, 4, 14, { dmm: 10, lm: 1, ends: false }),
+      ],
+      scope: ['Heat sink', 'T hot'],
     },
     {
       id: 'cooldown', group: 'Liquids', sub: 'water', name: 'Cool-down time of a hot part',

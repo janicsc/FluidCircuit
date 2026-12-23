@@ -4,8 +4,10 @@
  * temperature °C, power W.
  */
 import { SPECS, P, TYPES, cvalve, needle, opening, orifice, pipe, valve } from './elements.ts';
+import { openEnds } from './ends.ts';
 import { flowCurve } from './curves.ts';
 import { clamp, fix, fmtBar, fmtNum, fmtSlm, fmtT, fmtW, timerText } from './format.ts';
+import { expm, solveAll } from './linear.ts';
 import { GASES, METER_C, fricF, kvQ, regimeOf, slmOf } from './gas-flow.ts';
 import { SUBSTANCES, psat, tsat } from './substances.ts';
 import type { Ctx, El, Hyd, Option, Rows, SimState, Thermal } from './types.ts';
@@ -41,7 +43,7 @@ export function tubeQ(dp: number, D: number, L: number, K: number, eps: number, 
   return (lo + hi) / 2;
 }
 // Signed flow [l/s] from pressures [bar]
-function tubeFlow(pa: number, pb: number, D: number, L: number, K: number, eps: number, fl: Hyd) {
+export function tubeFlow(pa: number, pb: number, D: number, L: number, K: number, eps: number, fl: Hyd) {
   const q = tubeQ(Math.abs(pa - pb) * 1e5, D, L, K, eps, fl) * 1000;
   return pa >= pb ? q : -q;
 }
@@ -91,24 +93,24 @@ const fluidOf = (ctx: Ctx) => ctx.fluid;
 // shared parts (elements.ts): liquid model. Tube roughness: PE/PA/PTFE hose ≈ 0.0015 mm, drawn steel ≈ 0.015 mm, machined channel ≈ 0.01–0.05 mm
 pipe.liq = {
   flow(e, pa, pb, ctx) { return tubeFlow(pa, pb, e.dmm / 1000, e.lm, pipe.Kt(e), (e.rough == null ? 0.0015 : e.rough) / 1000, fluidOf(ctx)); },
-  info(e, pa, pb, Q, ctx) { return hydInfo(Q, pa, pb, e.dmm / 1000, fluidOf(ctx)); },
+  info(e, pa, pb, Q, ctx) { return tubeInfo(Q, pa, pb, e.dmm / 1000, fluidOf(ctx)); },
 };
 valve.liq = {
   flow(e, pa, pb, ctx) { return e.open ? tubeFlow(pa, pb, e.dmm / 1000, e.lmm / 1000, e.K + (e.angle ? 1.5 : 0), 1.5e-6, fluidOf(ctx)) : 0; },
-  info(e, pa, pb, Q, ctx) { return ([['State', e.open ? 'open' : 'closed']] as Rows).concat(e.open ? hydInfo(Q, pa, pb, e.dmm / 1000, fluidOf(ctx)) : []); },
+  info(e, pa, pb, Q, ctx) { return ([['State', e.open ? 'open' : 'closed']] as Rows).concat(e.open ? tubeInfo(Q, pa, pb, e.dmm / 1000, fluidOf(ctx)) : []); },
 };
 // thin sharp-edged aperture: contraction 0.61 → K ≈ 2.7
 const K_ORIFICE = 2.7;
 orifice.liq = {
   flow(e, pa, pb, ctx) { return tubeFlow(pa, pb, e.dia / 1000, e.dia / 1e4, K_ORIFICE, 0, fluidOf(ctx)); },
-  info(e, pa, pb, Q, ctx) { return hydInfo(Q, pa, pb, e.dia / 1000, fluidOf(ctx)).concat([['Loss coefficient K', K_ORIFICE + ' (thin plate, estimate)']]); },
+  info(e, pa, pb, Q, ctx) { return tubeInfo(Q, pa, pb, e.dia / 1000, fluidOf(ctx)).concat([['Loss coefficient K', K_ORIFICE + ' (thin plate, estimate)']]); },
 };
 const needleD = (e: El) => Math.sqrt(4 * Math.max(e.amax, 0) * clamp(e.open as number, 0, 100) / 100 / Math.PI) / 1000; // m
 needle.liq = {
   flow(e, pa, pb, ctx) { const d = needleD(e); return d > 0 ? tubeFlow(pa, pb, d, d / 10, K_ORIFICE, 0, fluidOf(ctx)) : 0; },
-  info(e, pa, pb, Q, ctx) { const d = needleD(e); return d > 0 ? hydInfo(Q, pa, pb, d, fluidOf(ctx)) : [['State', 'closed']]; },
+  info(e, pa, pb, Q, ctx) { const d = needleD(e); return d > 0 ? tubeInfo(Q, pa, pb, d, fluidOf(ctx)) : [['State', 'closed']]; },
 };
-function hydInfo(Q: number, pa: number, pb: number, Dm: number, fl: Hyd): Rows {
+export function tubeInfo(Q: number, pa: number, pb: number, Dm: number, fl: Hyd): Rows {
   const s = tubeState(Q, Dm, fl);
   return [['Δp', fmtBar(Math.abs(pa - pb))], ['Velocity', s.v.toFixed(2) + ' m/s'], ['Reynolds', fmtNum(s.Re) + ' (' + s.regime + (s.regime === 'transitional' ? ', Δp ±30 %' : '') + ')']];
 }
@@ -241,76 +243,89 @@ TYPES.lpart = {
     return ([['Part temperature', fmtT(e.T)], ['Heat to coolant', fmtW(e._Qh || 0)],
       ['Coolant in → out', fmtT(e._Tin) + ' → ' + fmtT(e._Tout)], ['h (channel)', fmtNum(ht.h) + ' W/(m²·K)'],
       ['UA', fmtNum(e._UA || 0) + ' W/K'], ['Time constant m·c/UA', e._UA ? fmtNum(e.m * (SOLIDS[e.mat] || SOLIDS.al).c / e._UA) + ' s' : '—']] as Rows)
-      .concat(hydInfo(Q, pa, pb, e.dch / 1000, fl));
+      .concat(tubeInfo(Q, pa, pb, e.dch / 1000, fl));
   },
 };
 
 // ---- Coolant temperature transport + part heat balance --------------------------------
+/* The temperature of a node is the mixture of what flows in; it depends linearly on the temperatures of the cooled parts:
+ * T = N₀ + Σ Nₖ·Tₖ. The heat balances of the parts are then linear differential equations, solved exactly over the step,
+ * so that closed circuits (part – radiator – part) keep the energy balance with any step. The liquid itself stores no heat. */
+function temperatures(sim: SimState, dt: number) {
+  const nodes = sim.net.nodes, n = nodes.length, cp = sim.fluid.cp, parts = sim.parts.filter(e => e.t === 'lpart' && !e._off && e._n), m = parts.length;
+  const lines = sim.parts.filter(e => TYPES[e.t].n === 2 && TYPES[e.t].flow && !e._off && Math.abs(e._Q || 0) >= 1e-12);
+  const inflow = new Float64Array(n), supply = new Float64Array(n), rhs = Array.from({ length: m + 1 }, () => new Float64Array(n));
+  const A = Array.from({ length: n }, () => new Float64Array(n));
+  const media = (e: El) => (e.Tm == null ? sim.Tamb : e.Tm);
+  for (const e of lines) { // the outlet has (1 − ε)·T_in + ε·T of the part or medium
+    const Q = e._Q!, q = Math.abs(Q), [from, to] = Q > 0 ? e._n : [e._n[1], e._n[0]], eps = e.t === 'lpart' || e.t === 'radiator' ? e._eps : 0;
+    supply[from] += q; supply[to] -= q; inflow[to] += q;
+    A[to][from] -= q * (1 - eps);
+    if (e.t === 'radiator') rhs[0][to] += q * eps * media(e); else if (eps) rhs[parts.indexOf(e) + 1][to] += q * eps;
+  }
+  for (let i = 0; i < n; i++) {
+    if (nodes[i].fixedT != null && supply[i] > 0) { inflow[i] += supply[i]; rhs[0][i] += supply[i] * nodes[i].fixedT!; }
+    const old = inflow[i] > 1e-12 ? inflow[i] * 1e-9 : 1; // a node without flow keeps its temperature, as does a circuit without any heat exchange
+    if (old === 1) { A[i].fill(0); for (const r of rhs) r[i] = 0; inflow[i] = 0; }
+    A[i][i] += inflow[i] + old; rhs[0][i] += old * nodes[i].T;
+  }
+  const N = solveAll(A, rhs);
+  const Tn = (i: number) => N[0][i] + parts.reduce((s, e, k) => s + N[k + 1][i] * e.T!, 0);
+  const inlet = (e: El) => e._n[(e._Q || 0) >= 0 ? 0 : 1];
+  if (dt > 0 && m) { // C·dT/dt = P + ṁ·c_p·ε·(T_in − T) + h·(T_amb − T); the last row stands for the constant terms
+    const M = parts.map((e, k) => {
+      const C = e.m * (SOLIDS[e.mat] || SOLIDS.al).c, G = e._md * cp * e._eps, i = inlet(e), row = new Float64Array(m + 1);
+      for (let j = 0; j < m; j++) row[j] = dt / C * (G * N[j + 1][i] - (j === k ? G + e.hamb : 0));
+      row[m] = dt / C * (e.P + G * N[0][i] + e.hamb * sim.Tamb);
+      return row;
+    });
+    M.push(new Float64Array(m + 1));
+    const X = expm(M), T0 = parts.map(e => e.T!);
+    parts.forEach((e, k) => { e.T = T0.reduce((s, t, j) => s + X[k][j] * t, X[k][m]); });
+  }
+  const T = nodes.map((_, i) => Tn(i));
+  nodes.forEach((x, i) => { x.T = T[i]; });
+  for (const e of sim.parts) if ((e.t === 'lpart' || e.t === 'radiator') && e._n) {
+    e._Tin = T[inlet(e)];
+    const d = e._eps * ((e.t === 'lpart' ? e.T! : media(e)) - e._Tin);
+    e._Tout = e._Tin + d; e._Qh = (e.t === 'lpart' ? 1 : -1) * e._md * cp * d;
+  }
+}
 export function liquidThermal(sim: SimState, dt: number) {
   const fl = sim.fluid;
   const nodes = sim.net.nodes, n = nodes.length, els = sim.parts;
-  for (const e of els) if (e.t === 'lpart') {
-    if (e.T == null) e.T = e.T0;
+  for (const e of els) {
+    if (e.t !== 'lpart' && e.t !== 'radiator') continue;
     const md = Math.abs(e._Q || 0) * 1e-3 * fl.rho;
-    const ht = channelHA(e.dch / 1000, e.Lch, e._Q || 0, fl);
-    const UA = 1 / (1 / ht.hA + Math.max(e.Rc, 0));
-    e._UA = UA; e._md = md;
+    e._md = md;
+    if (e.t === 'radiator') { e._eps = md > 0 ? 1 - Math.exp(-e.UA / (md * fl.cp)) : 0; continue; }
+    if (e.T == null) e.T = e.T0;
+    const UA = 1 / (1 / channelHA(e.dch / 1000, e.Lch, e._Q || 0, fl).hA + Math.max(e.Rc, 0));
+    e._UA = UA;
     e._eps = md > 0 ? 1 - Math.exp(-UA / (md * fl.cp)) : 0;
   }
-  // net supply from fixed-pressure sources
-  const supply = new Float64Array(n);
-  for (const e of els) {
-    const T = TYPES[e.t];
-    if (T.n !== 2 || !T.flow || e._off) continue;
-    const Q = e._Q || 0, [a, b] = e._n;
-    supply[a] += Q; supply[b] -= Q; // net outflow of each node
-  }
-  for (let it = 0; it < n + 2; it++) {
-    const sQ = new Float64Array(n), sQT = new Float64Array(n);
-    for (let i = 0; i < n; i++) if (nodes[i].fixedT != null && supply[i] > 0) { sQ[i] += supply[i]; sQT[i] += supply[i] * nodes[i].fixedT!; }
-    for (const e of els) {
-      const T = TYPES[e.t];
-      if (T.n !== 2 || !T.flow || e._off) continue;
-      const Q = e._Q || 0;
-      if (Math.abs(Q) < 1e-12) continue;
-      const [a, b] = e._n, from = Q > 0 ? a : b, to = Q > 0 ? b : a;
-      const Tin = nodes[from].T;
-      const Tout = e.t === 'lpart' ? Tin + e._eps * (e.T! - Tin) : Tin;
-      sQ[to] += Math.abs(Q); sQT[to] += Math.abs(Q) * Tout;
-    }
-    let md = 0;
-    for (let i = 0; i < n; i++) if (sQ[i] > 1e-12) { const nt = sQT[i] / sQ[i]; md = Math.max(md, Math.abs(nt - nodes[i].T)); nodes[i].T = nt; }
-    if (md < 1e-7) break;
-  }
+  temperatures(sim, dt);
   // design checks: boiling / cavitation, freezing, flow velocity
   const u = SUBSTANCES[sim.sub], bara = (i: number) => nodes[i].p + 1.01325;
   const pvAt = (i: number) => (!u.sat ? fl.pv || 0 : nodes[i].T >= u.d.Tc ? Infinity : psat(sim.sub, Math.max(nodes[i].T, u.d.Tt)));
-  sim.boils = !!u.sat && nodes.some((x, i) => x.conn && x.T < u.d.Tc && bara(i) < pvAt(i) * (1 - 1e-9) && els.some(e => e._n && !e._off && e.t !== 'wire' && e._n.includes(i)));
+  // without a tank or supply the pressure level means nothing; the tank of a closed loop would supply cold liquid in the
+  // calculation of the change of state, so a loop stays liquid and only warns
+  const ends = openEnds(sim), { free } = ends;
+  sim.boils = !!u.sat && nodes.some((x, i) => x.conn && x.T < u.d.Tc && bara(i) < pvAt(i) * (1 - 1e-9) && els.some(e => e._n && !e._off && e.t !== 'wire' && !free(e) && !ends.loop(e) && e._n.includes(i)));
   for (const e of els) {
     if (e.t === 'wire' || e._off || !e._n) continue;
-    const w: string[] = [], bi = e._n.find(i => bara(i) < pvAt(i));
+    const w: string[] = [], bi = free(e) ? null : e._n.find(i => bara(i) < pvAt(i));
     if (bi != null) {
       const pv = pvAt(bi), T = nodes[bi].T, tb = u.sat ? tsat(sim.sub, bara(bi)) : NaN;
       w.push(!isFinite(pv) ? `above the critical temperature (${fmtNum(u.d!.Tc)} °C) there is no liquid – not calculated`
-        : `would boil here: pressure ${fmtBar(Math.max(bara(bi), 0))} abs is below the vapour pressure ${fmtBar(pv)} abs at ${fmtT(T)}${isFinite(tb) ? ` (boils at ${fmtT(tb)})` : ''}; no evaporation is calculated for this substance or state setting`);
-    } else if (e.t === 'lpump' && e.on && (bara(e._n[0]) - pvAt(e._n[0])) * 1e5 / (fl.rho * 9.81) < 2) w.push('NPSH available < 2 m – cavitation risk');
+        : `would boil here: pressure ${fmtBar(Math.max(bara(bi), 0))} abs is below the vapour pressure ${fmtBar(pv)} abs at ${fmtT(T)}${isFinite(tb) ? ` (boils at ${fmtT(tb)})` : ''}; ${ends.loop(e) ? 'evaporation is not calculated in a closed loop' : 'no evaporation is calculated for this substance or state setting'}`);
+    } else if (e.t === 'lpump' && e.on && !free(e) && (bara(e._n[0]) - pvAt(e._n[0])) * 1e5 / (fl.rho * 9.81) < 2) w.push('NPSH available < 2 m – cavitation risk');
     const cw = e.t === 'lpump' && curveWarn(e, nodes[e._n[1]].p - nodes[e._n[0]].p, fl.rho);
     if (cw) w.push(cw);
     if (u.sat && e._n.some(i => nodes[i].T < u.d.Tt)) w.push(`below the freezing point (${fmtNum(u.d.Tt)} °C) – solid state is not calculated`);
-    const D = e.t === 'pipe' ? e.dmm / 1000 : e.t === 'lpart' ? e.dch / 1000 : 0;
+    const D = e.t === 'pipe' || e.t === 'radiator' ? e.dmm / 1000 : e.t === 'lpart' ? e.dch / 1000 : 0;
     if (D && e._Q) { const v = tubeState(e._Q, D, fl).v; if (v > 3) w.push(`velocity ${v.toFixed(1)} m/s > 3 m/s (erosion, noise, pressure surges)`); }
     e.warn = w.join('; ');
-  }
-  for (const e of els) if (e.t === 'lpart') {
-    const Q = e._Q || 0, from = Q >= 0 ? e._n[0] : e._n[1];
-    const Tin = nodes[from].T, Gc = e._md * fl.cp * e._eps;
-    const C = e.m * (SOLIDS[e.mat] || SOLIDS.al).c;
-    if (dt > 0) { // exact exponential step for constant inlet temperature
-      const g = Gc + e.hamb;
-      if (g > 0) { const Teq = (e.P + Gc * Tin + e.hamb * sim.Tamb) / g; e.T = Teq + (e.T! - Teq) * Math.exp(-g * dt / C); }
-      else e.T! += e.P * dt / C;
-    }
-    e._Tin = Tin; e._Tout = Tin + e._eps * (e.T! - Tin); e._Qh = Gc * (e.T! - Tin);
   }
   // liquid properties follow the mean temperature of the circuit (in steps, so that a steady state settles)
   const Tm = nodes.reduce((a, x) => a + x.T, 0) / n;
