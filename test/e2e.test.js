@@ -338,6 +338,7 @@ const KV = {
       { id: 5, t: 'source', x1: 352, y1: 160, x2: 352, y2: 96, name: 'Outlet' }],
       cycle: { steps: [{ name: 'Fill', set: [], until: { kind: 'value', id: 2, op: '>', v: 1.5, unit: 'sl/min' }, max: 60 }] } };
     await importCircuit(p, LEAK);
+    ok(await p.inputValue('#sub') === 'N2', 'opening a file with another gas updates the substance in the top bar');
     const flow = () => p.evaluate(() => { const r = [...document.querySelectorAll('#info tr')].find(r => r.cells[0].textContent === 'Flow'); return r ? r.cells[1].textContent : ''; });
     await p.evaluate(() => { for (let i = 0; i < 50; i++) vacsim.sim.step(0.2); vacsim.select(vacsim.sim.elements[1]); }); await p.waitForTimeout(400);
     ok(await flow() === '2.00 sl/min', `gas flow meter: 2000 sccm are shown as ${await flow()}`);

@@ -1502,7 +1502,7 @@
     scope.traces = [];
     const tr = o.traces || sim.elements.filter(e => (isLiq() ? ['lpart', 'ltemp'] : ['gauge']).includes(e.t)).map(e => e.id);
     for (const id of tr) { const e = sim.elements.find(x => x.id === id); if (e) toggleTrace(e); }
-    sim.reset(); clearScope(); fit();
+    sim.reset(); clearScope(); syncMedium(); fit();
     return fixed;
   }
   const showFixed = fixed => { if (fixed.length) showText('Circuit opened with changes', fixedHtml(fixed)); };
