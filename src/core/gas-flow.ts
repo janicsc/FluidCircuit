@@ -196,4 +196,8 @@ export function kvQ(Kv: number, p1: number, p2: number, gas: Gas) { // VDI/VDE 2
 }
 
 // Standard flow [l/min at 20 °C, 1013 mbar] of a throughput Q [mbar·l/s] at the gas temperature
-export const slm = (Q: number, ctx?: Ctx) => Math.abs(Q) * 60 / 1013 * T0 / ((ctx && ctx.gas && ctx.gas.T) || T0);
+export const slm = (Q: number, ctx?: Ctx) => Math.abs(slmOf(Q, ctx));
+export const slmOf = (Q: number, ctx?: Ctx) => Q * 60 / 1013 * T0 / ((ctx && ctx.gas && ctx.gas.T) || T0); // with its direction
+
+// Conductance of the flow meter in gases, l/s: 0.02 % pressure drop at 2000 l/s
+export const METER_C = 1e7;

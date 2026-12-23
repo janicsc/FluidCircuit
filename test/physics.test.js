@@ -228,4 +228,36 @@ function station(backing) {
   s.step(0);
   ok(solves === 0 && JSON.stringify([s.t, s.pressures()]) === before, `a step of 0 s returns at once (${solves} solves)`);
 }
+// Flow meter in gases: reads the flow of the parts next to it and does not disturb it
+{
+  const { steadyState, sensorOf, fmtSlm, simOf, docSubstance, slm } = VAC;
+  const L = (t, x1, x2, p) => ({ id: x1 * 10 + x2, t, x1, y1: 0, x2, y2: x1 === x2 ? 1 : 0, ...p });
+  // supply – orifice – (meter) – chamber with pump: from bar to high vacuum, at both ends of the pressure range
+  const line = (meter, p, dia, S, flip) => [L('source', 0, 0, { p }), L('orifice', 0, 1, { dia }),
+    ...(meter ? [flip ? { ...L('lflow', 1, 2), x1: 2, x2: 1 } : L('lflow', 1, 2)] : [{ ...L('wire', 1, 2) }]),
+    L('chamber', 2, 2, { V: 10, p0: 1e-3 }), L('cryo', 2, 2, { S, tup: 1, cap: 1e12, pult: 1e-11 })];
+  for (const [p, dia, S] of [[1013, 0.05, 1500], [1e-3, 5, 2000], [1e-7, 20, 2000]]) {
+    const run = (m, flip) => { const s = sim(line(m, p, dia, S, flip)); runTo(s, 300, 1); return s; };
+    const a = run(false), b = run(true), c = run(true, true), q = b.elements[2]._Q, q0 = b.elements[1]._Q;
+    const pa = a.nodeP(a.elements[3]), pb = b.nodeP(b.elements[3]);
+    ok(q > 0 && Math.abs(q / q0 - 1) < 1e-3 && Math.abs(pb / pa - 1) < 1e-3, `flow meter at ${p} mbar supply: ${fmtSlm(slm(q, b.ctx))}, orifice ${fmtSlm(slm(q0, b.ctx))}, chamber pressure changes by ${((pb / pa - 1) * 100).toExponential(1)} %`);
+    ok(Math.abs(c.elements[2]._Q / q + 1) < 1e-3, 'reversed flow meter shows the flow as negative');
+  }
+  // gas inlet of 1000 sccm (20 °C) = 1 sl/min, also in a warm circuit
+  for (const T of [20, 80]) {
+    const s = sim([L('mfc', 0, 0, { sccm: 1000 }), L('lflow', 0, 1), L('source', 1, 1, { p: 100 })]); s.Tamb = T; s.reset(); runTo(s, 5);
+    const x = sensorOf(s.elements[1], s);
+    ok(x.unit === 'sl/min' && Math.abs(x.get(s) - 1) < 2e-3, `1000 sccm at ${T} °C: ${x.get(s).toFixed(4)} ${x.unit}`);
+  }
+  // closed volume: no flow, not even rounding errors; the initial pressure of the chamber reaches across the meter
+  const z = sim([L('chamber', 0, 0, { V: 1, p0: 300 }), L('lflow', 0, 1), L('pipe', 1, 2)]);
+  ok(z.nodeP(z.elements[2], 1) === 300, 'the initial pressure of a chamber spreads through the flow meter');
+  runTo(z, 100);
+  ok(z.elements[1]._Q === 0 && Math.abs(z.nodeP(z.elements[0]) / 300 - 1) < 1e-9, 'closed volume: the meter shows 0 and the pressure stays');
+  const st = steadyState({ sub: 'air', elements: [L('source', 0, 0, { p: 1013 }), L('orifice', 0, 1, { dia: 0.005 }), L('lflow', 1, 2), L('source', 2, 2, { p: 900 })] });
+  ok(st.settled && st.t < 600, `steady state with a very small flow at high pressure settles (${st.t.toFixed(0)} s)`);
+  ok(fmtSlm(12.34) === '12.3 sl/min' && fmtSlm(-2) === '-2.00 sl/min' && fmtSlm(0) === '0 sl/min' && fmtSlm(6e-8) === '1.0·10⁻⁶ mbar·l/s', `display: ${fmtSlm(12.34)}, ${fmtSlm(6e-8)}`);
+  const old = { elements: [L('pipe', 0, 1), L('lflow', 1, 2)] };
+  ok(docSubstance(old).sub === 'water' && simOf(old).domain === 'liquid', 'an old file with a flow meter and no substance still opens as a liquid');
+}
 process.exit(fails ? 1 : 0);

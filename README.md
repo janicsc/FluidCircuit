@@ -8,7 +8,7 @@ An interactive simulator in the style of Falstad's circuit simulator, with one m
 pressure and temperature decide whether the circuit is calculated as a gas or a liquid:
 
 - **Gas and vacuum** – chambers, tubing, fittings, datasheet valves (ISO 6358 C/b,
-  Kv, Cv), pumps and gauges: pump-down and vent times (e.g. of a small vacuum chamber),
+  Kv, Cv), pumps, gauges and flow meters: pump-down and vent times (e.g. of a small vacuum chamber),
   with a cycle timer on each gauge.
 - **Liquid** – hoses, quick couplings, valves (Kv), centrifugal and gear
   pumps, supply/return, flow meters and cooled parts: flow split, pressure drop,
@@ -31,7 +31,7 @@ browser; circuits are stored there and in the files you save, nothing is sent to
   them starts liquid, the circuit is calculated as a liquid, otherwise as a gas. The
   state is shown next to the substance, the reason in the inspector; it can also be
   set by hand. Air, glycol mixtures, Galden and the own liquid have no change of state.
-- Tubes, valves, fittings, supplies and pressure gauges work with both. Parts that do
+- Tubes, valves, fittings, supplies, pressure gauges and flow meters work with both. Parts that do
   not fit (e.g. a turbo pump with water) stay in the circuit, greyed out and left out
   of the calculation.
 - **Evaporation and condensation are calculated** for N₂, O₂, Ar, water, CO₂, R134a and
@@ -86,7 +86,8 @@ browser; circuits are stored there and in the files you save, nothing is sent to
 Pipes, valves (gate/angle), variable leak valve, orifice, chamber (with wall
 outgassing), atmosphere/gas supply, leak, mass-flow controller, rotary vane /
 scroll / diaphragm pump, Roots pump, turbomolecular pump, diffusion pump,
-cryopump, sputter-ion pump, Pirani / ionization / capacitance / combination gauges.
+cryopump, sputter-ion pump, Pirani / ionization / capacitance / combination gauges,
+flow meter (sl/min at 20 °C and 1013 mbar, below 0.01 sl/min in mbar·l/s).
 
 ## Physics
 
