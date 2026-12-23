@@ -78,7 +78,17 @@ export function evalFlows(elements: El[], p: ArrayLike<number>, ctx: Ctx, F: Flo
   if (J) for (let i = 0; i < n; i++) J[i].fill(0);
   for (const e of elements) {
     const type = TYPES[e.t];
-    if (type.n === 2) {
+    if (type.n === 2 && type.store) {
+      const [a, b] = e._n;
+      if (e._off || a === b) { e._Q = e._Q2 = 0; continue; }
+      if (!ctx.dt) { F[a] -= e._Q || 0; F[b] += e._Q2 || 0; continue; }
+      const pa = p[a], pb = p[b], Q = type.store(e, pa, pb, ctx);
+      F[a] -= Q[0]; F[b] += Q[1];
+      if (J) {
+        const ha = Math.abs(pa) * 1e-7 + ctx.hAbs, hb = Math.abs(pb) * 1e-7 + ctx.hAbs, A = type.store(e, pa + ha, pb, ctx), B = type.store(e, pa, pb + hb, ctx);
+        J[a][a] -= (A[0] - Q[0]) / ha; J[a][b] -= (B[0] - Q[0]) / hb; J[b][a] += (A[1] - Q[1]) / ha; J[b][b] += (B[1] - Q[1]) / hb;
+      }
+    } else if (type.n === 2) {
       const T = ctx.fluid && type.liq ? type.liq : type;
       if (!T.flow) continue;
       if (e._off) { e._Q = 0; continue; }

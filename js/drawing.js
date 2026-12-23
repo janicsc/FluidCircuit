@@ -3,12 +3,12 @@
  */
 (function (G) {
   'use strict';
-  const { TYPES, postsOf, middle } = G.VAC;
+  const { TYPES, postsOf, leadsOf } = G.VAC;
   const MIN_PIPE = 32; // shortest drawn tube that still shows its symbol
   const key = (x, y) => x + ',' + y;
   const two = e => TYPES[e.t].n === 2;
   const endsOf = e => postsOf(e).map((_, i) => i + 1); // a one-terminal part is connected at (x1, y1)
-  const at = (e, k) => (k === 3 ? postsOf(e)[2] : { x: e['x' + k], y: e['y' + k] }); // 3: third port of a 3/2 valve
+  const at = (e, k) => (k > 2 ? postsOf(e)[k - 1] : { x: e['x' + k], y: e['y' + k] }); // 3, 4: further ports of a 3/2 or 4/2 valve
   const put = (e, k, p) => { e['x' + k] = p.x; e['y' + k] = p.y; };
   const same = (a, b) => a.x === b.x && a.y === b.y;
   const length = e => Math.hypot(e.x2 - e.x1, e.y2 - e.y1);
@@ -29,7 +29,7 @@
       this.orig = new Map(elements.map(e => [e, [e.x1, e.y1, e.x2, e.y2]]));
       const moving = new Set(group), pts = new Map();
       for (const e of group) for (const k of endsOf(e)) {
-        const p = at(e, k), o = k === 3 ? middle(e) : at(e, 3 - k);
+        const p = at(e, k), o = k > 2 ? leadsOf(e)[k - 1] : at(e, 3 - k);
         if (!pts.has(key(p.x, p.y))) pts.set(key(p.x, p.y), { p, out: { x: p.x - o.x, y: p.y - o.y } });
       }
       if (!detach) for (const e of elements) if (e.t === 'wire' && pts.has(key(e.x1, e.y1)) && pts.has(key(e.x2, e.y2))) moving.add(e);
@@ -99,7 +99,7 @@
     // the only line at the moved point p follows to n; right angles stay right angles
     stretch({ e, k }, p, n) {
       if (e.t === 'source') { put(e, 2, { x: e.x2 + n.x - p.x, y: e.y2 + n.y - p.y }); put(e, 1, n); return true; } // e.g. the exhaust of a pump
-      if (!two(e) || k === 3) return false;
+      if (!two(e) || k > 2) return false;
       const o = at(e, 3 - k), hor = o.y === p.y, ver = o.x === p.x;
       if (hor === ver) { // slanted (or a point)
         if (e.t !== 'wire' || this.used.has(e) || hor) return false;

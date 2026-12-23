@@ -2,7 +2,7 @@
  * supplies. It follows from the balance at every connection point and is only used to draw the flow. */
 import { TYPES } from './elements.ts';
 import { solveLinear } from './linear.ts';
-import { postsOf } from './three-way.ts';
+import { PATHS, postsOf } from './three-way.ts';
 import type { El, SimState } from './types.ts';
 
 const NOISE = 1e-6; // share of the flow at a node that is rounding of the solver
@@ -16,8 +16,8 @@ export function lineFlows(sim: SimState): Map<El, number> {
   const find = (k: string) => { while (up.has(k)) k = up.get(k)!; return k; };
   const post = (k: string) => { let p = posts.get(k); if (!p) posts.set(k, p = { q: 0, sink: 0, V: 0, src: [], vessels: [] }); return p; };
   const ends = (e: El) => (TYPES[e.t].n === 2 ? [e.x1 + ',' + e.y1, e.x2 + ',' + e.y2] : [e.x1 + ',' + e.y1]);
-  // while a part is dragged, sim.parts is older than the drawing: the two paths of a 3/2 valve get the present places of its ports
-  const parts = sim.elements.flatMap(e => { const p = postsOf(e); return e._parts ? e._parts.map((x, i) => ({ ...x, x1: p[i].x, y1: p[i].y, x2: p[i + 1].x, y2: p[i + 1].y })) : [e]; });
+  // while a part is dragged, sim.parts is older than the drawing: the paths of a 3/2 or 4/2 valve get the present places of its ports
+  const parts = sim.elements.flatMap(e => { const p = postsOf(e); return e._parts ? e._parts.map((x, k) => { const [i, j] = PATHS[e.t][k]; return { ...x, x1: p[i].x, y1: p[i].y, x2: p[j].x, y2: p[j].y }; }) : [e]; });
   const wires = parts.filter(e => e.t === 'wire');
   for (const e of wires) { const [a, b] = ends(e); post(a); post(b); const ra = find(a), rb = find(b); if (ra !== rb) up.set(ra, rb); }
   // the balance holds for the mass if the substance changes its state, otherwise for _Q
@@ -31,7 +31,7 @@ export function lineFlows(sim: SimState): Map<El, number> {
     if (vessel) { post(k[0]).vessels.push({ e, V: V[0] || 0 }); continue; } // the outgassing of a chamber starts behind its lead
     const q = (sim.two ? e._m : e._Q) || 0;
     post(k[0]).q -= q;
-    if (k[1] != null) post(k[1]).q += q;
+    if (k[1] != null) post(k[1]).q += T.n === 2 && T.store ? e._Q2 || 0 : q;
   }
   const nodes = new Map<string, { posts: Post[]; ix: Map<string, number>; wires: El[] }>();
   const node = (k: string) => { const r = find(k); let n = nodes.get(r); if (!n) nodes.set(r, n = { posts: [], ix: new Map(), wires: [] }); return n; };

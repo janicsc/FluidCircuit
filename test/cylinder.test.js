@@ -1,0 +1,70 @@
+/* Cylinder, 4/2 valve and speed controller: compared with hand calculations. */
+'use strict';
+globalThis.window = globalThis;
+require('../js/substance-data.js'); require('../js/core.js');
+const { VAC } = globalThis, { Sim, PATM } = VAC, G = 16;
+let bad = 0, id = 0;
+const ok = (c, m) => { console.log((c ? 'PASS  ' : 'FAIL  ') + m); if (!c) bad++; };
+const near = (a, b, tol) => Math.abs(a - b) <= tol * Math.abs(b);
+const E = (t, x1, y1, x2, y2, p = {}) => ({ id: ++id, t, x1: x1 * G, y1: y1 * G, x2: x2 * G, y2: y2 * G, ...p });
+const src = (x, y, p) => E('source', x, y, x, y - 3, { p });
+function sim(sub, els) { const s = new Sim(sub); s.elements = els; s.reset(); return s; }
+const run = (s, t, dt) => { for (const end = s.t + t; s.t < end - 1e-9;) s.step(dt); };
+const A = d => Math.PI * d * d / 4e6;
+
+// 4/2 valve with a cylinder: P (0,0), A (8,0), B (8,3), R (0,3)
+const drive = (sub, first, cyl, valve = {}) => sim(sub, [...first, E('valve4', 0, 0, 8, 0, { tsw: 0, Kv: 3, ...valve }), src(0, 3, PATM), E('cyl', 8, 0, 20, 0, cyl), E('wire', 8, 3, 20, 3), E('wire', 20, 3, 20, 0)]);
+const part = (s, t) => s.elements.find(e => e.t === t);
+
+// ---- Hydraulic: speed = flow / area, pressure = (load + friction) / area
+{
+  const s = drive('oil46', [src(0, 8, PATM), E('lpump', 0, 8, 0, 0, { kind: 'positive', Qset: 10, prelief: 200 })], { dbore: 40, drod: 25, stroke: 300, load: 10000, fric: 200, mass: 100 }, { on: true });
+  const c = part(s, 'cyl');
+  run(s, 1, 0.05);
+  ok(near(c._v, 10 / 60000 / A(40), 2e-3), `hydraulic cylinder: ${(c._v * 1000).toFixed(1)} mm/s from 10 l/min`);
+  ok(near(s.nodeP(c, 0), 10200 / A(40) / 1e5, 0.01), `… at ${s.nodeP(c, 0).toFixed(1)} bar for 10 kN + 200 N friction`);
+  ok(near(c._Q2 / c._Q, 1 - (25 / 40) ** 2, 1e-6), '… returns less oil from the rod end, by the area of the rod');
+  run(s, 2, 0.05);
+  ok(c._x === 0.3 && near(c._out, 0.3 * A(40) * 60000 / 10, 0.03), `… full stroke in ${c._out.toFixed(2)} s`);
+}
+// ---- Pneumatic: amount of gas is kept, final forces, spring return
+{
+  const s = sim('air', [E('chamber', 0, 0, 0, 4, { V: 1, A: 0, p0: 5000 }), E('cyl', 0, 0, 10, 0, { act: 'single', dbore: 50, drod: 20, stroke: 100, spring: 100, load: 0, fric: 0, mass: 1 })]);
+  const c = part(s, 'cyl'), V = x => 1 + 0.001 + A(50) * 1000 * (x + 0.005), n0 = 5000 * V(0) - (5000 - s.nodeP(c, 0)) * 0;
+  run(s, 1, 0.05);
+  ok(c._x === 0.1 && near(s.nodeP(c, 0) * V(0.1), n0, 2e-3), `closed vessel and cylinder: p·V is kept, ${s.nodeP(c, 0).toFixed(0)} mbar after the stroke`);
+}
+{
+  const s = drive('air', [src(0, 0, 7013)], { dbore: 32, drod: 12, stroke: 100, load: 400, fric: 20 }), c = part(s, 'cyl'), v = part(s, 'valve4');
+  run(s, 1, 0.1);
+  ok(c._x === 0 && near(s.nodeP(c, 1), 7013, 1e-3), '5/2 valve at rest: pressure at the rod end, cylinder stays retracted');
+  v.on = true; s.rebuild(); run(s, 2, 0.1);
+  ok(c._x === 0.1 && near(VAC.pistonForce(c, s.nodeP(c, 0), s.nodeP(c, 1), false), 6e5 * A(32), 2e-3), 'switched on: extended, force = 6 bar × area');
+  const out = c._out;
+  v.on = false; s.rebuild(); run(s, 2, 0.1);
+  ok(c._x === 0 && c._in > 0 && c._in < 1, `back again in ${c._in.toFixed(3)} s`);
+  const big = drive('air', [src(0, 0, 7013)], { dbore: 32, drod: 12, stroke: 100, load: 400, fric: 20 }, { on: true });
+  run(big, 2, 2);
+  ok(big.t === 2 && near(part(big, 'cyl')._out, out, 0.15), `stroke time hardly depends on the time step (${out.toFixed(3)} and ${part(big, 'cyl')._out.toFixed(3)} s)`);
+  const weak = drive('air', [src(0, 0, 7013)], { dbore: 32, drod: 12, stroke: 100, load: 500 }, { on: true });
+  run(weak, 2, 0.1);
+  ok(part(weak, 'cyl')._x === 0, 'a load above the force of the cylinder is not lifted');
+}
+// ---- Mass: a constant pressure on a free piston gives a constant acceleration
+{
+  const s = sim('air', [src(0, 0, 2013), E('cyl', 0, 0, 10, 0, { act: 'single', dbore: 32, drod: 12, stroke: 1000, spring: 0, fric: 0, mass: 100 })]), c = part(s, 'cyl');
+  run(s, 1, 0.01);
+  ok(near(c._x, A(32) * 1e5 / 100 / 2, 0.15), `100 kg pushed with 80 N: ${(c._x * 1000).toFixed(0)} mm after 1 s (½·a·t² = ${(A(32) * 5e5).toFixed(0)} mm without seals)`);
+}
+// ---- Open ends and vapour
+{
+  const s = sim('air', [src(0, 0, 7013), E('cyl', 0, 0, 10, 0, {})]);
+  run(s, 0.1, 0.1);
+  ok(/rod end is not connected/.test(part(s, 'cyl').warn), 'double-acting cylinder with an open rod end warns');
+}
+// ---- Speed controller: throttles in one direction only
+{
+  const q = (a, b, sub) => { const s = sim(sub, [src(0, 0, a), E('needle', 0, 0, 8, 0, { amax: 2, open: 10, back: true }), src(8, 0, b)]); return Math.abs(part(s, 'needle')._Q); };
+  ok(near(q(5013, 7013, 'air') / q(7013, 5013, 'air'), 10, 0.01) && q(5013, 7013, 'water') / q(7013, 5013, 'water') > 9, 'speed controller: ten times the flow in the free direction at 10 % opening');
+}
+console.log(bad ? `${bad} FAILED` : 'All tests passed'); process.exit(bad ? 1 : 0);

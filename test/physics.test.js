@@ -157,7 +157,7 @@ function station(backing) {
     let calls = 0; const o = s.solve.bind(s); s.solve = (p, dt) => { calls++; return o(p, dt); };
     for (let i = 0; i < 50; i++) { s.step(0.05); if (!i) calls = Math.min(calls, 1); } // the very first step from empty lines may be divided
     const fin = s.net.nodes.every(n => isFinite(n.p) && isFinite(n.V));
-    ok(fin && calls <= 60, `example ${ex.id}: finite (${fin}), ${calls} solves / 50 steps`);
+    ok(fin && calls <= (ex.els.some(e => e.t === 'cyl') ? 120 : 60) /* steps are divided while a piston moves */, `example ${ex.id}: finite (${fin}), ${calls} solves / 50 steps`);
   }
 }
 // large steps (steady state, fast replay): Newton with line search must converge without

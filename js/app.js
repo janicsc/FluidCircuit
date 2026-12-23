@@ -41,13 +41,14 @@
     { id: 'valve', t: 'valve', label: 'Valve / fitting', key: 'v', q: 1, ph: 'gas', find: VF },
     { id: 'valve', t: 'cvalve', label: 'Valve / fitting', key: 'v', q: 1, ph: 'liquid', find: VF, p: { spec: 'kv', Kv: 1.5 } },
     { id: 'valve3', t: 'valve3', label: '3/2 valve', key: 'x', find: 'three-way valve, changeover valve, solenoid valve, vent valve' },
+    { id: 'valve4', t: 'valve4', label: '4/2, 5/2 valve', find: 'directional valve, four-way valve, five-way valve, spool valve, solenoid valve, cylinder valve, manifold' },
     { id: 'check', t: 'check', label: 'Check valve', find: 'non-return valve, one-way valve' },
     { id: 'regulator', t: 'regulator', label: 'Pressure regulator', find: 'reducing valve, pressure reducer, controller' },
     { id: 'relief', t: 'relief', label: 'Relief valve', find: 'safety valve, overpressure valve, overflow valve' },
     { id: 'needle', t: 'needle', label: 'Needle valve', key: 'n', find: 'variable leak valve, dosing valve, throttle, flow control valve' },
     { id: 'orifice', t: 'orifice', label: 'Orifice', key: 'o', find: 'aperture, nozzle, restrictor, throttle' },
     { g: 'Volumes & supplies' },
-    { id: 'chamber', t: 'chamber', label: 'Chamber', key: 'k', find: 'vessel, tank, volume, reservoir, receiver, accumulator, cylinder, buffer' },
+    { id: 'chamber', t: 'chamber', label: 'Chamber', key: 'k', find: 'vessel, tank, volume, reservoir, receiver, accumulator, buffer' },
     { id: 'atm', t: 'source', label: 'Atmosphere', key: 'a', ph: 'gas', find: 'ambient air, exhaust, outlet, open end' },
     { id: 'bottle', t: 'source', label: 'Gas supply', ph: 'gas', find: 'compressed air, compressor, shop air, bottle, cylinder, constant pressure', p: { p: 1500, name: 'Gas supply' } },
     { id: 'supply', t: 'source', label: 'Supply', key: 'a', ph: 'liquid', find: 'tap water, cooling water, chiller, constant pressure', p: { p: 5013, name: 'Supply' } },
@@ -67,6 +68,9 @@
     { g: 'Cooling' },
     { id: 'lpart', t: 'lpart', label: 'Cooled part', key: 'k', q: 1, find: 'heat sink, cold plate, heat load, heater, heat source', p: { dch: 8 } },
     { id: 'radiator', t: 'radiator', label: 'Radiator', find: 'heat exchanger, cooler, chiller, fan' },
+    { g: 'Drives' },
+    { id: 'speed', t: 'needle', label: 'Speed controller', find: 'one-way flow control valve, throttle check valve, exhaust throttle, meter-out', p: { back: true, amax: 5, open: 20, name: 'Speed controller' } },
+    { id: 'cyl', t: 'cyl', label: 'Cylinder', find: 'actuator, piston, ram, jack, linear drive, press, clamp, pneumatic, hydraulic' },
     { g: 'Refrigeration' },
     { id: 'compressor', t: 'compressor', label: 'Compressor' },
     { id: 'condenser', t: 'condenser', label: 'Condenser' },
@@ -135,7 +139,10 @@
   const thue = t => 235 * (1 - clamp((t - trange.lo) / (trange.hi - trange.lo), 0, 1));
   const tcol = (t, a) => `hsl(${thue(t).toFixed(0)} 85% ${C.light(thue(t))}%${a != null ? ' / ' + a : ''})`;
   const tOf = (e, i = 0) => (sim.net && e._n ? sim.net.nodes[e._n[i]].T : 20);
-  const ncol = (e, i, a) => (isLiq() ? tcol(tOf(e, i), a) : pcol(pOf(e, i), a));
+  // liquids: temperature, but pressure while everything has the same temperature
+  let byP = false;
+  const lcol = (p, a) => { const h = 235 * (1 - clamp((p - prange.lo) / (prange.hi - prange.lo), 0, 1)); return `hsl(${h.toFixed(0)} 85% ${C.light(h)}%${a != null ? ' / ' + a : ''})`; };
+  const ncol = (e, i, a) => (isLiq() ? (byP ? lcol(pOf(e, i), a) : tcol(tOf(e, i), a)) : pcol(pOf(e, i), a));
   function updateTRange() {
     if (!isLiq() && sim.net && gaugeUnit()) {
       const l = sim.net.nodes.filter(x => x.conn).map(x => x.p);
@@ -147,8 +154,11 @@
     for (const e of sim.elements) if (e.t === 'lpart' && e.T != null) { lo = Math.min(lo, e.T); hi = Math.max(hi, e.T); }
     for (const e of sim.elements) if (e.t === 'evaporator' && sim.two) { const t = TYPES.evaporator.T(e, sim); lo = Math.min(lo, t); hi = Math.max(hi, t); }
     if (!isFinite(lo)) { lo = 18; hi = 22; }
+    const same = hi - lo < 0.5;
     if (hi - lo < 2) { const m = (hi + lo) / 2; lo = m - 1; hi = m + 1; }
     trange.lo = lo; trange.hi = hi;
+    byP = !sim.two && same && !sim.elements.some(e => ['lpart', 'radiator', 'ltemp'].includes(e.t));
+    if (byP) { const l = sim.net.nodes.filter(x => x.conn).map(x => x.p); prange.lo = Math.min(0, ...l); if (prange.lo > -5e-3) prange.lo = 0; prange.hi = Math.max(0.1, ...l); }
   }
 
   // ---- Canvas setup -------------------------------------------------------
@@ -177,7 +187,7 @@
 
   // ---- Element helpers -----------------------------------------------------
   // usual sizes for liquids and compressed air; the standard values of the parts are those of vacuum lines
-  const usual = t => (isLiq() ? { pipe: { dmm: 10 } } : gaugeUnit() ? { pipe: { dmm: 6 }, valve: { dmm: 6, lmm: 20 }, chamber: { V: 2 } } : {})[t];
+  const usual = t => (isLiq() ? { pipe: { dmm: 10 }, cyl: { dbore: 40, drod: 25, stroke: 300, load: 500, mass: 50 }, valve4: { Kv: 3 } } : gaugeUnit() ? { pipe: { dmm: 6 }, valve: { dmm: 6, lmm: 20 }, chamber: { V: 2 } } : {})[t];
   function newElement(preset, x1, y1, x2, y2) {
     const T = TYPES[preset.t];
     const e = { id: nextId++, t: preset.t, x1, y1, x2, y2 };
@@ -281,6 +291,10 @@
     return Math.hypot(px - x1 - t * dx, py - y1 - t * dy);
   }
   function bodyDist(e, w) {
+    if (e.t === 'cyl') { // the body lies beside the line
+      const g = geom(e), dx = w.x - g.mx, dy = w.y - g.my;
+      return Math.hypot(Math.max(0, Math.abs(dx * g.ux + dy * g.uy) - CYL), Math.max(0, Math.abs(dx * g.nx + dy * g.ny + 17) - 15));
+    }
     if (TYPES[e.t].n !== 1) return Infinity;
     if (e.t === 'chamber') {
       const ddx = Math.abs(w.x - e.x2) - 42, ddy = Math.abs(w.y - e.y2) - 24;
@@ -288,11 +302,12 @@
     }
     return Math.max(0, Math.hypot(w.x - e.x2, w.y - e.y2) - 16);
   }
+  function boxDist4(e, w) { const l = VAC.leadsOf(e); return Math.hypot(...['x', 'y'].map(k => { const v = l.map(p => p[k]); return Math.max(Math.min(...v) - w[k], w[k] - Math.max(...v), 0); })); }
   function hitElement(w) {
     let best = null, bd = 9 / view.s + 2;
     for (let i = sim.elements.length - 1; i >= 0; i--) {
       const e = sim.elements[i];
-      const d = Math.min(distSeg(w.x, w.y, e.x1, e.y1, e.x2, e.y2), bodyDist(e, w), ...VAC.postsOf(e).slice(2).map(p => { const m = VAC.middle(e); return distSeg(w.x, w.y, m.x, m.y, p.x, p.y); }));
+      const d = Math.min(distSeg(w.x, w.y, e.x1, e.y1, e.x2, e.y2), bodyDist(e, w), ...VAC.postsOf(e).map((p, i) => { const m = VAC.leadsOf(e)[i] || p; return distSeg(w.x, w.y, m.x, m.y, p.x, p.y); }).slice(2), e.t === 'valve4' ? boxDist4(e, w) : Infinity);
       if (d < bd) { bd = d; best = e; }
     }
     return best;
@@ -330,8 +345,11 @@
   }
   let BG = C.screen, PLATE = C.plate, icon = false; // icon: only the symbol of a part, without readings
 
+  const CYL = 34; // half of the length of the cylinder symbol
   function bodyHalf(e) {
     switch (e.t) {
+      case 'cyl': return CYL - 9;
+      case 'valve4': return 20;
       case 'valve': case 'needle': case 'valve3': return 11;
       case 'cvalve': return e.sw === false ? 7 : 11;
       case 'orifice': return 4;
@@ -450,6 +468,34 @@
     rows.forEach((s, i) => (side ? text(s, m.x - v.x * 25, m.y + (i - (rows.length - 1) / 2) * 13, col, v.x > 0 ? 'right' : 'left')
       : text(s, m.x, m.y - v.y * 28 + (v.y > 0 ? i - rows.length + 1 : i) * 13, col)));
   }
+  // 4/2 valve: a box with the paths that are open now, port names, actuator
+  function drawValve4(e, g, mark) {
+    const l = VAC.postsOf(e), m = VAC.leadsOf(e), s = VAC.shares(e), cs = [0, 1, 2, 3].map(i => ncol(e, i));
+    const c = { x: (m[0].x + m[2].x) / 2, y: (m[0].y + m[2].y) / 2 }, d = Math.hypot(m[3].x - m[0].x, m[3].y - m[0].y), v = { x: (m[0].x - m[3].x) / d, y: (m[0].y - m[3].y) / d };
+    const at = (a, b) => [c.x + g.ux * a + v.x * b, c.y + g.uy * a + v.y * b], w = Math.hypot(m[1].x - m[0].x, m[1].y - m[0].y) / 2, h = d / 2 + 11;
+    if (mark) { cx.lineCap = 'round'; line(m[2].x, m[2].y, l[2].x, l[2].y, mark, 16); line(m[3].x, m[3].y, l[3].x, l[3].y, mark, 16); cx.lineCap = 'butt'; }
+    l.forEach((p, i) => line(p.x, p.y, m[i].x, m[i].y, cs[i], 3));
+    const box = (a, b, a2, b2) => { cx.beginPath(); for (const q of [[a, b], [a2, b], [a2, b2], [a, b2]]) cx.lineTo(...at(...q)); cx.closePath(); cx.fillStyle = BG; cx.fill(); cx.strokeStyle = e.warn ? C.warn : C.ink; cx.lineWidth = 1.8; cx.stroke(); };
+    line(...at(0, h), ...at(0, h + 5), C.ink, 1.5); box(-6, h + 5, 6, h + 15); box(-w, -h, w, h);
+    VAC.PATHS.valve4.forEach(([i, j], k) => { if (s[k] > 0) { const a = m[i], b = m[j], x = b.x - a.x, y = b.y - a.y, n = Math.hypot(x, y); line(a.x + x / n * 3, a.y + y / n * 3, b.x - x / n * 3, b.y - y / n * 3, C.ink, 1.6); } });
+    if (!opts.labels) return;
+    ['P', 'A', 'B', 'R'].forEach((n, i) => { const o = i === 1 || i === 2 ? 1 : -1, a = at(o * (w + 8), (i > 1 ? -1 : 1) * (d / 2 + 9)); text(n, a[0], a[1], C.label); });
+    const rows = [e.name, TYPES.valve4.label(e)].filter(Boolean), q = at(0, -h - 11), side = Math.abs(v.x) > 0.5;
+    rows.forEach((r, i) => text(r, q[0], q[1] + (side ? (i - (rows.length - 1) / 2) : v.y < 0 ? i : i - rows.length + 1) * 13, e.warn ? C.warn : C.label, side ? (v.x > 0 ? 'right' : 'left') : 'center'));
+  }
+  // cylinder beside its line; the piston stands where it is
+  function drawCyl(e, g, ca, cb) {
+    const at = (a, b) => [g.mx + g.ux * a - g.nx * b, g.my + g.uy * a - g.ny * b], w = CYL, one = e.act === 'single', f = VAC.position(e) / Math.max(e.stroke / 1000, 1e-9);
+    const quad = (a, b, a2, b2) => { cx.beginPath(); for (const q of [[a, b], [a2, b], [a2, b2], [a, b2]]) cx.lineTo(...at(...q)); cx.closePath(); };
+    const xp = -w + 7 + f * (2 * w - 14), col = e.warn ? C.warn : C.ink;
+    line(e.x1, e.y1, ...at(-w + 6, 0), ca, 3); line(...at(-w + 6, -1.5), ...at(-w + 6, 4), ca, 3);
+    if (!one) { line(e.x2, e.y2, ...at(w - 6, 0), cb, 3); line(...at(w - 6, -1.5), ...at(w - 6, 4), cb, 3); }
+    quad(-w, 4, w, 30); cx.fillStyle = BG; cx.fill();
+    cx.globalAlpha = 0.3; quad(-w, 4, xp, 30); cx.fillStyle = ca; cx.fill(); if (!one) { quad(xp, 4, w, 30); cx.fillStyle = cb; cx.fill(); } cx.globalAlpha = 1;
+    if (one) { cx.beginPath(); for (let k = 0; k <= 8; k++) cx.lineTo(...at(xp + 3 + (w - xp - 3) * k / 8, k % 2 ? 24 : 10)); cx.strokeStyle = col; cx.lineWidth = 1.2; cx.stroke(); }
+    quad(-w, 4, w, 30); cx.strokeStyle = col; cx.lineWidth = 2; cx.stroke();
+    line(...at(xp, 5), ...at(xp, 29), col, 5); line(...at(xp, 17), ...at(w + 8 + f * (2 * w - 14), 17), col, 4);
+  }
   function drawPart(e, now) {
     const T = TYPES[e.t];
     const g = geom(e);
@@ -476,6 +522,11 @@
       line(e.x1 - g.nx * w, e.y1 - g.ny * w, e.x1 + g.nx * w, e.y1 + g.ny * w, ca, 1.5);
       line(e.x2 - g.nx * w, e.y2 - g.ny * w, e.x2 + g.nx * w, e.y2 + g.ny * w, cb, 1.5);
       labelOff = w + 9;
+    } else if (e.t === 'valve4') {
+      drawValve4(e, g, sel || hov ? (sel ? C.sel : C.hov) : null);
+      return;
+    } else if (e.t === 'cyl') {
+      drawCyl(e, g, ca, cb);
     } else if (e.t === 'valve3') {
       drawValve3(e, g, ca, cb, sel || hov ? (sel ? C.sel : C.hov) : null);
       return;
@@ -496,6 +547,11 @@
         cx.fillStyle = open ? BG : C.body; cx.fill();
         cx.strokeStyle = open ? C.ink : C.body; cx.lineWidth = 1.8; cx.stroke();
         if (e.t === 'valve' && e.angle) circle(x, y, 2.5, C.ink);
+        if (e.t === 'needle' && e.back) { // check valve in the bypass
+          const at = (a, b) => [x + g.ux * a - g.nx * b, y + g.uy * a - g.ny * b];
+          cx.beginPath(); for (const q of [[-19, 0], [-19, 19], [19, 19], [19, 0]]) cx.lineTo(...at(...q)); cx.strokeStyle = C.ink; cx.lineWidth = 1.3; cx.stroke();
+          circle(...at(1, 19), 3, BG, C.ink, 1.3); line(...at(-3, 19), ...at(2, 24), C.ink, 1.3); line(...at(-3, 19), ...at(2, 14), C.ink, 1.3);
+        }
         if (e.t === 'needle') { line(x - g.nx * 13 - g.ux * 8, y - g.ny * 13 - g.uy * 8, x + g.nx * 13 + g.ux * 8, y + g.ny * 13 + g.uy * 8, C.ink, 1.5); }
         labelOff = 14;
       } else if (e.t === 'cvalve') {
@@ -700,10 +756,10 @@
 
   // Q: flow from end 1 to end 2, or into a part with one connection
   function drawDots(e, Q, realDt) {
-    if (e._parts) { // 3/2 valve: each lead shows the flow of its port
-      const [a, b] = e._parts.map(x => x._Q || 0), m = VAC.middle(e);
-      e._leads = e._leads || [{}, {}, {}];
-      VAC.postsOf(e).forEach((p, i) => drawDots(Object.assign(e._leads[i], { t: 'source', x1: p.x, y1: p.y, x2: m.x, y2: m.y }), [a, b - a, -b][i], realDt));
+    if (e._parts) { // 3/2 and 4/2 valve: each lead shows the flow of its port
+      const m = VAC.leadsOf(e), f = VAC.portFlows(e, x => x._Q || 0);
+      e._leads = e._leads || f.map(() => ({}));
+      VAC.postsOf(e).forEach((p, i) => drawDots(Object.assign(e._leads[i], { t: e.t === 'valve4' ? 'wire' : 'source', x1: p.x, y1: p.y, x2: m[i].x, y2: m[i].y }), f[i], realDt));
       return;
     }
     const T = TYPES[e.t], a = Math.abs(Q);
@@ -713,7 +769,7 @@
     const g = geom(e), L = g.L, h = bodyHalf(e);
     // visible pieces of the line
     const body = e.t === 'chamber' ? (Math.abs(g.ux) > Math.abs(g.uy) ? 42 : 24) : e.t === 'receiver' ? (Math.abs(g.ux) > Math.abs(g.uy) ? 13 : 22) : 14;
-    const pieces = T.n === 1 ? [[0, L - body]] : h > 4 ? [[0, L / 2 - h - 2], [L / 2 + h + 2, L]] : [[0, L]];
+    const pieces = e.t === 'cyl' && e.act === 'single' ? [[0, L / 2 - h - 2]] : T.n === 1 ? [[0, L - body]] : h > 4 ? [[0, L / 2 - h - 2], [L / 2 + h + 2, L]] : [[0, L]];
     for (const [s0, s1] of pieces) {
       const d = Math.min(16, s1 - s0); // closer together on a short piece, so that it always shows one
       if (d < 2) continue;
@@ -785,7 +841,7 @@
     // posts
     const cnt = new Map();
     for (const e of els) {
-      for (const { x, y } of VAC.postsOf(e)) { const k = x + ',' + y; cnt.set(k, (cnt.get(k) || 0) + 1); }
+      for (const { x, y } of VAC.postsOf(e).slice(0, e.t === 'cyl' && e.act === 'single' ? 1 : 4)) { const k = x + ',' + y; cnt.set(k, (cnt.get(k) || 0) + 1); }
     }
     for (const [k, c] of cnt) {
       const [x, y] = k.split(',').map(Number);
@@ -819,6 +875,7 @@
   const flowText = e => (byMass() ? VAC.fmtG(e._m || 0) : isLiq() ? fmtLmin(e._Q || 0) : gasFlow(VAC.slmOf(e._Q || 0, sim.ctx)));
   const gasFlow = v => VAC.fmtSlm(v, sim.ctx.gas && sim.ctx.gas.T);
   function traceUnit(e) {
+    if (e.t === 'cyl') return 'mm';
     if (sim.two && TYPES[e.t].only === 'phase') return e.t === 'evaporator' ? '°C' : e.t === 'receiver' ? 'bar' : 'g/s';
     if (!isLiq()) return e.t === 'lflow' ? 'sl/min' : e.t === 'lpart' || e.t === 'ltemp' || e.t === 'lpump' ? '' : 'mbar';
     return e.t === 'lpart' || e.t === 'ltemp' ? '°C' : e.t === 'lflow' || e.t === 'lpump' ? (byMass() ? 'g/s' : 'l/min') : 'bar';
@@ -827,6 +884,7 @@
     if (e._off) return NaN; // not calculated in the present state
     const p = pOf(e, 0);
     if (e.t === 'gauge') { const r = TYPES.gauge.read(e, p, sim.ctx); return r.under ? NaN : r.v; }
+    if (e.t === 'cyl') return VAC.position(e) * 1000;
     if (!isLiq()) return e.t === 'lflow' ? VAC.slmOf(e._Q || 0, sim.ctx) : p;
     if (e.t === 'lpart') return e.T;
     if (e.t === 'ltemp') return tOf(e);
@@ -1029,6 +1087,12 @@
     const Q = e._Q || 0;
     const rows = [];
     if (e._off) return rows;
+    if (e.t === 'valve4') {
+      const f = VAC.portFlows(e, x => (byMass() ? x._m : x._Q) || 0), s = VAC.shares(e);
+      rows.push(['State', s[0] === 1 && !s[1] ? 'P → A, B → R' : s[1] === 1 && !s[0] ? 'P → B, A → R' : 'switching'], ['Coil', e.on ? 'on' : 'off']);
+      ['P', 'A', 'B', 'R'].forEach((n, i) => rows.push([`Port ${n}`, `${isLiq() ? fmtBarG(pOf(e, i)) : fmtP(pOf(e, i))} · ${byMass() ? VAC.fmtG(Math.abs(f[i])) : isLiq() ? fmtLmin(Math.abs(f[i])) : gasFlow(VAC.slmOf(Math.abs(f[i]), sim.ctx))}`]));
+      return rows;
+    }
     if (e._parts) {
       const s = VAC.shares(e), fl = q => (byMass() ? VAC.fmtG(q._m || 0) : isLiq() ? fmtLmin(q._Q || 0) : gasFlow(VAC.slmOf(q._Q || 0, sim.ctx)));
       rows.push(['State', s[0] === 1 && !s[1] ? '1 ↔ 2 open, 3 closed' : s[1] === 1 && !s[0] ? '2 ↔ 3 open, 1 closed' : 'switching'], ['Coil', e.on ? 'on' : 'off']);
@@ -1069,7 +1133,7 @@
   }
   // values that a first design rarely needs are folded away in the side panel, unless one of them was changed
   const RARE = { pipe: ['K', 'ends', 'bend', 'rough'], lpart: ['K', 'eps', 'Rc', 'hamb', 'T0', 'target', 'tdir'], gauge: ['target', 'tdir'], orifice: ['cd'], turbo: ['K0', 'pcrit', 'tup', 'dmm'], diffusion: ['K0', 'pcrit', 'tup', 'dmm'],
-    roots: ['K0', 'pon'], cryo: ['cap', 'pult', 'tup'], valve3: ['tsw', 'cross', 'mirror'], radiator: ['K'], compressor: ['c', 'eta'] };
+    roots: ['K0', 'pon'], cryo: ['cap', 'pult', 'tup'], valve3: ['tsw', 'cross', 'mirror'], valve4: ['no', 'tsw', 'cross', 'mirror'], cyl: ['mass', 'fric', 'start'], radiator: ['K'], compressor: ['c', 'eta'] };
   let rareOpen = false;
   const isRare = (e, p) => (RARE[e.t] || []).includes(p.k);
   const changedFrom = (e, p) => (e[p.k] ?? null) !== (p.def ?? null) && !['tdir', 'ends', 'T0'].includes(p.k);
@@ -1097,10 +1161,10 @@
   }
   // datasheet parts carry all alternative flow values; only the chosen one is used
   const SPEC_KEYS = { valve3: { iso: ['C', 'C2', 'b', 'b2'], kv: ['Kv', 'Kv2'], cv: ['Cv', 'Cv2'], dia: ['deq', 'deq2'] }, cvalve: { iso: ['C', 'b'], kv: ['Kv'], cv: ['Cv'], K: ['K', 'd'], dia: ['deq', 'inlet', 'shape'] } };
-  for (const t of ['check', 'regulator', 'relief']) SPEC_KEYS[t] = { iso: ['C', 'b'], kv: ['Kv'], cv: ['Cv'], dia: ['deq'] };
+  for (const t of ['check', 'regulator', 'relief', 'valve4']) SPEC_KEYS[t] = { iso: ['C', 'b'], kv: ['Kv'], cv: ['Cv'], dia: ['deq'] };
   // a pump curve replaces the single values; otherwise only those of the chosen type count
   const PUMP_KEYS = { H0: 'centrifugal', Qmax: 'centrifugal', Qset: 'positive', prelief: 'positive' };
-  const usedParam = (e, p) => { if (e.t === 'lpump' && PUMP_KEYS[p.k]) return !e.curve && PUMP_KEYS[p.k] === e.kind; if (e.t === 'rotary' && p.k === 'S') return !e.curve; if (e.t === 'evaporator' && ['T0', 'C', 'UAi', 'load'].includes(p.k)) return e.med !== 'fixed'; if (e.t === 'evaporator' && p.k === 'Tm') return e.med === 'fixed'; if (e.sw === false && (p.k === 'pos' || (p.k === 'open' && e.open))) return false; if (e.t === 'chamber' && p.k === 'A') return e.mat !== 'none'; if (e.t === 'chamber' && p.k === 'mat') return e.mat !== 'none' || !gaugeUnit(); if (e.t === 'gauge' && p.k === 'fs') return e.kind === 'cdg'; if (e.t === 'gauge' && isLiq() && (p.k === 'target' || p.k === 'tdir')) return false; if (isLiq() && ((e.t === 'orifice' && p.k === 'cd') || (e.t === 'pipe' && p.k === 'bend'))) return false; if (e.t === 'pipe' && p.k === 'bend' && !e.bend) return false; const m = SPEC_KEYS[e.t]; if (!m || !m[e.spec]) return true; const all = [].concat(...Object.values(m)); return !all.includes(p.k) || m[e.spec].includes(p.k); };
+  const usedParam = (e, p) => { if (e.t === 'cyl' && p.k === 'spring') return e.act === 'single'; if (e.t === 'lpump' && PUMP_KEYS[p.k]) return !e.curve && PUMP_KEYS[p.k] === e.kind; if (e.t === 'rotary' && p.k === 'S') return !e.curve; if (e.t === 'evaporator' && ['T0', 'C', 'UAi', 'load'].includes(p.k)) return e.med !== 'fixed'; if (e.t === 'evaporator' && p.k === 'Tm') return e.med === 'fixed'; if (e.sw === false && (p.k === 'pos' || (p.k === 'open' && e.open))) return false; if (e.t === 'chamber' && p.k === 'A') return e.mat !== 'none'; if (e.t === 'chamber' && p.k === 'mat') return e.mat !== 'none' || !gaugeUnit(); if (e.t === 'gauge' && p.k === 'fs') return e.kind === 'cdg'; if (e.t === 'gauge' && isLiq() && (p.k === 'target' || p.k === 'tdir')) return false; if (isLiq() && ((e.t === 'orifice' && p.k === 'cd') || (e.t === 'pipe' && p.k === 'bend'))) return false; if (e.t === 'pipe' && p.k === 'bend' && !e.bend) return false; const m = SPEC_KEYS[e.t]; if (!m || !m[e.spec]) return true; const all = [].concat(...Object.values(m)); return !all.includes(p.k) || m[e.spec].includes(p.k); };
   // valves and fittings: whether it can be switched and the kind of flow data come first. The bore is one more kind of flow
   // data here, although it is a part type of its own in files (js/valve.js); only switchable parts have it
   const BORE = { bore: { name: 'Bore and body', desc: 'Nominal bore, body length and loss coefficient K. Valid from high vacuum to several bar; the usual choice for vacuum valves.' } };
@@ -1311,6 +1375,7 @@
   // what to do about a design warning
   const REMEDIES = [
     [/outlet is not connected/, 'Connect the outlet to Atmosphere, or to the next pump.'],
+    [/^the (piston|rod) end is not connected/, 'A double-acting cylinder needs both ends connected, e.g. to the ports A and B of a 4/2 valve. If a spring brings it back, set Type to “Single-acting”.'],
     [/flow meter belongs/, 'Draw the flow meter between two parts so that the flow passes through it, or drop it on a tube or connection. Pressure and temperature are measured beside the line.'],
     [/^not connected at/, 'Draw the circuit on from here. It also needs a supply or a tank, which sets the pressure.'],
     [/^no tank or supply/, 'Connect “Return / open tank” to one point, best at the pump inlet: like an expansion tank it sets the pressure of the loop.'],
@@ -1756,6 +1821,7 @@
     if (!sim.elements.length) return;
     snapshot(true); load([]); scope.traces = []; notes = ''; $('#notes').textContent = ''; curProject = '';
     sim.cycle = { steps: [] }; crun = null; renderCycle(); sim.reset(); clearScope();
+    exampleSpeed();
     toast('Circuit cleared', ['Undo', undo]);
   }
 
@@ -1998,6 +2064,7 @@
 
   const HELP = `<div class="help">
 <p><b>Substance</b> (top bar): choose what flows through the circuit – one substance per circuit. Pressure and temperature of the supplies and chambers decide whether it is calculated as a <b>gas</b> or a <b>liquid</b>; the state is shown next to the substance and the reason in the inspector. Gases show pressure in mbar absolute (including vacuum), liquids in bar gauge. Parts that do not fit the state, e.g. a turbo pump with water, stay in the circuit greyed out and are left out of the calculation. If a liquid reaches its boiling point, <b>evaporation and condensation</b> are calculated; hover over a point to see the vapour share. Water–glycol, Galden and own liquids have no phase change: there a warning appears instead.</p>
+<p><b>Pneumatics and hydraulics</b>: a double-acting <b>cylinder</b> is switched by a <b>4/2 or 5/2 valve</b> (P supply, A and B to the cylinder, R exhaust or tank), one with spring return by a 3/2 valve. Enter bore, stroke and load; select the cylinder to read force, speed and the time of the last stroke. A <b>speed controller</b> throttles the flow in one direction only. The examples show both kinds.</p>
 <p><b>Refrigerator</b>: choose a refrigerant (R134a, propane, CO₂) and connect compressor, condenser, receiver, expansion valve and evaporator to a closed circuit. The receiver holds the filling; Reset starts with the whole circuit at the temperature of the surroundings. The <b>p–h diagram</b> shows the cycle.</p>
 <p>Build a circuit like an electric one: <b>pressure</b> plays the role of voltage, <b>throughput</b> (pV flow, mbar·l/s) that of current, and <b>conductance</b> (l/s) that of electrical conductance – “Ohm's law of vacuum technology”, q = C·Δp. Chambers are capacitors (their volume stores gas), pumps are sinks or sources, the atmosphere is a fixed-pressure source.</p>
 <p><b>Layout</b> – left to right as you work: <b>parts</b> (left) · <b>circuit</b> (centre) · <b>inspector</b> with the values of the selected part (right). Simulation controls sit in the top bar, the scope is below the circuit, and the cycle &amp; analysis tools are at the bottom right (click their title to fold them).</p>
@@ -2006,7 +2073,7 @@
 <li><b>Place</b>: pick a part in the list on the left (type in “Find a part…” to filter, or use the Parts library for datasheet parts) – or press its key, then drag on the grid. Pumps are drawn from inlet to outlet. One-terminal parts (chamber, gauge, atmosphere…) start at their connection point.</li>
 <li><b>Connect</b>: ends that meet on the same grid point are joined. Red rings mark unconnected (blanked-off) ends. A part moved with the mouse or Shift+arrows takes its lines along; Ctrl-drag moves it without them, and dragging one end detaches only that end. A valve, pump or fitting dropped on a tube or connection is inserted into it; the total tube length stays the same.</li>
 <li><b>Operate</b>: click a valve to open/close it, click a pump to switch it (Shift-click selects without switching; every switch can be undone). Double-click to edit values. Right-click for more (show in scope, reverse pump…).</li>
-<li><b>Colours</b>: red = atmosphere, through yellow and green, to blue/violet = ultra-high vacuum. Yellow dots show gas flow; their speed grows with log(throughput).</li>
+<li><b>Colours</b>: red = atmosphere, through yellow and green, to blue/violet = ultra-high vacuum; compressed air from blue = lowest to red = highest pressure; liquids by temperature, or by pressure if everything is equally warm. The scale beside the circuit shows the values. Moving dots show the flow; their speed grows with its logarithm.</li>
 <li><b>Keyboard only</b>: Tab to the circuit, arrow keys select elements, Enter edits, O switches a valve or pump, Shift+arrows move, Delete removes. With a component picked (or its key pressed): arrows move a cursor, Enter sets the start, Enter again places it.</li>
 <li><b>Values</b>: select a part to see its live values and change its parameters in the inspector on the right (applied with Enter); hover a part for a quick look; double-click for the full dialog with the parts library and, for pumps, the pump curve with the operating point.</li>
 <li><b>Steady state…</b> computes final pressures, flows and temperatures and the pump operating points with everything switched as now. <b>Keep as reference</b> (scope) keeps the curves dashed to compare the next run. <b>File › Projects</b> stores named versions of the circuit.</li>
@@ -2151,7 +2218,13 @@
     $('#speed-v').textContent = (s >= 10 ? Math.round(s) : s.toFixed(s < 1 ? 2 : 1)) + '× real time';
     speedEl.setAttribute('aria-valuetext', $('#speed-v').textContent);
   }
-  speedEl.addEventListener('input', () => { speedExp = +speedEl.value; showSpeed(); dirty = true; });
+  speedEl.addEventListener('input', () => { speedExp = +speedEl.value; ownSpeed = true; showSpeed(); dirty = true; });
+  // examples with fast motions run slower; the next circuit goes back unless the speed was set by hand
+  let ownSpeed = true;
+  function exampleSpeed(v) {
+    if (v == null && ownSpeed) return;
+    ownSpeed = v == null; speedExp = v ?? 1; speedEl.value = String(speedExp); showSpeed();
+  }
   // ---- Substance and state ---------------------------------------------------------------------------
   {
     const kind = ([k, u]) => (!u.gas ? 'Liquids' : k === 'water' ? 'Liquids' : ['CO2', 'propane', 'R134a'].includes(k) ? 'Refrigerants' : 'Gases'), all = Object.entries(SUBSTANCES).sort((a, b) => (b[0] === 'water') - (a[0] === 'water'));
@@ -2226,14 +2299,14 @@
   let legendKey = '';
   function updateLegend(force) {
     const liq = isLiq();
-    const lin = !liq && gaugeUnit(), key = liq ? trange.lo.toFixed(1) + '/' + trange.hi.toFixed(1) : VAC.pressUnit() + (lin ? fmtP(prange.lo) + fmtP(prange.hi) : '');
+    const lin = !liq && gaugeUnit(), key = liq && byP ? 'p' + fmtBarG(prange.lo) + fmtBarG(prange.hi) : liq ? trange.lo.toFixed(1) + '/' + trange.hi.toFixed(1) : VAC.pressUnit() + (lin ? fmtP(prange.lo) + fmtP(prange.hi) : '');
     if (!force && key === legendKey) return;
     legendKey = key;
     const stops = Array.from({ length: 13 }, (_, i) => (liq ? 235 : 270) * i / 12);
     $('#legend .bar').style.background = `linear-gradient(${stops.map(h => `hsl(${h.toFixed(0)} 85% ${C.light(h)}%)`)})`;
-    $('#legend .unit').textContent = liq ? 'Temperature' : VAC.pressUnit();
+    $('#legend .unit').textContent = liq ? (byP ? 'bar(g)' : 'Temperature') : VAC.pressUnit();
     // highest value on top; the pressure marks sit where hueOf() puts their colour
-    $('#legend .ticks').innerHTML = (liq ? [[0, fmtT(trange.hi)], [1, fmtT(trange.lo)]] : lin ? [[0, fmtNum(shown(prange.hi, 'mbar'))], [1, fmtNum(shown(prange.lo, 'mbar'))]] : (VAC.pressUnit() === 'Pa' ? [5, 2, -1, -4, -8] : [VAC.pressUnit() === 'Torr' ? 2 : 3, 0, -3, -6, -10]).map(d => [(3 - Math.log10(VAC.fromPress(10 ** d))) / 13, d ? '10' + sup(d) : '1']))
+    $('#legend .ticks').innerHTML = (liq && byP ? [[0, fmtNum(prange.hi)], [1, fmtNum(prange.lo)]] : liq ? [[0, fmtT(trange.hi)], [1, fmtT(trange.lo)]] : lin ? [[0, fmtNum(shown(prange.hi, 'mbar'))], [1, fmtNum(shown(prange.lo, 'mbar'))]] : (VAC.pressUnit() === 'Pa' ? [5, 2, -1, -4, -8] : [VAC.pressUnit() === 'Torr' ? 2 : 3, 0, -3, -6, -10]).map(d => [(3 - Math.log10(VAC.fromPress(10 ** d))) / 13, d ? '10' + sup(d) : '1']))
       .map(([y, x]) => `<span style="top:${(y * 100).toFixed(1)}%">${esc(x)}</span>`).join(' ');
   }
   // pointers on the colour scale: present value of every scope curve with that unit, in the colour of the curve
@@ -2241,8 +2314,8 @@
     const liq = isLiq(), box = $('#legend .ptr'), l = [];
     for (const tr of scope.traces) {
       const v = tr.v[tr.v.length - 1];
-      if (tr.unit !== (liq ? '°C' : 'mbar') || !isFinite(v)) continue;
-      l.push([traceCol(tr), clamp(liq ? (trange.hi - v) / (trange.hi - trange.lo) : gaugeUnit() ? (prange.hi - v) / (prange.hi - prange.lo) : (3 - Math.log10(Math.max(v, 1e-14))) / 13, 0, 1)]);
+      if (tr.unit !== (liq ? (byP ? 'bar' : '°C') : 'mbar') || !isFinite(v)) continue;
+      l.push([traceCol(tr), clamp(liq && !byP ? (trange.hi - v) / (trange.hi - trange.lo) : liq || gaugeUnit() ? (prange.hi - v) / (prange.hi - prange.lo) : (3 - Math.log10(Math.max(v, 1e-14))) / 13, 0, 1)]);
     }
     while (box.children.length > l.length) box.lastChild.remove();
     while (box.children.length < l.length) box.append(document.createElement('i'));
@@ -2876,6 +2949,7 @@
     load(JSON.parse(JSON.stringify(ex.els)));
     sim.reset();
     scope.traces = [];
+    exampleSpeed(ex.speed);
     for (const nm of ex.scope || []) { const e = sim.elements.find(x => x.name === nm); if (e) toggleTrace(e); }
     clearScope();
     notes = ex.name + ' — ' + ex.notes; $('#notes').textContent = notes;

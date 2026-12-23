@@ -63,6 +63,29 @@
       ],
     },
     {
+      id: 'pneu', speed: -0.5, name: 'Pneumatic cylinder with 5/2 valve',
+      notes: 'Shop air 6 bar → 5/2 valve → two tubes with 4 mm bore, 2 m long → double-acting cylinder ⌀32 × 100 mm that lifts 200 N. Click the valve to move the cylinder. Select the cylinder to see its force, its speed and the time of the last stroke; ' +
+        'Run cycle measures both strokes. The speed controller throttles the air that leaves while the rod extends: change its opening, the load or the supply pressure.',
+      els: [
+        E('source', 4, 12, 4, 8, { p: barg(6), name: 'Shop air' }),
+        E('wire', 4, 12, 8, 12),
+        E('valve4', 8, 12, 15, 12, { spec: 'kv', Kv: 0.5, tsw: 0.02, name: '5/2 valve' }),
+        E('source', 8, 15, 5, 15, { name: 'Exhaust' }),
+        E('pipe', 15, 12, 22, 12, { dmm: 4, lm: 2, name: 'Tube A' }),
+        E('wire', 22, 12, 22, 7),
+        E('pipe', 15, 15, 31, 15, { dmm: 4, lm: 2, name: 'Tube B' }),
+        E('needle', 31, 7, 31, 15, { back: true, amax: 5, open: 8, name: 'Speed controller' }),
+        E('cyl', 22, 7, 31, 7, { dbore: 32, drod: 12, stroke: 100, load: 200, mass: 20, fric: 20, name: 'Cylinder' }),
+        E('gauge', 22, 7, 19, 7, { kind: 'mano', name: 'p extend' }),
+        E('gauge', 31, 7, 34, 7, { kind: 'mano', name: 'p retract' }),
+      ],
+      scope: ['Cylinder', 'p extend', 'p retract'],
+      cycle: [
+        { name: 'Extend', set: [['5/2 valve', true]], until: { kind: 'value', el: 'Cylinder', op: '>', v: 99.9 } },
+        { name: 'Retract', set: [['5/2 valve', false]], until: { kind: 'value', el: 'Cylinder', op: '<', v: 0.1 } },
+      ],
+    },
+    {
       id: 'rough', name: 'Rough pump-down',
       notes: 'A 100 l chamber is pumped by a 36 m³/h (10 l/s) rotary vane pump through a DN25 line. ' +
         'Theory (eq. 2.36): t = V/S_eff · ln(1013/p) ≈ 70 s to 1 mbar. Near the ultimate pressure the pump speed falls off and the wall outgassing becomes visible. ' +
@@ -242,6 +265,33 @@
         E('source', 24, 14, 24, 17, { p: barg(0), T: 20, name: 'Tank return' }),
       ],
       scope: ['Flow', 'p pump'],
+    },
+    {
+      id: 'hydr', group: 'Liquids', sub: 'oil46', speed: 0, name: 'Hydraulic power unit with cylinder',
+      notes: 'Gear pump 10 l/min → 4/2 valve → cylinder ⌀40/25 × 300 mm that works against 10 kN (the weight of 1 t). The speed is flow ÷ piston area, the pressure is load ÷ area: about 80 bar. At the end of the stroke the oil has nowhere to go and the relief valve opens at 120 bar. The throttle keeps the load from running ahead on the way back. ' +
+        'Click the valve to move the cylinder; Run cycle measures both strokes. Change the load, the flow of the pump or the diameters.',
+      Tamb: 40,
+      els: [
+        E('source', 2, 15, 2, 18, { p: barg(0), T: 40, name: 'Tank' }),
+        E('lpump', 2, 15, 2, 8, { kind: 'positive', Qset: 10, prelief: 200, name: 'Pump' }),
+        E('gauge', 2, 8, 2, 4, { kind: 'mano', name: 'p pump' }),
+        E('wire', 2, 8, 8, 8),
+        E('relief', 8, 8, 8, 15, { pset: barg(120), spec: 'kv', Kv: 0.5, name: 'Relief valve' }),
+        E('source', 8, 15, 8, 18, { p: barg(0), T: 40, name: 'Tank' }),
+        E('wire', 8, 8, 17, 8),
+        E('valve4', 17, 8, 24, 8, { spec: 'kv', Kv: 3, tsw: 0.05, name: '4/2 valve' }),
+        E('source', 17, 11, 17, 15, { p: barg(0), T: 40, name: 'Tank' }),
+        E('needle', 30, 8, 24, 8, { back: true, amax: 40, open: 6, name: 'Lowering throttle' }),
+        E('wire', 30, 8, 30, 5),
+        E('pipe', 24, 11, 39, 11, { dmm: 10, lm: 2, name: 'Hose B' }),
+        E('wire', 39, 11, 39, 5),
+        E('cyl', 30, 5, 39, 5, { dbore: 40, drod: 25, stroke: 300, load: 10000, mass: 100, fric: 200, name: 'Cylinder' }),
+      ],
+      scope: ['Cylinder', 'p pump'],
+      cycle: [
+        { name: 'Extend', set: [['4/2 valve', true]], until: { kind: 'value', el: 'Cylinder', op: '>', v: 299.9 } },
+        { name: 'Retract', set: [['4/2 valve', false]], until: { kind: 'value', el: 'Cylinder', op: '<', v: 0.1 } },
+      ],
     },
     {
       id: 'loop', group: 'Liquids', sub: 'eg30', name: 'Closed cooling loop with radiator',

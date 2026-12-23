@@ -4,6 +4,7 @@
  *           { kind: 'value', id, op: '<' | '>', v }, max }] }
  */
 import { TYPES } from './elements.ts';
+import { position } from './cylinder.ts';
 import { PATM } from './format.ts';
 import { METER_C, slmOf } from './gas-flow.ts';
 import * as phase from './phase.ts';
@@ -19,6 +20,7 @@ export function sensorOf(e: El, sim: SimState): Sensor | null {
   switch (e.t) {
     case 'gauge': case 'chamber': case 'source': return sim.domain === 'liquid' ? { unit: 'bar', get: sim => sim.nodeP(e) } : { unit: 'mbar', log: true, get: sim => sim.nodeP(e) };
     case 'ltemp': return { unit: '°C', get: sim => sim.nodeT(e) };
+    case 'cyl': return { unit: 'mm', get: () => position(e) * 1000 };
     case 'lpart': return { unit: '°C', get: () => e.T };
     case 'evaporator': return e.med === 'fixed' ? null : { unit: '°C', get: sim => phase.evaporator.T(e, sim) };
     case 'lflow': case 'lpump':
