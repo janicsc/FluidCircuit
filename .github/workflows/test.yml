@@ -2,7 +2,7 @@ name: Tests
 on:
   pull_request:
   push:
-    branches: [main, claude/project-thread-3bvskx]
+    branches: [main]
 permissions:
   contents: read
 concurrency:
