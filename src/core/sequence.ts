@@ -48,7 +48,7 @@ export const switchable = (e: El) => { const T = TYPES[e.t]; return !!(T && T.to
 
 export class CycleRun {
   sim: SimState & Pick<Sim, 'startTimer' | 'rebuild'>; cycle: Cycle | null | undefined; steps: CycleStep[];
-  /** measured steps */ res: { name: string; start: number; dur: number; fail?: string }[];
+  /** measured steps */ res: { name: string; start: number; dur: number; fail?: string; /** value of its sensor when it was given up */ at?: { v: number; unit: string } }[];
   /** present step, -1 before the start */ i: number;
   done: boolean; failed?: string;
   t0 = 0; tStart = 0; prevT = 0; prevV: number | null = null;
@@ -91,7 +91,7 @@ export class CycleRun {
       this.prevT = t; this.prevV = v;
     }
     if (tHit != null) { this.res.push({ name: st.name, start: this.tStart, dur: tHit - this.tStart }); this.next(); return; }
-    if (u.kind === 'value' && t - this.tStart > (st.max || 3600)) this.fail('timeout');
+    if (u.kind === 'value' && t - this.tStart > (st.max || 3600)) { this.fail('target not reached'); const v = this.value(st), r = this.res.at(-1)!; if (v != null) r.at = { v, unit: sensorOf(this.byId(u.id)!, this.sim)!.unit }; }
   }
   fail(why: string) { this.res.push({ name: this.steps[this.i].name, start: this.tStart, dur: this.sim.t - this.tStart, fail: why }); this.done = true; this.failed = why; }
   get total() { return this.res.reduce((a, r) => a + r.dur, 0); }
