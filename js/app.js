@@ -1064,6 +1064,12 @@
     if (e.t !== 'wire') { const st = stateText(e._n ? e._n[0] : 0); if (st) rows.push(['State of substance', st]); }
     return rows;
   }
+  // values that a first design rarely needs are folded away in the side panel, unless one of them was changed
+  const RARE = { pipe: ['K', 'ends', 'bend', 'rough'], lpart: ['K', 'eps', 'Rc', 'hamb', 'T0', 'target', 'tdir'], gauge: ['target', 'tdir'], orifice: ['cd'], turbo: ['K0', 'pcrit', 'tup', 'dmm'], diffusion: ['K0', 'pcrit', 'tup', 'dmm'],
+    roots: ['K0', 'pon'], cryo: ['cap', 'pult', 'tup'], valve3: ['tsw', 'cross', 'mirror'], radiator: ['K'], compressor: ['c', 'eta'] };
+  let rareOpen = false;
+  const isRare = (e, p) => (RARE[e.t] || []).includes(p.k);
+  const changedFrom = (e, p) => (e[p.k] ?? null) !== (p.def ?? null) && !['tdir', 'ends', 'T0'].includes(p.k);
   // values of the selected element, editable in the side panel (applied on Enter / leaving the field)
   let editFor = null;
   const numeric = p => !p.type || p.type === 'optnum';
@@ -1072,11 +1078,15 @@
     if (box.contains(document.activeElement) && e === editFor) return;
     editFor = e;
     if (!e || !sim.elements.includes(e)) { box.innerHTML = ''; editFor = null; return; }
-    box.innerHTML = `<h5>Values</h5>` + fieldsOf(e).map(p => fieldHtml(e, p, 'i_')).join('') +
+    const F = fieldsOf(e), rare = F.filter(p => isRare(e, p)), html = l => l.map(p => fieldHtml(e, p, 'i_')).join('');
+    box.innerHTML = `<h5>Values</h5>` + html(F.filter(p => !rare.includes(p))) +
+      (rare.length ? `<details class="rare"${rareOpen || rare.some(p => usedParam(e, p) && changedFrom(e, p)) ? ' open' : ''}><summary>More values</summary>${html(rare)}</details>` : '') +
       `<div class="acts">${e.t !== 'wire' ? '<button type="button" id="i-trace"></button>' : ''}<button type="button" id="i-del">Delete</button></div>` +
       '<button type="button" id="i-more" class="wide-btn">Part library and all options…</button>';
     for (const p of fieldsOf(e)) bindField(e, p, box, 'i_', true);
     syncSpec(e, box, 'i_');
+    const more = box.querySelector('.rare > summary');
+    if (more) more.addEventListener('click', () => { rareOpen = !more.parentNode.open; });
     box.querySelector('#i-more').onclick = () => openEdit(e);
     const tr = box.querySelector('#i-trace');
     if (tr) { const lbl = () => { tr.textContent = scope.traces.some(t => t.id === e.id) ? 'Remove from scope' : 'Show in scope'; }; lbl(); tr.onclick = () => { toggleTrace(e); lbl(); }; }
@@ -1298,6 +1308,7 @@
   // what to do about a design warning
   const REMEDIES = [
     [/outlet is not connected/, 'Connect the outlet to Atmosphere, or to the next pump.'],
+    [/flow meter belongs/, 'Draw the flow meter between two parts so that the flow passes through it, or drop it on a tube or connection. Pressure and temperature are measured beside the line.'],
     [/^not connected at/, 'Draw the circuit on from here. It also needs a supply or a tank, which sets the pressure.'],
     [/^no tank or supply/, 'Connect “Return / open tank” to one point, best at the pump inlet: like an expansion tank it sets the pressure of the loop.'],
     [/would boil/, 'Raise the pressure (supply/return), reduce losses upstream of this point, or keep the liquid colder.'],
@@ -1325,7 +1336,7 @@
   function updateTip() {
     const tip = $('#tip');
     let html = '';
-    if (!drag && tipAt) {
+    if (!drag && tipAt && mode === 'select') { // not in the way while drawing
       if (hover && !selection.has(hover)) {
         const rows = infoRows(hover).slice(0, 5);
         html = `<h4>${esc(elName(hover))}</h4>` + (warnOf(hover) ? `<p class="w">⚠ ${esc(warnOf(hover))}</p>` : '') + '<table>' + rows.map(([k, v]) => `<tr><td>${esc(k)}</td><td>${esc(v)}</td></tr>`).join('') + '</table>';
@@ -1496,7 +1507,11 @@
   cv.addEventListener('pointerup', ev => {
     if (!drag) return;
     const d = drag; drag = null;
-    if (d.kind === 'draw') { placeDrawn(d); return; }
+    if (d.kind === 'draw') {
+      const at = d.x1 === d.x2 && d.y1 === d.y2 && !d.kb && hitElement(toWorld(ev.offsetX, ev.offsetY));
+      if (at) { setMode('select'); selection = new Set([at]); } else placeDrawn(d); // a click on a part means the part, not a new one
+      return;
+    }
     if (d.kind === 'box') {
       const x0 = Math.min(d.x0, d.x), x1 = Math.max(d.x0, d.x), y0 = Math.min(d.y0, d.y), y1 = Math.max(d.y0, d.y);
       for (const e of sim.elements) {
@@ -2129,7 +2144,10 @@
   }
   speedEl.addEventListener('input', () => { speedExp = +speedEl.value; showSpeed(); dirty = true; });
   // ---- Substance and state ---------------------------------------------------------------------------
-  $('#sub').innerHTML = Object.entries(SUBSTANCES).map(([k, u]) => `<option value="${k}">${esc(u.name)}</option>`).join('');
+  {
+    const kind = ([k, u]) => (!u.gas ? 'Liquids' : k === 'water' ? 'Liquids' : ['CO2', 'propane', 'R134a'].includes(k) ? 'Refrigerants' : 'Gases'), all = Object.entries(SUBSTANCES).sort((a, b) => (b[0] === 'water') - (a[0] === 'water'));
+    $('#sub').innerHTML = ['Gases', 'Liquids', 'Refrigerants'].map(g => `<optgroup label="${g}">${all.filter(x => kind(x) === g).map(([k, u]) => `<option value="${k}">${esc(u.name)}</option>`).join('')}</optgroup>`).join('');
+  }
   const CUSTOM_F = [['rho', 'Density', 'kg/m³', 1], ['mu', 'Viscosity', 'mPa·s', 1e3], ['cp', 'Heat capacity', 'J/(kg·K)', 1], ['k', 'Thermal conductivity', 'W/(m·K)', 1], ['pv', 'Vapour pressure', 'bar abs.', 1]];
   $('#custom').innerHTML = CUSTOM_F.map(([k, l, u]) => `<label class="lab" for="cu_${k}">${esc(l)} <span class="u">${esc(u)}</span></label><input type="text" inputmode="decimal" id="cu_${k}">`).join('');
   for (const [k, , u, f] of CUSTOM_F) $('#cu_' + k).addEventListener('change', ev => {

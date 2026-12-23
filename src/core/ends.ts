@@ -20,6 +20,7 @@ export function openEnds(sim: SimState) {
 /** Warning for a running pump whose ends are not connected, or without a tank; '' if all is well */
 export function pumpEnds(e: El, sim: SimState, x: ReturnType<typeof openEnds>): string {
   const T = TYPES[e.t];
+  if (e.t === 'lflow' && !e._off && (x.alone(e._n[0]) || x.alone(e._n[1]))) return 'one end is not connected – a flow meter belongs in the line, not beside it';
   if (!T.pump || T.n !== 2 || T.only === 'phase' || !e.on || e._off) return '';
   if (x.alone(e._n[1])) return sim.domain === 'gas' ? 'the outlet is not connected' : 'not connected at the outlet';
   if (x.alone(e._n[0])) return 'not connected at the inlet';

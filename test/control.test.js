@@ -81,6 +81,11 @@ ok(warn('air', [E('chamber', 0, 0, { V: 20 }), E('rotary', 0, 4, { S: 4 }), src(
   const a = at(4), b = at(7.5), c = at(12);
   ok(a.f === 1 && !a.warn && near(b.f, 0.5, 1e-6) && /fore-vacuum too high/.test(b.warn) && c.f === 0, 'turbo pump: normal up to its limit, slowed above it, stopped at twice the limit');
 }
+// ---- Hydraulic oil: laminar flow, Hagen–Poiseuille with 46 mm²/s · 860 kg/m³
+{
+  const s = sim('oil46', [src(0, 11013), E('pipe', 0, 4, { dmm: 10, lm: 10, ends: false }), src(4, PATM)], run), q = Math.PI * 0.01 ** 4 * 1e6 / (128 * 46e-6 * 860 * 10) * 1000;
+  ok(near(s.elements[1]._Q, q, 2e-3), `hydraulic oil VG 46 at 40 °C: ${(s.elements[1]._Q * 60).toFixed(2)} l/min through 10 m of 10 mm at 10 bar (Hagen–Poiseuille ${(q * 60).toFixed(2)})`);
+}
 // ---- Units of gas pressures
 {
   const { fmtP, setPressUnit, toPress, fromPress, PRESS_UNITS } = globalThis.VAC, at = (u, p) => { setPressUnit(u); const t = fmtP(p); setPressUnit('mbar'); return t; };

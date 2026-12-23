@@ -1040,6 +1040,7 @@
   }
   function pumpEnds(e, sim, x) {
     const T = TYPES[e.t];
+    if (e.t === "lflow" && !e._off && (x.alone(e._n[0]) || x.alone(e._n[1]))) return "one end is not connected – a flow meter belongs in the line, not beside it";
     if (!T.pump || T.n !== 2 || T.only === "phase" || !e.on || e._off) return "";
     if (x.alone(e._n[1])) return sim.domain === "gas" ? "the outlet is not connected" : "not connected at the outlet";
     if (x.alone(e._n[0])) return "not connected at the inlet";
@@ -1112,6 +1113,9 @@
     water40: { name: "Water 40 °C", rho: 992, mu: 653e-6, cp: 4179, k: 0.631, pv: 0.0738 },
     eg30: { name: "Water / ethylene glycol 30 % (20 °C)", rho: 1038, mu: 217e-5, cp: 3718, k: 0.465, pv: 0.021 },
     pg30: { name: "Water / propylene glycol 30 % (20 °C)", rho: 1024, mu: 297e-5, cp: 3857, k: 0.444, pv: 0.021 },
+    // ISO 3448: kinematic viscosity 32 and 46 mm²/s at 40 °C; density, heat capacity and conductivity typical of mineral oil
+    oil32: { name: "Hydraulic oil ISO VG 32 (40 °C)", rho: 855, mu: 0.0274, cp: 1970, k: 0.13, pv: 0 },
+    oil46: { name: "Hydraulic oil ISO VG 46 (40 °C)", rho: 860, mu: 0.0396, cp: 1970, k: 0.13, pv: 0 },
     galden: { name: "Galden HT135 (25 °C)", rho: 1720, mu: 172e-5, cp: 963, k: 0.065, pv: 0.01 }
   };
   var CUSTOM = { rho: 998, mu: 1e-3, cp: 4182, k: 0.6, pv: 0 };
@@ -1134,6 +1138,8 @@
     Ar: S("Argon", "Ar", GASES.Ar),
     CO2: S("Carbon dioxide CO₂ (R744)", "CO2", GASES.CO2),
     galden: L("galden"),
+    oil32: L("oil32"),
+    oil46: L("oil46"),
     He: S("Helium", "He", GASES.He),
     H2: S("Hydrogen H₂", "H2", GASES.H2),
     N2: S("Nitrogen N₂", "N2", GASES.N2),
@@ -3042,7 +3048,7 @@
         e.warn = a.warn || b.warn || "";
       }
       const x = openEnds(this);
-      for (const e of this.elements) if (TYPES[e.t].pump) {
+      for (const e of this.elements) if (TYPES[e.t].pump || e.t === "lflow") {
         if (e._ends && e.warn === e._ends) e.warn = "";
         e._ends = pumpEnds(e, this, x);
         if (e._ends) e.warn = e._ends;

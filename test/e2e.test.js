@@ -954,6 +954,18 @@ const KV = {
     ok(Math.abs(await p.evaluate(() => vacsim.sim.elements.find(x => x.t === 'relief').pset) - 7013) < 0.01 && /6 bar above/.test(await p.textContent('#i_pset-hint')), 'a gauge pressure can be typed for a gas, the hint shows it');
     await menuItem(p, 'Examples', 'Closed cooling loop'); await p.waitForTimeout(400);
     ok(/W\/K/.test(await info('radiator')) && await p.evaluate(() => !vacsim.sim.elements.some(e => e.warn)), 'cooling loop with a radiator runs without a warning');
+    // rarely needed values are folded away until they are opened or changed
+    await info('pipe');
+    ok(await p.isVisible('#i_dmm') && !await p.isVisible('#i_rough'), 'inspector: only the main values at first');
+    await p.click('#info-edit .rare summary'); await p.fill('#i_rough', '0.05'); await p.press('#i_rough', 'Enter');
+    await p.click('#info-edit .rare summary'); await info('lpump'); await info('pipe');
+    ok(await p.isVisible('#i_rough') && await p.inputValue('#i_rough') === '0.05', 'inspector: a changed value stays in sight');
+    // a click on a part while another part is being placed selects it
+    const box = await p.evaluate(() => { const e = vacsim.sim.elements.find(x => x.t === 'radiator'), v = vacsim.view, r = document.querySelector('#cv').getBoundingClientRect(); return [r.x + v.ox + (e.x1 + e.x2) / 2 * v.s, r.y + v.oy + (e.y1 + e.y2) / 2 * v.s, vacsim.sim.elements.length]; });
+    await p.click('#tools [data-id="pipe"]'); await p.mouse.click(box[0], box[1]); await p.waitForTimeout(250);
+    ok(/W\/K/.test(await p.textContent('#info')) && await p.locator('#tools [data-id="select"].on').count() === 1 && await p.evaluate(() => vacsim.sim.elements.length) === box[2], 'a click on a part while placing selects it');
+    await place('lflow', 40, 40, 46, 40);
+    ok(/belongs in the line/.test(await p.evaluate(() => vacsim.sim.elements.at(-1).warn)), 'a flow meter beside the line is explained');
     // compressed air in bar above the atmosphere
     await menuItem(p, 'Examples', 'Compressed air'); await p.waitForTimeout(400);
     ok(/bar\(g\)/.test(await info('regulator')) && await p.inputValue('#i_pset') === '5' && await p.textContent('#legend .unit') === 'bar(g)', 'compressed air: pressures and fields in bar(g)');
