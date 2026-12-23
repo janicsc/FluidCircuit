@@ -10,7 +10,8 @@ permissions:
   contents: read
 jobs:
   open:
-    if: github.repository == 'janicsc/FluidCircuit' && contains(github.event.head_commit.message, 'Pull-Request: open')
+    if: >-
+      github.repository == 'janicsc/FluidCircuit' && contains(github.event.head_commit.message, 'Pull-Request: open')
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
