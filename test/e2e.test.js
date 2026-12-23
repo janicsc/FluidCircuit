@@ -1030,6 +1030,14 @@ const KV = {
     ok(/W\/K/.test(await p.textContent('#info')) && await p.locator('#tools [data-id="select"].on').count() === 1 && await p.evaluate(() => vacsim.sim.elements.length) === box[2], 'a click on a part while placing selects it');
     await place('lflow', 40, 40, 46, 40);
     ok(/belongs in the line/.test(await p.evaluate(() => vacsim.sim.elements.at(-1).warn)), 'a flow meter beside the line is explained');
+    // cylinder with 5/2 valve: moves, shows its stroke in mm, a click on the valve box switches it
+    await p.evaluate(() => { [...document.querySelectorAll('#m-ex button')].find(b => b.textContent.startsWith('Pneumatic cylinder')).click(); });
+    await p.waitForTimeout(300);
+    const at = (t, dx, dy) => p.evaluate(([t, dx, dy]) => { const e = vacsim.sim.elements.find(x => x.t === t), v = vacsim.view, r = document.querySelector('#cv').getBoundingClientRect(); return [r.x + v.ox + ((e.x1 + e.x2) / 2 + dx) * v.s, r.y + v.oy + ((e.y1 + e.y2) / 2 + dy) * v.s]; }, [t, dx, dy]);
+    await p.mouse.click(...await at('valve4', 0, 24));
+    await p.waitForFunction(() => vacsim.sim.elements.find(e => e.t === 'cyl')._out > 0, null, { timeout: 15000 });
+    await p.mouse.click(...await at('cyl', 0, -17)); await p.waitForTimeout(300);
+    ok(/extended/.test(await p.textContent('#info')) && /Last stroke out/.test(await p.textContent('#info')) && !await p.isVisible('#i_spring'), 'cylinder: extended after a click on the valve, inspector shows the stroke time');
     // compressed air in bar above the atmosphere
     await menuItem(p, 'Examples', 'Compressed air'); await p.waitForTimeout(400);
     ok(/bar\(g\)/.test(await info('regulator')) && await p.inputValue('#i_pset') === '5' && await p.textContent('#legend .unit') === 'bar(g)', 'compressed air: pressures and fields in bar(g)');

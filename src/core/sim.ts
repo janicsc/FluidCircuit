@@ -7,7 +7,8 @@ import { liquidThermal } from './liquid.ts';
 import { DOMAINS, buildNet, evalFlows, pressureMap } from './network.ts';
 import * as phase from './phase.ts';
 import { SUBSTANCES, canPhase, circuitPhase, gasAt, liquidAt, migrateEl, offReason, psat } from './substances.ts';
-import type { CircuitPhase, Ctx, CustomLiquid, Domain, DomainSettings, El, Group, Liquid, Net, NodeState, SimState } from './types.ts';
+import { PATHS } from './three-way.ts';
+import type { CircuitPhase, Ctx, CustomLiquid, Domain, DomainSettings, El, Group, Liquid, Net, NodeState, SimState, TwoPort } from './types.ts';
 
 // a gas that is colder than its boiling point at the local pressure would condense (or freeze)
 function gasStateCheck(sim: SimState) {
@@ -21,6 +22,8 @@ function gasStateCheck(sim: SimState) {
       : `would condense here: ${fmtP(p * 1000)} is above the vapour pressure ${fmtP(pc * 1000)} at ${fmtNum(T)} °C; phase change is not calculated`;
   }
 }
+
+const noStore = (e: El, two: boolean) => (two && (TYPES[e.t] as TwoPort).store ? 'not calculated while the substance can evaporate or condense' : '');
 
 // parameters and state by name
 const rec = (x: object) => x as Record<string, unknown>;
@@ -54,7 +57,7 @@ export class Sim implements SimState {
     const two = this.two;
     this.phase = circuitPhase(this.sub, this.sel, this.elements, this.Tamb);
     this.two = !!this.phase.two || (this.boiled && this.phase.phase === 'liquid' && canPhase(this.sub, this.sel));
-    for (const e of this.elements) e._off = offReason(e, this.phase.phase, this.two);
+    for (const e of this.elements) e._off = offReason(e, this.phase.phase, this.two) || noStore(e, this.two);
     if (this.phase.phase === this.domain) return this.two !== two;
     this.domain = this.phase.phase; this.dom = DOMAINS[this.domain];
     return true;
@@ -104,7 +107,7 @@ export class Sim implements SimState {
     if (this.updatePhase()) prev = null; // other state: start again from the initial pressures
     this.parts = this.elements.flatMap(e => { const T = TYPES[e.t]; return T.split ? e._parts = T.split(e) : [e]; });
     this.net = buildNet(this.parts, prev, Object.assign({}, this.dom, { T0: this.Tamb }));
-    for (const e of this.elements) if (e._parts) e._n = [...e._parts[0]._n, e._parts[1]._n[1]];
+    for (const e of this.elements) if (e._parts) { e._n = []; PATHS[e.t].forEach(([i, j], k) => { [e._n[i], e._n[j]] = e._parts![k]._n; }); }
     const n = this.net.nodes.length;
     this.F = new Float64Array(n);
     this.J = Array.from({ length: n }, () => new Float64Array(n));
@@ -119,9 +122,9 @@ export class Sim implements SimState {
   // liquid: coolant temperatures and design checks; gas: parts where it would condense
   checkState(dt: number) {
     if (this.two) phase.check(this); else if (this.domain === 'liquid') { liquidThermal(this, dt); if (dt > 0) this.startBoiling(); } else gasStateCheck(this);
-    for (const e of this.elements) if (e._parts) { const [a, b] = e._parts; e._Q = a._Q; e._Q2 = b._Q; e.warn = a.warn || b.warn || ''; }
+    for (const e of this.elements) if (e._parts) { const [a, b] = e._parts; e._Q = a._Q; e._Q2 = b._Q; e.warn = e._parts.map(x => x.warn).find(Boolean) || ''; }
     const x = openEnds(this);
-    for (const e of this.elements) if (TYPES[e.t].pump || e.t === 'lflow') { // on top of the warnings of the pump itself
+    for (const e of this.elements) if (TYPES[e.t].pump || e.t === 'lflow' || e.t === 'cyl') { // on top of the warnings of the pump itself
       if (e._ends && e.warn === e._ends) e.warn = '';
       e._ends = pumpEnds(e, this, x);
       if (e._ends) e.warn = e._ends;
@@ -133,7 +136,7 @@ export class Sim implements SimState {
     this.boiled = true;
     const T = this.elements.map(e => e.T);
     this.phase.two = this.two = true;
-    for (const e of this.elements) { e.warn = ''; e._off = offReason(e, 'liquid', true); }
+    for (const e of this.elements) { e.warn = ''; e._off = offReason(e, 'liquid', true) || noStore(e, true); }
     phase.init(this, 'keep');
     this.elements.forEach((e, i) => { if (T[i] !== undefined) e.T = T[i]; });
     phase.check(this);
@@ -154,7 +157,7 @@ export class Sim implements SimState {
   evaluate() { if (this.two) phase.evaluate(this, 0); else evalFlows(this.parts, this.pressures(), this.ctx, this.F, null); }
   // One implicit (backward Euler) step from p0 by Newton; returns {p, conv}
   solve(p0: number[], dt: number) {
-    const nodes = this.net.nodes, n = nodes.length, ctx = this.ctx, pos = this.dom.positive;
+    const nodes = this.net.nodes, n = nodes.length, ctx = Object.assign(this.ctx, { dt, p0 }), pos = this.dom.positive;
     const p = p0.slice(), Ft = new Float64Array(n);
     // residual of the backward-Euler node balance (throughput units)
     const resid = (q: ArrayLike<number>, F: Float64Array) => { let r = 0; for (let i = 0; i < n; i++) if (nodes[i].fixed == null) { const x = F[i] - nodes[i].V / dt * (q[i] - p0[i]); r += x * x; } return r; };
@@ -213,7 +216,9 @@ export class Sim implements SimState {
   // Adaptive: halve the step where Newton does not converge (valve switching, choking)
   solveAdaptive(p0: number[], dt: number, depth: number): number[] {
     const r = this.solve(p0, dt);
-    if (r.conv || depth >= 10) return r.p;
+    const ctx = Object.assign(this.ctx, { dt, p0 }), moved = this.parts.filter(e => !e._off && e._n[0] !== e._n[1] && (TYPES[e.t] as TwoPort).store);
+    const each = (f: (T: TwoPort, e: El, pa: number, pb: number) => unknown) => moved.some(e => f(TYPES[e.t] as TwoPort, e, r.p[e._n[0]], r.p[e._n[1]]));
+    if (depth >= 10 || (r.conv && !each((T, e, pa, pb) => T.coarse!(e, pa, pb, ctx)))) { each((T, e, pa, pb) => T.commit!(e, pa, pb, ctx)); return r.p; }
     const pm = this.solveAdaptive(p0, dt / 2, depth + 1);
     return this.solveAdaptive(pm, dt / 2, depth + 1);
   }

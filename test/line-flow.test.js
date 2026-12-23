@@ -44,10 +44,12 @@ for (const ex of VAC_EXAMPLES) {
     const lead = f.has(e), q = lead ? f.get(e) : e._Q || 0;
     if (!isFinite(q)) bad++;
     if (TYPES[e.t].n === 1 && lead && Math.abs(q) > 0) add(e.x1, e.y1, -q);
-    else if (!e._off) { add(e.x1, e.y1, -q); if (TYPES[e.t].n === 2) add(e.x2, e.y2, q); }
+    else if (e._parts) VAC.portFlows(e, x => x._Q || 0).forEach((q, i) => { const p = VAC.postsOf(e)[i]; add(p.x, p.y, -q); });
+    else if (!e._off) { add(e.x1, e.y1, -q); if (TYPES[e.t].n === 2) add(e.x2, e.y2, e.t === 'cyl' ? e._Q2 : q); }
   }
   // with a change of state the volume flow is not conserved; volumes of pipes store gas
-  const wrong = s.two || s.domain === 'gas' ? 0 : [...at.values()].filter(([d, m]) => Math.abs(d) > 1e-3 * m).length;
+  const top = Math.max(...[...at.values()].map(x => x[1])); // less is the compliance of the lines
+  const wrong = s.two || s.domain === 'gas' ? 0 : [...at.values()].filter(([d, m]) => Math.abs(d) > 1e-3 * m && Math.abs(d) > 1e-3 * top).length;
   const still = s.elements.filter(e => (e.t === 'wire') && f.get(e) === 0).filter(w => { // a connection at rest between a source of flow and nothing else
     const touch = k => s.elements.filter(e => e !== w && ((e.x1 === w['x' + k] && e.y1 === w['y' + k]) || (TYPES[e.t].n === 2 && e.x2 === w['x' + k] && e.y2 === w['y' + k])));
     return [1, 2].some(k => { const l = touch(k); return l.length === 1 && TYPES[l[0].t].n === 2 && l[0].t !== 'wire' && Math.abs(l[0]._Q) > 1e-6; });

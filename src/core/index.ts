@@ -5,6 +5,7 @@ import { CURVES, curveS, curveText, flowCurve, parseCurve, readCurve } from './c
 import { PATM, PRESS_UNITS, clamp, fmtBar, fmtBarG, fmtC, fmtG, fmtLmin, fmtNum, fmtP, fmtQ, fmtSlm, fmtT, fmtTime, fmtW, fromPress, pressUnit, setPressUnit, timerText, toPress } from './format.ts';
 import { GASES, colebrook, flowRegime, fricF, gFU, gasTube, isoQ, knudsenC, kvQ, massFlux, orificeC, rarefaction, regimeOf, slm, slmOf, tubeC } from './gas-flow.ts';
 import './control.ts';
+import { pistonForce, position } from './cylinder.ts';
 import { expm, solveLinear } from './linear.ts';
 import { lineFlows } from './line-flow.ts';
 import { SOLIDS, channelHA, kvFlow, liqKv, liquidThermal, nuTube, tubeDp, tubeQ } from './liquid.ts';
@@ -13,7 +14,7 @@ import { charge, check, evaluate, infoTwo, init, kvM, march, massFlow, results, 
 import { entropyPh, hPT, hPs, hasPh, phCount, satPh, statePh } from './properties.ts';
 import { CycleRun, cycleFromNames, runCycle, sensorOf, simOf, steadyState, switchable, targetOf } from './sequence.ts';
 import { Sim } from './sim.ts';
-import { middle, postsOf, shares } from './three-way.ts';
+import { PATHS, leadsOf, middle, portFlows, postsOf, shares } from './three-way.ts';
 import { CUSTOM, FLUIDS, SUBSTANCES, canPhase, circuitPhase, docSubstance, gasAt, hvap, liquidAt, migrateEl, offReason, psat, satProp, stateAt, tsat } from './substances.ts';
 
 const phase = { massFlow, init, step, evaluate, check, charge, infoTwo, results, march, share, fmtG, kvM, tubeM };
@@ -21,7 +22,7 @@ const VAC = {
   // parts and parameters
   TYPES, P, GAUGES, MATERIALS, SOLIDS, SPECS, opening, CURVES, readCurve, parseCurve, curveText, curveS, flowCurve, parseBends, bendK, bendsOf, liqKv,
   // connection points, 3/2 valve
-  postsOf, middle, shares,
+  postsOf, leadsOf, middle, shares, PATHS, portFlows, position, pistonForce,
   // simulation
   Sim, DOMAINS, modelOf, lineFlows, solveLinear, expm, liquidThermal, phase, phCount,
   simOf, runCycle, steadyState, CycleRun, cycleFromNames, sensorOf, switchable, targetOf,

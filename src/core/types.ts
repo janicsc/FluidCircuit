@@ -78,7 +78,7 @@ export interface El {
   dmm: number; lm: number; lmm: number; K: number; ends: boolean; bend: number; /** bends as text, see parseBends */ bends?: string; rough: number; angle: boolean;
   /** valve open, or opening of the needle valve in % */ open: boolean | number;
   spec: string; C: number; b: number; Kv: number; Cv: number; d: number; deq: number; inlet: string; shape: string; pos: number; sw: boolean;
-  amax: number; dia: number; cd: number;
+  /** needle valve: check valve beside it */ back: boolean; amax: number; dia: number; cd: number;
   S: number; curve: string; pult: number; on: boolean; K0: number; pon: number; pcrit: number; tup: number; cap: number;
   V: number; A: number; mat: string; p0: number; p: number; QL: number; sccm: number;
   kind: string; fs: number; target: number; tdir: string;
@@ -94,6 +94,9 @@ export interface El {
   tHit: number | null; pStart: number | null; warn: string; wait: string;
   // 3/2 valve: values of the path 2–3, position of the spool, the two paths as calculated parts
   no: string; tsw: number; cross: string; mirror: boolean; C2: number; b2: number; Kv2: number; Cv2: number; deq2: number;
+  // cylinder
+  act: string; dbore: number; drod: number; stroke: number; spring: number; mass: number; fric: number; start: number;
+  /** position m, speed m/s */ _x?: number; _v?: number; /** times of the last strokes, s */ _out?: number | null; _in?: number | null; _ts?: { from: number; t: number } | null;
   _f?: number; _parts?: El[]; _Q2?: number;
   // results and caches of the calculation
   _off?: string; /** warning about an open end or a missing tank */ _ends?: string; _n: number[]; _Q?: number; _m?: number; _r?: TwoResult | null; _hm?: number;
@@ -126,7 +129,8 @@ export interface Net { nodes: Node[]; idx: Map<string, number> }
 export interface DomainSettings { V: number; p0: number; hAbs: number; positive: boolean; T0?: number; liq?: boolean }
 
 /** Conditions handed to the flow models; gas or fluid is set, depending on the state of the circuit */
-export interface Ctx { sim: SimState; t: number; tEvent: number; hAbs: number; Tamb: number; gas: Gas; gasKey: string; fluid: Liquid }
+export interface Ctx { sim: SimState; t: number; tEvent: number; hAbs: number; Tamb: number; gas: Gas; gasKey: string; fluid: Liquid;
+  /** only while a step is solved: its length and the pressures at its start */ dt?: number; p0?: ArrayLike<number> }
 /** Conditions handed to the two-phase models */
 export interface TwoCtx { key: string; Tamb: number; dt: number; fwd: boolean }
 
@@ -189,7 +193,11 @@ interface TypeBase {
   /** opening 0…1 of a part that opens by itself, from the pressures in mbar abs */ opens?(e: El, p1: number, p2: number): number;
   /** its ends exchange heat even without flow */ UAends?: boolean;
 }
-export interface TwoPort extends TypeBase, TwoPortModel { n: 2; /** model for liquids of a part that works with both states */ liq?: TwoPortModel }
+export interface TwoPort extends TypeBase, TwoPortModel { n: 2;
+  /** part that takes up substance (cylinder): flows into it at end 1 and out of it at end 2 during the step ctx.dt; whether the
+   *  step is too long for it; takes over the state at the end of the step */
+  store?(e: El, pa: number, pb: number, ctx: Ctx): [number, number]; coarse?(e: El, pa: number, pb: number, ctx: Ctx): boolean; commit?(e: El, pa: number, pb: number, ctx: Ctx): void;
+  /** model for liquids of a part that works with both states */ liq?: TwoPortModel }
 export interface OnePort extends TypeBase {
   n: 1;
   /** flow out of the node into the part */ flow?(e: El, p: number, ctx: Ctx): number;

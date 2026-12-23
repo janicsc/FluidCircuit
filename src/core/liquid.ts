@@ -3,7 +3,7 @@
  * Units in the network: pressure bar (gauge), flow l/s (shown as l/min),
  * temperature °C, power W.
  */
-import { SPECS, P, TYPES, cvalve, needle, opening, orifice, pipe, valve } from './elements.ts';
+import { SPECS, P, TYPES, cvalve, needle, opening, orifice, pipe, share, valve } from './elements.ts';
 import { openEnds } from './ends.ts';
 import { flowCurve } from './curves.ts';
 import { clamp, fix, fmtBar, fmtNum, fmtSlm, fmtT, fmtW, timerText } from './format.ts';
@@ -105,10 +105,10 @@ orifice.liq = {
   flow(e, pa, pb, ctx) { return tubeFlow(pa, pb, e.dia / 1000, e.dia / 1e4, K_ORIFICE, 0, fluidOf(ctx)); },
   info(e, pa, pb, Q, ctx) { return tubeInfo(Q, pa, pb, e.dia / 1000, fluidOf(ctx)).concat([['Loss coefficient K', K_ORIFICE + ' (thin plate, estimate)']]); },
 };
-const needleD = (e: El) => Math.sqrt(4 * Math.max(e.amax, 0) * clamp(e.open as number, 0, 100) / 100 / Math.PI) / 1000; // m
+const needleD = (e: El, pa: number, pb: number) => Math.sqrt(4 * Math.max(e.amax, 0) * share(e, pa, pb) / Math.PI) / 1000; // m
 needle.liq = {
-  flow(e, pa, pb, ctx) { const d = needleD(e); return d > 0 ? tubeFlow(pa, pb, d, d / 10, K_ORIFICE, 0, fluidOf(ctx)) : 0; },
-  info(e, pa, pb, Q, ctx) { const d = needleD(e); return d > 0 ? tubeInfo(Q, pa, pb, d, fluidOf(ctx)) : [['State', 'closed']]; },
+  flow(e, pa, pb, ctx) { const d = needleD(e, pa, pb); return d > 0 ? tubeFlow(pa, pb, d, d / 10, K_ORIFICE, 0, fluidOf(ctx)) : 0; },
+  info(e, pa, pb, Q, ctx) { const d = needleD(e, pa, pb); return d > 0 ? tubeInfo(Q, pa, pb, d, fluidOf(ctx)) : [['State', 'closed']]; },
 };
 export function tubeInfo(Q: number, pa: number, pb: number, Dm: number, fl: Hyd): Rows {
   const s = tubeState(Q, Dm, fl);

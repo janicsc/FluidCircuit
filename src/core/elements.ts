@@ -174,14 +174,17 @@ export const cvalve: TwoPort & {
 };
 TYPES.cvalve = cvalve;
 
+/** open share of the needle valve */
+export const share = (e: El, pa: number, pb: number) => (e.back && pb > pa ? 1 : clamp(e.open as number, 0, 100) / 100);
 export const needle: TwoPort & {
   /** conductance l/s */ C(e: El, pa: number, pb: number, ctx: Ctx): number;
 } = {
   name: 'Needle valve', n: 2, key: 'n',
-  params: [P('amax', 'Max. orifice area', 'mm²', 1), P('open', 'Opening', '%', 10)],
+  params: [P('amax', 'Max. orifice area', 'mm²', 1), P('open', 'Opening', '%', 10),
+    P('back', 'Free flow backwards (speed controller)', '', false, { type: 'bool', hint: 'With a check valve beside the needle: throttles in drawing direction only, fully open the other way.' })],
   desc: 'Dosing or variable leak valve: an orifice of adjustable area. Viscous flow chokes at p₂/p₁ < 0.528 (1.29).',
   C(e, pa, pb, ctx) {
-    const A = Math.max(e.amax * clamp(e.open as number, 0, 100) / 100, 0) / 100;
+    const A = Math.max(e.amax, 0) * share(e, pa, pb) / 100;
     return A > 0 ? orificeC(A, Math.sqrt(4 * A / Math.PI), pa, pb, ctx.gas, { fu: true }) : 0;
   },
   flow(e, pa, pb, ctx) { return this.C(e, pa, pb, ctx) * (pa - pb); },
