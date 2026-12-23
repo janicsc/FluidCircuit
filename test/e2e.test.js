@@ -103,12 +103,12 @@ const KV = {
     ok(tools.r <= stage.l + 1 && stage.r <= side.l + 1 && scope.t >= stage.b - 1 && cyc.t >= side.b - 1 && run.b <= stage.t + 1,
       'layout follows the workflow: parts left · circuit centre · inspector right · scope and cycle/analysis below · run controls in the top bar');
     const vis = await p.$$eval('#tools button[data-id]', bs => bs.filter(b => { const r = b.getBoundingClientRect(); return r.height > 0; }).length);
-    ok(vis >= 27, `all ${vis} gas parts are listed in the palette without opening a menu`);
+    ok(vis >= 21, `all ${vis} gas parts are listed in the palette without opening a menu`);
     await p.fill('#p-q', 'scroll');
     const shown = await p.$$eval('#tools button[data-id]', bs => bs.filter(b => !b.hidden && b.dataset.id !== 'select' && b.dataset.id !== 'lib').map(b => b.dataset.id));
-    ok(shown.length === 1 && shown[0] === 'scroll', `typing in "Find a part" filters the palette (${shown})`);
+    ok(shown[0] === 'rotary' && shown.length === 4 && shown.slice(1).every(x => x.startsWith('lib:')), `"Find a part" finds the backing pump by its other name, and the scroll pumps of the library (${shown})`);
     await p.press('#p-q', 'Enter');
-    ok(await p.$eval('#tools [data-id=scroll]', b => b.classList.contains('on')), 'Enter in the search field picks the part found');
+    ok(await p.$eval('#tools [data-id=rotary]', b => b.classList.contains('on')), 'Enter in the search field picks the part found');
     await p.fill('#p-q', 'xyz');
     ok(await p.isVisible('#tools .none'), 'no match says so and points to the parts library');
     await p.fill('#p-q', '');
@@ -381,7 +381,7 @@ const KV = {
     ok(gasIds.includes('turbo') && gasIds.includes('chamber') && !gasIds.includes('lpump'), 'gas: vacuum pumps and chamber offered, liquid pumps not');
     await p.selectOption('#sub', 'water'); await p.waitForTimeout(200);
     const liqIds = await ids();
-    ok(await p.textContent('#state') === 'liquid' && liqIds.includes('lpump') && !liqIds.includes('turbo') && ['pipe', 'valve', 'cvalve', 'fitting', 'gauge', 'lflow'].every(x => gasIds.includes(x) && liqIds.includes(x)), 'water is recognised as liquid; tubes, valves, fittings, gauges and flow meters are offered for both, pumps change');
+    ok(await p.textContent('#state') === 'liquid' && liqIds.includes('lpump') && !liqIds.includes('turbo') && ['pipe', 'valve', 'orifice', 'gauge', 'lflow'].every(x => gasIds.includes(x) && liqIds.includes(x)), 'water is recognised as liquid; tubes, valves, fittings, gauges and flow meters are offered for both, pumps change');
     ok(await off() === 'chamber,gauge,rotary', 'parts that only work with gases stay in the circuit but are left out (' + await off() + ')');
     ok(/3 parts that only work with a gas/.test(await p.textContent('#toast-m')), 'a message says so and offers Undo');
     await p.click('#toast-a'); await p.waitForTimeout(200);
@@ -735,6 +735,67 @@ const KV = {
     await p.context().close();
   }
 
+  // 8b. Valve / fitting is one block: flow data and switch are chosen in the inspector ---------------------
+  {
+    const p = await fresh(browser);
+    await menuItem(p, 'File', 'New'); await p.waitForTimeout(200);
+    if (await p.$eval('#dlg', d => d.open)) await p.keyboard.press('Escape');
+    await p.focus('#cv'); await p.keyboard.press('v');
+    const box = await p.$eval('#cv', c => { const r = c.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; });
+    await p.mouse.move(...box); await p.mouse.down(); await p.mouse.move(box[0] + 96, box[1], { steps: 4 }); await p.mouse.up(); await p.waitForTimeout(200);
+    const el = () => p.evaluate(() => { const e = vacsim.sim.elements[0]; return { t: e.t, id: e.id, spec: e.spec, C: e.C, sw: e.sw, open: e.open, dmm: e.dmm, d: e.d }; });
+    const seen = () => p.$$eval('#info-edit .f', fs => fs.filter(f => f.offsetParent).map(f => f.querySelector('input,select').id.slice(2)).join());
+    const first = await el();
+    ok(first.t === 'valve' && await p.inputValue('#i_spec') === 'bore' && await seen() === 'sw,spec,dmm,lmm,K,angle,open', 'key V places a valve described by its bore (' + await seen() + ')');
+    await p.selectOption('#i_spec', 'iso'); await p.waitForTimeout(200);
+    const iso = await el();
+    ok(iso.t === 'cvalve' && iso.id === first.id && iso.C > 50 && await seen() === 'sw,spec,C,b,pos,open', `choosing C, b keeps the valve and starts from its size (C ${iso.C}; ${await seen()})`);
+    await p.keyboard.press('Escape'); await p.focus('#cv'); await p.keyboard.press('Control+z'); await p.waitForTimeout(200);
+    ok((await el()).t === 'valve' && (await el()).dmm === 40, 'one Ctrl+Z brings the bore back');
+    await p.evaluate(() => vacsim.select(vacsim.sim.elements[0])); await p.waitForTimeout(200);
+    await p.uncheck('#i_sw'); await p.waitForTimeout(200);
+    const fit = await el();
+    ok(fit.sw === false && fit.open && fit.d === 40 && await seen() === 'sw,spec,K,d' && /Fitting/.test(await p.textContent('#info')), 'without “Can be switched” it is a fitting with the same bore (' + await seen() + ')');
+    ok(!(await p.$$eval('#i_spec option', os => os.map(o => o.value))).includes('bore'), 'a fitting offers its own flow data only');
+    await p.evaluate(() => vacsim.edit(vacsim.sim.elements[0])); await p.waitForTimeout(200);
+    await p.check('#f_sw'); await p.selectOption('#f_spec', 'bore'); await p.waitForTimeout(200);
+    ok(await p.$eval('#dlg', d => d.open) && await p.inputValue('#f_dmm') === '40' && (await el()).t === 'valve', 'the same choices work in the edit dialog');
+    await p.click('#f-lib'); await p.fill('#lib-q', 'quick coupling dn5'); await p.click('#lib-list .it button'); await p.waitForTimeout(200);
+    ok((await el()).t === 'cvalve' && (await el()).sw === false, 'the library offers fittings for a valve as well');
+    await p.keyboard.press('Escape');
+    await p.waitForTimeout(300);
+    ok(await p.inputValue('#i_Kv') === '0.5' && await seen() === 'sw,spec,Kv', 'closing the dialog updates the inspector (' + await seen() + ')');
+    if (process.env.SHOT_VALVE) await p.screenshot({ path: process.env.SHOT_VALVE });
+    ok(!p.errs.length, 'no console errors (valve / fitting) ' + p.errs.join(' | '));
+    await p.context().close();
+  }
+
+  // 8c. Bends of a pipe ---------------------------------------------------------------------------------
+  {
+    const p = await fresh(browser);
+    await menuItem(p, 'Examples', 'Vacuum chamber');
+    const pipe = () => p.evaluate(() => { const e = vacsim.sim.elements.find(x => x.t === 'pipe' && x.dmm === 25); return e.bends || ''; });
+    await p.evaluate(() => vacsim.select(vacsim.sim.elements.find(x => x.t === 'pipe' && x.dmm === 25))); await p.waitForTimeout(200);
+    ok(await p.isHidden('#i_bend'), 'the old angle sum is not offered when it is not used');
+    await p.click('#i_bends [data-add]'); await p.waitForTimeout(100);
+    ok(await pipe() === '1x90R37.5', 'Add bend: one of 90° with 1.5 × the diameter as radius (' + await pipe() + ')');
+    await p.keyboard.type('2'); await p.keyboard.press('Tab'); await p.keyboard.type('45'); await p.keyboard.press('Tab'); await p.keyboard.type('60'); await p.keyboard.press('Enter'); await p.waitForTimeout(100);
+    ok(await pipe() === '2x45R60' && /90°, K 0\.\d\d, 94\.\d mm/.test(await p.textContent('#i_bends small')), 'number, angle and radius by keyboard; sums are shown (' + await p.textContent('#i_bends small') + ')');
+    await p.fill('#i_bends [data-k=a]', '270'); await p.keyboard.press('Enter');
+    ok(await p.isVisible('#i_bends-err') && await pipe() === '2x45R60', 'an angle above 180° is explained and not applied');
+    if (process.env.SHOT_BENDS) await p.screenshot({ path: process.env.SHOT_BENDS });
+    await p.click('#i_bends [data-del]'); await p.waitForTimeout(100);
+    ok(await pipe() === '' && await p.isHidden('#i_bends-err'), 'a bend can be removed');
+    await p.focus('#cv'); await p.keyboard.press('Control+z'); await p.waitForTimeout(200);
+    ok(await pipe() === '2x45R60', 'Ctrl+Z brings it back');
+    await p.evaluate(() => vacsim.edit(vacsim.sim.elements.find(x => x.t === 'pipe' && x.dmm === 25))); await p.waitForTimeout(200);
+    await p.click('#f_bends [data-add]');
+    ok(await pipe() === '2x45R60;1x90R37.5' && await p.$eval('#dlg', d => d.open), 'the edit dialog has the same list');
+    await p.keyboard.press('Escape');
+    ok(!p.errs.length, 'no console errors (bends) ' + p.errs.join(' | '));
+    await p.context().close();
+  }
+
   // 9. PDF design report: readable report, circuit embedded, opened again -----------------------------
   {
     const fs = require('fs'), os = require('os'), zlib = require('zlib'), { spawnSync } = require('child_process');
@@ -846,6 +907,18 @@ const KV = {
   {
     const p = await fresh(browser);
     ok(await p.title() === 'FluidCircuit – vacuum & liquids circuit simulator' && await p.textContent('h1.brand') === 'FluidCircuit', 'page title and header show FluidCircuit');
+    ok(await p.evaluate(() => document.fonts.load('600 20px Oxanium').then(f => f.length === 1)) && await p.locator('link[rel=icon]').count() === 1, 'the title font loads and the page has a tab icon');
+    // the longest state text is that of a boiling substance
+    await p.evaluate(() => [...document.querySelectorAll('#m-ex button')].find(b => /refrigerator/i.test(b.textContent)).click());
+    await p.waitForFunction(() => /vapour/.test(document.getElementById('state').textContent));
+    const cut = [];
+    for (const width of [1440, 1436, 1435, 1241, 1240, 1100]) {
+      await p.setViewportSize({ width, height: 900 });
+      const over = await p.evaluate(() => Math.round(document.getElementById('run').getBoundingClientRect().right - innerWidth));
+      if (over > 0) cut.push(width + ' px: ' + over + ' px');
+    }
+    ok(!cut.length, 'the top bar with the logo fits from 1100 px window width' + (cut.length ? ' – cut off at ' + cut.join(', ') : ''));
+    await p.setViewportSize({ width: 1400, height: 900 });
     const names = () => p.evaluate(() => vacsim.sim.elements.map(e => e.name).filter(Boolean).join(','));
     const want = PUMPDOWN.elements.map(e => e.name).filter(Boolean).join(',');
     await importCircuit(p, Object.assign({ app: 'vacsim' }, PUMPDOWN));

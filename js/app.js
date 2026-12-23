@@ -29,20 +29,18 @@
 
   // ---- Presets (toolbar + Draw menu) ---------------------------------------
   // ph: offered only while the substance is gaseous / liquid; parts whose type fits one state only follow from TYPES[t].only
+  // find: other names, for the search field and the tooltip
+  const VF = 'valve, angle or gate valve, datasheet valve, fitting, coupling, connector, elbow, filter';
   const ALL_PRESETS = [
     { id: 'select', label: 'Select', key: 'Escape' },
     { id: 'lib', label: 'Parts library…', key: 'y' },
     { g: 'Lines & valves' },
     { id: 'wire', t: 'wire', label: 'Connection', key: 'w', q: 1 },
     { id: 'pipe', t: 'pipe', label: 'Pipe / hose', key: 'p', q: 1 },
-    { id: 'valve', t: 'valve', label: 'Valve (bore)', key: 'v', q: 1 },
-    { id: 'anglevalve', t: 'valve', label: 'Angle valve', p: { angle: true } },
-    { id: 'cvalve', t: 'cvalve', label: 'Datasheet valve', key: 'x', ph: 'gas', p: { name: 'Solenoid valve', C: 0.4, b: 0.3, open: false } },
-    { id: 'cvalve', t: 'cvalve', label: 'Datasheet valve', key: 'x', ph: 'liquid', p: { name: 'Valve', spec: 'kv', Kv: 1.5 } },
-    { id: 'fitting', t: 'cvalve', label: 'Fitting / coupling', ph: 'gas', p: { name: 'Push-in fitting', C: 1.2, b: 0.4, sw: false } },
-    { id: 'fitting', t: 'cvalve', label: 'Fitting / coupling', ph: 'liquid', p: { name: 'Quick coupling', spec: 'kv', Kv: 0.8, sw: false } },
-    { id: 'elbow', t: 'cvalve', label: 'Elbow (K value)', p: { name: 'Elbow 90°', spec: 'K', K: 0.9, d: 8, sw: false } },
-    { id: 'needle', t: 'needle', label: 'Needle / leak valve', key: 'n' },
+    // one block for everything that only resists the flow; the inspector offers bore or datasheet values and whether it can be switched
+    { id: 'valve', t: 'valve', label: 'Valve / fitting', key: 'v', q: 1, ph: 'gas', find: VF },
+    { id: 'valve', t: 'cvalve', label: 'Valve / fitting', key: 'v', q: 1, ph: 'liquid', find: VF, p: { spec: 'kv', Kv: 1.5 } },
+    { id: 'needle', t: 'needle', label: 'Needle valve', key: 'n', find: 'variable leak valve, dosing valve' },
     { id: 'orifice', t: 'orifice', label: 'Orifice', key: 'o' },
     { g: 'Volumes & supplies' },
     { id: 'chamber', t: 'chamber', label: 'Chamber', key: 'k' },
@@ -53,9 +51,7 @@
     { id: 'leak', t: 'leak', label: 'Leak', key: 'l' },
     { id: 'mfc', t: 'mfc', label: 'Gas inlet (MFC)', key: 'm' },
     { g: 'Pumps' },
-    { id: 'rotary', t: 'rotary', label: 'Rotary vane', key: 'r' },
-    { id: 'scroll', t: 'rotary', label: 'Scroll pump', p: { S: 5, pult: 1e-2, name: 'Scroll pump' } },
-    { id: 'diaphragm', t: 'rotary', label: 'Diaphragm pump', p: { S: 0.6, pult: 2, name: 'Diaphragm pump' } },
+    { id: 'rotary', t: 'rotary', label: 'Backing pump', key: 'r', find: 'rotary vane, scroll, diaphragm or screw pump' },
     { id: 'roots', t: 'roots', label: 'Roots', key: 'b' },
     { id: 'turbo', t: 'turbo', label: 'Turbo', key: 't' },
     { id: 'diffusion', t: 'diffusion', label: 'Diffusion', key: 'f' },
@@ -170,7 +166,8 @@
     if (ny < -0.01 || (Math.abs(ny) < 0.01 && nx < 0)) { nx = -nx; ny = -ny; }
     return { dx, dy, L, ux, uy, nx, ny, mx: (e.x1 + e.x2) / 2, my: (e.y1 + e.y2) / 2 };
   }
-  const elName = e => e.name || TYPES[e.t].name;
+  const typeName = e => (VAC.isValve(e) ? (e.sw === false ? 'Fitting' : 'Valve') : TYPES[e.t].name);
+  const elName = e => e.name || typeName(e);
   const pOf = (e, i = 0) => (sim.net && e._n ? sim.net.nodes[e._n[i]].p : (isLiq() ? 0 : 1013));
   const labelOf = e => TYPES[e.t].label(e, isLiq());
   // a part that is switched out (does not fit the state) or its design warning
@@ -602,7 +599,7 @@
       const parts = [];
       if (e.name) parts.push(e.name);
       else if (T.only === 'phase') parts.push(e.t === 'txv' ? 'Expansion valve' : T.name);
-      else if (T.pump) parts.push({ rotary: 'Rotary vane', roots: 'Roots', turbo: 'Turbo', diffusion: 'Diffusion', lpump: e.kind === 'positive' ? 'Gear pump' : 'Pump' }[e.t]);
+      else if (T.pump) parts.push({ rotary: 'Backing pump', roots: 'Roots', turbo: 'Turbo', diffusion: 'Diffusion', lpump: e.kind === 'positive' ? 'Gear pump' : 'Pump' }[e.t]);
       parts.push(T.label(e));
       const col = e.warn ? C.warn : C.label;
       if (side) parts.forEach((s, i) => text(s, lx, ly + (i - (parts.length - 1) / 2) * 13, col, 'left'));
@@ -971,11 +968,10 @@
     if (box.contains(document.activeElement) && e === editFor) return;
     editFor = e;
     if (!e || !sim.elements.includes(e)) { box.innerHTML = ''; editFor = null; return; }
-    const T = TYPES[e.t];
-    box.innerHTML = `<h5>Values</h5>` + T.params.map(p => fieldHtml(e, p, 'i_')).join('') +
+    box.innerHTML = `<h5>Values</h5>` + fieldsOf(e).map(p => fieldHtml(e, p, 'i_')).join('') +
       `<div class="acts">${e.t !== 'wire' ? '<button type="button" id="i-trace"></button>' : ''}<button type="button" id="i-del">Delete</button></div>` +
       '<button type="button" id="i-more" class="wide-btn">Part library and all options…</button>';
-    for (const p of T.params) bindField(e, p, box, 'i_', true);
+    for (const p of fieldsOf(e)) bindField(e, p, box, 'i_', true);
     syncSpec(e, box, 'i_');
     box.querySelector('#i-more').onclick = () => openEdit(e);
     const tr = box.querySelector('#i-trace');
@@ -984,7 +980,16 @@
   }
   // datasheet parts carry all alternative flow values; only the chosen one is used
   const SPEC_KEYS = { cvalve: { iso: ['C', 'b'], kv: ['Kv'], cv: ['Cv'], K: ['K', 'd'], dia: ['deq', 'inlet', 'shape'] } };
-  const usedParam = (e, p) => { if (e.t === 'evaporator' && ['T0', 'C', 'UAi', 'load'].includes(p.k)) return e.med !== 'fixed'; if (e.t === 'evaporator' && p.k === 'Tm') return e.med === 'fixed'; if (p.k === 'pos' && e.sw === false) return false; if (e.t === 'gauge' && isLiq() && (p.k === 'target' || p.k === 'tdir')) return false; if (isLiq() && ((e.t === 'orifice' && p.k === 'cd') || (e.t === 'pipe' && p.k === 'bend'))) return false; const m = SPEC_KEYS[e.t]; if (!m || !m[e.spec]) return true; const all = [].concat(...Object.values(m)); return !all.includes(p.k) || m[e.spec].includes(p.k); };
+  const usedParam = (e, p) => { if (e.t === 'evaporator' && ['T0', 'C', 'UAi', 'load'].includes(p.k)) return e.med !== 'fixed'; if (e.t === 'evaporator' && p.k === 'Tm') return e.med === 'fixed'; if (e.sw === false && (p.k === 'pos' || (p.k === 'open' && e.open))) return false; if (e.t === 'gauge' && isLiq() && (p.k === 'target' || p.k === 'tdir')) return false; if (isLiq() && ((e.t === 'orifice' && p.k === 'cd') || (e.t === 'pipe' && p.k === 'bend'))) return false; if (e.t === 'pipe' && p.k === 'bend' && !e.bend) return false; const m = SPEC_KEYS[e.t]; if (!m || !m[e.spec]) return true; const all = [].concat(...Object.values(m)); return !all.includes(p.k) || m[e.spec].includes(p.k); };
+  // valves and fittings: whether it can be switched and the kind of flow data come first. The bore is one more kind of flow
+  // data here, although it is a part type of its own in files (js/valve.js); only switchable parts have it
+  const BORE = { bore: { name: 'Bore and body', desc: 'Nominal bore, body length and loss coefficient K. Valid from high vacuum to several bar; the usual choice for vacuum valves.' } };
+  function fieldsOf(e) {
+    if (!VAC.isValve(e)) return TYPES[e.t].params;
+    const [spec, sw] = ['spec', 'sw'].map(k => TYPES.cvalve.params.find(p => p.k === k)), more = e.sw === false ? {} : BORE;
+    return [sw, Object.assign({}, spec, { opts: Object.assign({}, more, spec.opts), optsL: Object.assign({}, more, spec.optsL) }), ...TYPES[e.t].params.filter(p => p.k !== 'spec' && p.k !== 'sw')];
+  }
+  const valueOf = (e, p) => (e.t === 'valve' && p.k === 'spec' ? 'bore' : e.t === 'valve' && p.k === 'sw' ? true : e[p.k]);
   // show only the fields of the datasheet value in use (edit dialog and inspector)
   function syncSpec(e, root, pre) {
     for (const p of TYPES[e.t].params) { const f = root.querySelector('#' + pre + p.k); if (f) f.closest('.f').hidden = !usedParam(e, p); }
@@ -997,8 +1002,9 @@
   function fieldHtml(e, p, pre) {
     const id = pre + p.k;
     let inp;
-    if (p.type === 'bool') inp = `<input type="checkbox" id="${id}" ${e[p.k] ? 'checked' : ''}>`;
-    else if (p.type === 'enum') inp = `<select id="${id}">${Object.entries(optsOf(p)).map(([k, o]) => `<option value="${k}" ${e[p.k] === k ? 'selected' : ''}>${esc(o.name)}</option>`).join('')}</select>`;
+    if (p.type === 'bool') inp = `<input type="checkbox" id="${id}" ${valueOf(e, p) ? 'checked' : ''}>`;
+    else if (p.type === 'enum') inp = `<select id="${id}">${Object.entries(optsOf(p)).map(([k, o]) => `<option value="${k}" ${valueOf(e, p) === k ? 'selected' : ''}>${esc(o.name)}</option>`).join('')}</select>`;
+    else if (p.type === 'bends') inp = `<div class="bends" id="${id}" role="group" aria-label="Bends"></div>`;
     else if (p.type === 'curve') inp = `<input type="text" id="${id}" value="${esc(e[p.k] || '')}" placeholder="e.g. 1000:15, 100:17, 2:19, 0.1:14" spellcheck="false">`;
     else inp = `<input type="text" inputmode="decimal" id="${id}" value="${esc(toUi(p, e[p.k]) ?? '')}"${p.type === 'optnum' ? ' placeholder="as the circuit"' : ''}>`;
     const hint = hintText(e, p);
@@ -1007,7 +1013,7 @@
   }
   // explanation under a field: the description of the chosen option, or the field's own hint
   function hintText(e, p) {
-    if (p.type === 'enum') { const O = optsOf(p), o = O[e[p.k]]; return Object.values(O).some(x => x.desc) ? (o && o.desc) || '' : null; }
+    if (p.type === 'enum') { const O = optsOf(p), o = O[valueOf(e, p)]; return Object.values(O).some(x => x.desc) ? (o && o.desc) || '' : null; }
     return isLiq() && p.hintL ? p.hintL : p.hint != null ? p.hint : null;
   }
   function numError(p, v) {
@@ -1017,7 +1023,52 @@
       : v < 0 && !NEG_OK.includes(p.k) ? 'Must not be negative' : '';
   }
   // commit: true = own undo step per change (side panel), false = the dialog took one snapshot when it opened
+  // list of bends: number, angle and radius of each kind of bend
+  function bindBends(e, p, root, pre, commit) {
+    const box = root.querySelector('#' + pre + p.k), er = root.querySelector('#' + pre + p.k + '-err');
+    const F = [['n', 'Number', ''], ['a', 'Angle', '°'], ['r', 'Radius', 'mm']];
+    const draw = () => {
+      const l = VAC.parseBends(e.bends) || [];
+      box.innerHTML = l.map((b, i) => `<div class="bd">${F.map(([k, name, u]) => `<label><span>${name}${u ? ` <span class="u">${u}</span>` : ''}</span><input type="text" inputmode="decimal" data-i="${i}" data-k="${k}" value="${b[k]}"></label>`).join('')}<button type="button" data-del="${i}" aria-label="Remove bend ${i + 1}" title="Remove">×</button></div>`).join('') +
+        '<button type="button" data-add>+ Add bend</button>' +
+        '<small class="hint"></small>';
+      sums();
+    };
+    const sums = () => { // changes with the length and bore of the pipe as well
+      const s = VAC.bendsOf(e);
+      box.lastElementChild.textContent = s.a ? `Together ${fmtNum(s.a)}°, K ${s.K.toFixed(2)}, ${fmtNum(s.l * 1000)} mm of the length.${s.l > e.lm ? ' ⚠ Longer than the pipe.' : ''} Radius of the centre line.` : '';
+    };
+    const apply = l => {
+      if (commit) snapshot();
+      if (e.part && !e.part.endsWith('(modified)')) e.part += ' (modified)';
+      e.bends = l.map(b => `${b.n}x${b.a}R${b.r}`).join(';') || undefined;
+      changed();
+    };
+    const fail = (inp, msg) => { inp.setAttribute('aria-invalid', msg ? 'true' : 'false'); er.textContent = msg; er.hidden = !msg; };
+    box._sums = sums;
+    box.addEventListener('change', ev => {
+      const inp = ev.target, i = +inp.dataset.i, k = inp.dataset.k, v = parseNum(inp.value), l = VAC.parseBends(e.bends) || [];
+      if (!l[i] || l[i][k] === v) { if (l[i]) fail(inp, ''); return; }
+      const msg = v == null ? 'Enter a number' : k === 'n' ? (Number.isInteger(v) && v >= 1 && v <= 999 ? '' : 'Whole number from 1 to 999')
+        : k === 'a' ? (v > 0 && v <= 180 ? '' : 'More than 0 and at most 180°; enter a coil as several bends') : v >= e.dmm / 2 && v <= 1e6 ? '' : `At least half the diameter (${fmtNum(e.dmm / 2)} mm)`;
+      fail(inp, msg);
+      if (msg) return;
+      l[i][k] = v; apply(l);
+      sums();
+    });
+    box.addEventListener('keydown', ev => { if (ev.key === 'Enter' && ev.target.dataset.k) { ev.preventDefault(); ev.target.dispatchEvent(new Event('change', { bubbles: true })); } });
+    box.addEventListener('click', ev => {
+      const b = ev.target.closest('button'), l = VAC.parseBends(e.bends) || [];
+      if (!b) return;
+      if (b.dataset.del != null) l.splice(+b.dataset.del, 1); else l.push({ n: 1, a: 90, r: +(1.5 * e.dmm).toPrecision(3) });
+      er.hidden = true; apply(l); draw();
+      const f = box.querySelector(b.dataset.del != null ? '[data-add]' : `[data-i="${l.length - 1}"][data-k="n"]`);
+      f.focus(); if (f.select) f.select();
+    });
+    draw();
+  }
   function bindField(e, p, root, pre, commit) {
+    if (p.type === 'bends') { bindBends(e, p, root, pre, commit); return; }
     const inp = root.querySelector('#' + pre + p.k), er = root.querySelector('#' + pre + p.k + '-err');
     const ev = (p.type && p.type !== 'optnum') || commit || p.press ? 'change' : 'input';
     // the field shows the number that is used, not the typed unit
@@ -1050,12 +1101,24 @@
         v = empty ? null : fromUi(p, v);
       }
       if (commit) inp.defaultValue = inp.value; // applied: Ctrl+Z now undoes the change, not the typing
-      if (e[p.k] === v) return;
+      if (valueOf(e, p) === v) return;
       if (commit) snapshot();
       if (e.part && !e.part.endsWith('(modified)') && p.k !== 'open' && p.k !== 'on') e.part += ' (modified)';
-      const ph = sim.domain;
-      e[p.k] = v;
-      if (p.k === 'spec' || p.k === 'sw' || p.k === 'med') syncSpec(e, root, pre);
+      const ph = sim.domain, t = e.t;
+      if (VAC.isValve(e) && p.k === 'spec') VAC.setFlowData(e, v, isLiq());
+      else if (VAC.isValve(e) && p.k === 'sw') VAC.setSwitchable(e, v, isLiq());
+      else e[p.k] = v;
+      if (e.t !== t || p.k === 'sw') { // other fields
+        changed();
+        if (commit) { editFor = null; inp.blur(); buildPanelEdit(e); } else openEdit(e, true);
+        const f = document.getElementById(pre + p.k);
+        if (f) f.focus();
+        if (e.t !== t) toast('Values converted to about the same flow – enter the real ones');
+        return;
+      }
+      if (p.k === 'spec' || p.k === 'med') syncSpec(e, root, pre);
+      const bd = e.t === 'pipe' && root.querySelector('#' + pre + 'bends');
+      if (bd) bd._sums();
       const h = root.querySelector('#' + pre + p.k + '-hint');
       if (h) h.textContent = hintText(e, p);
       changed();
@@ -1083,7 +1146,7 @@
   let tipAt = null; // last pointer position on the canvas, for the hover tooltip
   function liveHtml(e) {
     const T = TYPES[e.t], rows = infoRows(e);
-    return `<h4>${esc(elName(e))}</h4>` + (e.name ? `<p class="d">${esc(T.name)}</p>` : '') + (e.part ? `<p class="d">Part: ${esc(e.part)}</p>` : '') +
+    return `<h4>${esc(elName(e))}</h4>` + (e.name ? `<p class="d">${esc(typeName(e))}</p>` : '') + (e.part ? `<p class="d">Part: ${esc(e.part)}</p>` : '') +
       (warnOf(e) ? `<p class="w">⚠ ${esc(warnOf(e))}</p>` + remedies(warnOf(e)).map(r => `<p class="d fix">→ ${esc(r)}</p>`).join('') : '') +
       '<table>' + rows.map(([k, v]) => `<tr><td>${esc(k)}</td><td>${esc(v)}</td></tr>`).join('') + '</table>';
   }
@@ -1346,7 +1409,7 @@
     if (e) {
       const T = TYPES[e.t];
       items.push(['Edit…', () => openEdit(e)]);
-      if (canToggle(e)) items.push([isOn(e) ? (e.t === 'valve' || e.t === 'needle' ? 'Close' : 'Switch off') : (e.t === 'valve' || e.t === 'needle' ? 'Open' : 'Switch on'), () => toggle(e)]);
+      if (canToggle(e)) items.push([isOn(e) ? (TYPES[e.t].toggle === 'open' ? 'Close' : 'Switch off') : (TYPES[e.t].toggle === 'open' ? 'Open' : 'Switch on'), () => toggle(e)]);
       if (e.t !== 'wire') items.push([scope.traces.some(t => t.id === e.id) ? 'Remove from scope' : 'Show in scope', () => toggleTrace(e)]);
       items.push([T.pump && T.n === 2 ? 'Reverse direction' : 'Swap ends', () => flip(e)]);
       items.push(['Duplicate', () => duplicate(selection.has(e) ? [...selection] : [e])]);
@@ -1418,6 +1481,7 @@
   };
   dlg.addEventListener('close', () => {
     const o = dlgOpener; dlgOpener = null;
+    if (editFor) { const e = editFor; editFor = null; buildPanelEdit(e); } // the dialog may have changed values shown in the inspector
     setTimeout(() => { if (dlg.open) return; (o && o.isConnected && o.offsetParent !== null ? o : cv).focus({ preventScroll: true }); });
   });
   // Typed number, with or without a unit, in the unit of the field: "7 bar" in a field in mbar is 7000.
@@ -1449,22 +1513,22 @@
     if (!again) snapshot();
     const field = p => fieldHtml(e, p, 'f_');
     dlg.className = '';
-    dlg.innerHTML = `<form method="dialog"><h3>${esc(T.name)}</h3><p class="desc">${esc(T.desc || '')}</p>
+    dlg.innerHTML = `<form method="dialog"><h3>${esc(typeName(e))}</h3><p class="desc">${esc(T.desc || '')}</p>
       ${e._off ? `<p class="w">⚠ ${esc(e._off)}</p>` : ''}
       <div class="part"><span>Part: <b>${esc(e.part || '— (own values)')}</b></span><button type="button" id="f-lib">Library…</button><button type="button" id="f-save">Save as my part…</button></div>
-      <div class="f"><label for="f__name">Label</label><input type="text" id="f__name" value="${esc(e.name || '')}" placeholder="${esc(T.name)}"></div>
-      ${T.params.map(field).join('')}
+      <div class="f"><label for="f__name">Label</label><input type="text" id="f__name" value="${esc(e.name || '')}" placeholder="${esc(typeName(e))}"></div>
+      ${fieldsOf(e).map(field).join('')}
       ${e.t === 'chamber' ? '<p class="desc">Initial pressure applies on Reset.</p>' : ''}
       ${hasCurve(e) ? `<h4 class="ch">${isLiq() ? 'Pump curve – head over flow' : 'Pumping speed over inlet pressure'}</h4><canvas id="f-curve" class="curve" role="img" aria-label="Pump curve with the current operating point"></canvas><p class="d">Curve: pump running at full speed${isLiq() ? '' : ', at the present fore-vacuum (outlet) pressure'}. Dot: current operating point${isLiq() ? ' – where the circuit’s resistance meets the curve' : ''}.</p>` : ''}
       <menu><button type="button" id="f-del">Delete</button><button value="ok" class="primary">Done</button></menu></form>`;
     dlg.querySelector('#f__name').addEventListener('input', ev => { e.name = ev.target.value; dirty = true; });
-    for (const p of T.params) bindField(e, p, dlg, 'f_', false);
+    for (const p of fieldsOf(e)) bindField(e, p, dlg, 'f_', false);
     syncSpec(e, dlg, 'f_');
     if (hasCurve(e)) { const redraw = () => pumpCurve(dlg.querySelector('#f-curve'), e); dlg.addEventListener('input', redraw); dlg.addEventListener('change', redraw); setTimeout(redraw, 0); }
     dlg.querySelector('#f-lib').addEventListener('click', () => openLibrary(e));
     dlg.querySelector('#f-save').addEventListener('click', () => {
       const box = dlg.querySelector('.part');
-      box.innerHTML = `<label for="f-pn">Name of the part (e.g. manufacturer and order code)</label><div class="pn"><input type="text" id="f-pn" value="${esc(e.part ? e.part.replace(/ \(modified\)$/, '') : e.name || T.name)}"><button type="button" id="f-pok" class="primary">Save</button><button type="button" id="f-pno">Cancel</button></div>`;
+      box.innerHTML = `<label for="f-pn">Name of the part (e.g. manufacturer and order code)</label><div class="pn"><input type="text" id="f-pn" value="${esc(e.part ? e.part.replace(/ \(modified\)$/, '') : e.name || typeName(e))}"><button type="button" id="f-pok" class="primary">Save</button><button type="button" id="f-pno">Cancel</button></div>`;
       const inp = box.querySelector('#f-pn');
       const ok = () => { if (saveAsPart(e, inp.value)) { undoStack.pop(); openEdit(e); } else { inp.setAttribute('aria-invalid', 'true'); inp.focus(); } };
       box.querySelector('#f-pok').onclick = ok;
@@ -1507,7 +1571,8 @@
   try { myParts = VAC.cleanParts(JSON.parse(localStorage.getItem(PARTS_KEY) || '[]')).parts; } catch (_) { myParts = []; }
   const saveParts = () => { try { localStorage.setItem(PARTS_KEY, JSON.stringify(myParts)); } catch (_) { /* storage unavailable */ } };
   // parts that work with the present state (for an element: parts of its type)
-  const libFor = t => myParts.map(p => Object.assign({ mine: true, cat: 'My parts' }, p)).concat(VAC_CATALOG).filter(p => (t ? p.t === t : fits(p.t, p.p)) && (!p.ph || p.ph === sim.domain));
+  const sameBlock = (a, b) => a === b || (VAC.isValve({ t: a }) && VAC.isValve({ t: b }));
+  const libFor = t => myParts.map(p => Object.assign({ mine: true, cat: 'My parts' }, p)).concat(VAC_CATALOG).filter(p => ((!t || sameBlock(p.t, t)) && fits(p.t, p.p)) && (!p.ph || p.ph === sim.domain));
   const libPresets = new Map();
   function partPreset(part) {
     const id = 'lib:' + part.id;
@@ -1541,11 +1606,12 @@
     toast(`Saved “${name}” to My parts`);
     return true;
   }
+  const partType = p => typeName({ t: p.t, sw: p.p.sw });
   // forEl: apply the chosen part to this element; otherwise arm placement
   function openLibrary(forEl) {
     dlg.className = 'wide';
     const tFilter = forEl ? forEl.t : null;
-    dlg.innerHTML = `<form method="dialog"><h3>Parts library${forEl ? ' – ' + esc(TYPES[forEl.t].name) : ''}</h3>
+    dlg.innerHTML = `<form method="dialog"><h3>Parts library${forEl ? ' – ' + esc(typeName(forEl)) : ''}</h3>
       <p class="desc">Built-in parts carry <b>typical</b> values – replace them with datasheet values and save them under “My parts” (stored in this browser; export to share).</p>
       <input type="search" id="lib-q" placeholder="Search…" aria-label="Search parts">
       <div id="lib-list" class="lib"></div>
@@ -1554,10 +1620,10 @@
     const draw = () => {
       const norm = x => x.toLowerCase().replace(/×/g, 'x').replace(/\s+/g, '');
       const q = norm(dlg.querySelector('#lib-q').value);
-      const parts = libFor(tFilter).filter(p => !q || norm(p.name + ' ' + p.cat + ' ' + TYPES[p.t].name).includes(q));
+      const parts = libFor(tFilter).filter(p => !q || norm(p.name + ' ' + p.cat + ' ' + partType(p)).includes(q));
       const cats = [...new Set(parts.map(p => p.cat))];
       list.innerHTML = cats.map(c => `<h4>${esc(c)}</h4>` + parts.filter(p => p.cat === c).map(p =>
-        `<div class="it"><button type="button" data-id="${esc(p.id)}" title="${esc(p.note || '')}"><span>${esc(p.name)}</span><small>${esc(TYPES[p.t].name)}${p.note ? ' · ' + esc(p.note) : ''}</small></button>${p.mine ? `<button type="button" class="del" data-del="${esc(p.id)}" title="Delete this part" aria-label="Delete ${esc(p.name)}">×</button>` : ''}</div>`).join('')).join('') ||
+        `<div class="it"><button type="button" data-id="${esc(p.id)}" title="${esc(p.note || '')}"><span>${esc(p.name)}</span><small>${esc(partType(p))}${p.note ? ' · ' + esc(p.note) : ''}</small></button>${p.mine ? `<button type="button" class="del" data-del="${esc(p.id)}" title="Delete this part" aria-label="Delete ${esc(p.name)}">×</button>` : ''}</div>`).join('')).join('') ||
         '<p class="desc">No matching parts.</p>';
     };
     draw();
@@ -1575,7 +1641,7 @@
       const part = libFor(tFilter).find(p => p.id === b.dataset.id);
       if (!part) return;
       dlg.close();
-      if (forEl) { snapshot(); Object.assign(forEl, part.p, { part: part.name }); changed(); openEdit(forEl); }
+      if (forEl) { snapshot(); VAC.applyPart(forEl, part); changed(); openEdit(forEl); }
       else setMode(partPreset(part).id);
     });
     dlg.querySelector('#lib-exp').onclick = () => download('my-parts.json', JSON.stringify(myParts, null, 1));
@@ -1825,24 +1891,27 @@
     }
     menu('#m-draw', drawItems);
     // parts palette: every part visible, grouped, with its key – recognition instead of recall
-    const pbtn = p => `<button type="button" data-id="${p.id}" title="${esc(p.label)}${p.key && p.key !== 'Escape' ? ' – key ' + p.key.toUpperCase() : ''}">${p.t ? '<i class="sym"></i>' : ''}<span>${esc(p.label)}</span>${p.key ? `<kbd>${esc(keyLbl(p))}</kbd>` : ''}</button>`;
+    const pbtn = p => `<button type="button" data-id="${p.id}" title="${esc(p.label)}${p.find ? ' – ' + esc(p.find) : ''}${p.key && p.key !== 'Escape' ? ' – key ' + p.key.toUpperCase() : ''}">${p.t ? '<i class="sym"></i>' : ''}<span>${esc(p.label)}</span>${p.key ? `<kbd>${esc(keyLbl(p))}</kbd>` : ''}</button>`;
     let html = '<input type="search" class="pq" id="p-q" placeholder="Find a part…" aria-label="Find a part">';
     for (const p of PRESETS) html += p.g ? `<h3>${esc(p.g)}</h3>` : pbtn(p);
-    html += '<p class="none" hidden>No part matches – try the Parts library.</p>';
+    html += '<div id="p-lib"></div><p class="none" hidden>No part matches.</p>';
     $('#tools').innerHTML = html;
     paintIcons();
     $('#p-q').addEventListener('input', ev => {
       const q = ev.target.value.trim().toLowerCase();
       let any = false, head = null, inGroup = false;
       const flush = () => { if (head) head.hidden = !inGroup; };
+      // matching parts of the library with their values, e.g. a scroll pump or an elbow
+      const lib = q ? libFor().filter(p => p.name.toLowerCase().includes(q)).slice(0, 12) : [];
+      $('#p-lib').innerHTML = lib.length ? '<h3>From the library</h3>' + lib.map(p => pbtn({ id: partPreset(p).id, label: p.name })).join('') : '';
       for (const el of $('#tools').children) {
         if (el.tagName === 'H3') { flush(); head = el; inGroup = false; continue; }
         if (el.tagName !== 'BUTTON') continue;
-        const show = !q || el.dataset.id === 'lib' || el.textContent.toLowerCase().includes(q);
+        const show = !q || el.dataset.id === 'lib' || (el.textContent + ' ' + el.title).toLowerCase().includes(q);
         el.hidden = !show; if (show && el.dataset.id !== 'select' && el.dataset.id !== 'lib') { any = true; inGroup = true; }
       }
       flush();
-      $('#tools .none').hidden = any || !q;
+      $('#tools .none').hidden = any || lib.length || !q;
     });
     $('#p-q').addEventListener('keydown', ev => { if (ev.key === 'Enter') { const b = [...$('#tools').querySelectorAll('button')].find(x => !x.hidden && x.dataset.id !== 'select' && x.dataset.id !== 'lib'); if (b) b.click(); } });
     setMode(presetById(mode) ? mode : 'select'); // a part that does not fit the state is not offered
@@ -2294,7 +2363,7 @@
           <label>Value <select id="v-k">${ps.map(q => `<option value="${q.k}" ${q.k === st.key ? 'selected' : ''}>${esc(q.label)}${unitOf(q) ? ' [' + esc(unitOf(q)) + ']' : ''}</option>`).join('')}</select></label>
           <label>Variants <input type="text" id="v-vals" value="${esc(st.vals)}" placeholder="4, 6, 8   or   2:1:8 (start:step:end)" aria-describedby="v-err"></label>
           <small class="err" id="v-err" role="alert" hidden>Enter values separated by commas, or start:step:end.</small>
-          ${same ? `<label class="chk"><input type="checkbox" id="v-same" ${st.same ? 'checked' : ''}> also change the ${same} other ${esc(TYPES[e.t].name)} element(s) with the same value (e.g. all sections of a line)</label>` : ''}
+          ${same ? `<label class="chk"><input type="checkbox" id="v-same" ${st.same ? 'checked' : ''}> also change the ${same} other ${esc(typeName(e))} element(s) with the same value (e.g. all sections of a line)</label>` : ''}
           <label>Result <select id="v-mode">${hasCycle ? `<option value="cycle" ${st.mode === 'cycle' ? 'selected' : ''}>Cycle: time of every step</option>` : ''}<option value="steady" ${st.mode === 'steady' ? 'selected' : ''}>Steady state: all sensors (gauges, flow, temperature)</option></select></label>
         </div>
         <div id="v-out">${table()}</div>
@@ -2382,7 +2451,7 @@
   // ---- Results table / report ---------------------------------------------------------------
   const subName = () => SUBSTANCES[sim.sub].name.replace(/…$/, '');
   function resultData() {
-    return sim.elements.filter(e => e.t !== 'wire').map(e => ({ e, name: elLabel(e), type: TYPES[e.t].name + (e.part ? ' – ' + e.part : ''), rows: infoRows(e), warn: warnOf(e) }));
+    return sim.elements.filter(e => e.t !== 'wire').map(e => ({ e, name: elLabel(e), type: typeName(e) + (e.part ? ' – ' + e.part : ''), rows: infoRows(e), warn: warnOf(e) }));
   }
   function openResults() {
     const data = resultData(), when = new Date();
@@ -2421,6 +2490,7 @@
     if (p.type === 'bool') return p.label + ': ' + (v ? 'yes' : 'no');
     if (p.type === 'enum') return p.label + ': ' + ((optsOf(p)[v] || {}).name || v);
     if (p.type === 'curve') return v ? p.label.replace(' (optional)', '') + ' [' + p.unit + ']: ' + v : '';
+    if (p.type === 'bends') { const s = VAC.bendsOf(e); return v ? `${p.label}: ${VAC.parseBends(v).map(b => `${b.n} × ${b.a}° R ${b.r} mm`).join(', ')} (K ${s.K.toFixed(2)})` : ''; }
     if (v == null) return ''; // supply at the temperature of the circuit
     return p.label + ' = ' + toUi(p, v) + (unitOf(p) ? ' ' + unitOf(p) : '');
   }
@@ -2546,7 +2616,7 @@
     }
     R.h2('Input data');
     R.table([{ label: 'Element', w: 0.22 }, { label: 'Type / part', w: 0.24 }, { label: 'Values', w: 0.54 }],
-      sim.elements.filter(e => e.t !== 'wire').map(e => [elLabel(e), TYPES[e.t].name + (e.part ? ' – ' + e.part : ''), TYPES[e.t].params.filter(p => usedParam(e, p)).map(p => paramText(e, p)).filter(Boolean).join(' · ') || '–']));
+      sim.elements.filter(e => e.t !== 'wire').map(e => [elLabel(e), typeName(e) + (e.part ? ' – ' + e.part : ''), TYPES[e.t].params.filter(p => usedParam(e, p)).map(p => paramText(e, p)).filter(Boolean).join(' · ') || '–']));
     R.h2('Basis of calculation');
     R.para(liq
       ? 'Tubes: Darcy–Weisbach with exact Colebrook–White friction (laminar 64/Re) plus loss coefficients K·ρv²/2; fittings and valves by their Kv value; pumps by their head curve. Cooled parts: thermal mass with heat load; channel heat transfer after Gnielinski (VDI Heat Atlas G1) with ε-NTU. Checks: velocity > 3 m/s, vapour pressure / NPSH.'

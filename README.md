@@ -83,9 +83,10 @@ browser; circuits are stored there and in the files you save, nothing is sent to
 
 ## Components
 
-Pipes, valves (gate/angle), variable leak valve, orifice, chamber (with wall
-outgassing), atmosphere/gas supply, leak, mass-flow controller, rotary vane /
-scroll / diaphragm pump, Roots pump, turbomolecular pump, diffusion pump,
+Pipes, valves and fittings (one part: bore, C/b, Kv, Cv, K or smallest diameter; switched
+or not), needle / leak valve, orifice, chamber (with wall
+outgassing), atmosphere/gas supply, leak, mass-flow controller, backing pump (rotary
+vane, scroll, diaphragm; typical ones in the library), Roots pump, turbomolecular pump, diffusion pump,
 cryopump, sputter-ion pump, Pirani / ionization / capacitance / combination gauges,
 flow meter (sl/min at 20 °C and 1013 mbar, below 0.01 sl/min in mbar·l/s).
 
@@ -97,7 +98,11 @@ Based on Leybold, *Fundamentals of Vacuum Technology*:
   < 1 %), transition via the Knudsen factor of eq. 1.26; viscous flow as
   compressible isothermal pipe flow (Crane TP-410) with exact Colebrook friction,
   roughness, loss coefficients K and choking; elbows via effective length (1.32).
-- Datasheet valves/connectors: ISO 6358 (C, b), VDI/VDE 2173 (Kv), Cv.
+- Bends of a pipe (number, angle, radius of the centre line): K in viscous flow and for
+  liquids after Rennels & Hudson, *Pipe Flow* (2012), at Re = 10⁵ and without its wall
+  friction term, because the pipe length includes the bends; 90° at r/d = 1.5 gives
+  K ≈ 0.18, a sharp corner 0.84. In molecular flow only the angle counts (1.32).
+- Valves/fittings with datasheet values: ISO 6358 (C, b), VDI/VDE 2173 (Kv), Cv.
 - Valves/fittings without a datasheet ("Smallest diameter"): the narrowest
   diameter of the flow path plus two choices, each explained in the inspector:
   - *Edge at the smallest diameter*: **rounded / smooth** (Cd 1.0 – push-in

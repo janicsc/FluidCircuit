@@ -1,7 +1,7 @@
 /* Part types for gases, and the parts that work with gases and liquids (their liquid models: liquid.ts). */
 import { PATM, clamp, fmtBarG, fmtC, fmtNum, fmtP, fmtQ, fmtTime, timerText } from './format.ts';
-import { GASES, T0, flowRegime, gasTube, gasTubeFwd, isoQ, kvQ, orificeC, slm, tubeC, type TubeFlow } from './gas-flow.ts';
-import type { Ctx, CurvePoint, El, Gas, OnePort, Option, Param, PartType, Rows, TwoPort } from './types.ts';
+import { GASES, T0, colebrook, flowRegime, gasTube, gasTubeFwd, isoQ, kvQ, orificeC, slm, tubeC, type TubeFlow } from './gas-flow.ts';
+import type { Bend, BendSum, Ctx, CurvePoint, El, Gas, OnePort, Option, Param, PartType, Rows, TwoPort } from './types.ts';
 
 // Outgassing rates after 1 h (Table X), mbar·l/(s·cm²), and decay exponent.
 export const MATERIALS: Record<string, Option & { q1h: number; a: number }> = {
@@ -32,18 +32,49 @@ TYPES.wire = {
   desc: 'Zero-resistance connection; both ends are the same node.',
 };
 
+// Bends of a pipe: "2x90R60;1x45R30" = two of 90° and one of 45° with 60 and 30 mm radius of the centre line.
+// Returns null if the text is not a list of bends.
+export function parseBends(str: string | undefined): Bend[] | null {
+  const s = String(str || '').trim();
+  if (!s) return [];
+  const out: Bend[] = [];
+  for (const x of s.split(';')) {
+    const m = /^(\d{1,3})x(\d+(?:\.\d+)?)R(\d+(?:\.\d+)?(?:e[-+]?\d+)?)$/.exec(x.trim());
+    const b = m && { n: +m[1], a: +m[2], r: +m[3] };
+    if (!b || b.n < 1 || !(b.a > 0 && b.a <= 180) || !(b.r > 0 && b.r <= 1e6)) return null;
+    out.push(b);
+  }
+  return out;
+}
+/* Loss coefficient of a smooth round bend, Rennels & Hudson, Pipe Flow (2012): r/d ≥ 0.5, angle a ≤ 180°. Their first
+ * term, the wall friction f·α·r/d, is left out: the length of the pipe includes the bends. f: Darcy friction factor. */
+export function bendK(a: number, rd: number, f: number) {
+  const al = a * Math.PI / 180, s = Math.sin(al / 2);
+  return (0.1 + 2.4 * f) * s + 6.6 * f * (Math.sqrt(s) + s) / Math.max(rd, 0.5) ** (4 * al / Math.PI);
+}
+// all bends of a pipe; f at Re = 10⁵, because K is handed to the flow models as a constant
+export function bendsOf(e: El): BendSum {
+  const key = [e.bends, e.dmm, e.rough].join('|');
+  if (e._b && e._bKey === key) return e._b;
+  const sum: BendSum = { a: 0, K: 0, l: 0 }, list = parseBends(e.bends) || [];
+  const f = list.length ? colebrook(1e5, (e.rough == null ? 0.0015 : e.rough) / e.dmm) : 0;
+  for (const b of list) { sum.a += b.n * b.a; sum.K += b.n * bendK(b.a, b.r / e.dmm, f); sum.l += b.n * b.a * Math.PI / 180 * b.r / 1000; }
+  e._bKey = key;
+  return e._b = sum;
+}
+
 export const pipe: TwoPort & {
   /** loss coefficient incl. ends */ Kt(e: El): number;
   calc(e: El, pa: number, pb: number, ctx: Ctx): TubeFlow;
 } = {
   name: 'Pipe / hose', n: 2, key: 'p',
-  params: [P('dmm', 'Inner diameter', 'mm', 40), P('lm', 'Length', 'm', 1),
-    P('K', 'Extra loss coefficient K (bends, fittings)', '', 0), P('ends', 'Include entry + exit loss (0.5 + 1)', '', true, { type: 'bool' }),
-    P('bend', 'Sum of bend angles (molecular)', '°', 0), P('rough', 'Wall roughness', 'mm', 0.0015)],
-  desc: 'Round tube from 10⁻⁶ mbar to several bar. Molecular/transition: Clausing transmission probability with the Knudsen factor of eq. 1.26. Viscous: compressible isothermal flow p₁² − p₂² = G²RT(f·L/D + K + 2 ln p₁/p₂) with Colebrook friction (roughness) and choking. Roughness: PE/PA/PTFE/PU hose ≈ 0.0015 mm, drawn stainless tube ≈ 0.0015–0.015 mm, corrugated bellows hose: add K ≈ 0.5–1 per metre (or more).',
-  Kt(e) { return (e.K || 0) + (e.ends ? 1.5 : 0); },
+  params: [P('dmm', 'Inner diameter', 'mm', 40), P('lm', 'Length (centre line, with bends)', 'm', 1), P('bends', 'Bends', '', undefined, { type: 'bends' }),
+    P('K', 'Extra loss coefficient K', '', 0), P('ends', 'Include entry + exit loss (0.5 + 1)', '', true, { type: 'bool' }),
+    P('bend', 'Additional bend angle, high vacuum only', '°', 0, { hint: 'From before pipes had a list of bends. Set it to 0 once the bends are in the list; a K entered for them as well.' }), P('rough', 'Wall roughness', 'mm', 0.0015)],
+  desc: 'Round tube from 10⁻⁶ mbar to several bar. Molecular/transition: Clausing transmission probability with the Knudsen factor of eq. 1.26. Viscous: compressible isothermal flow p₁² − p₂² = G²RT(f·L/D + K + 2 ln p₁/p₂) with Colebrook friction (roughness) and choking. Roughness: PE/PA/PTFE/PU hose ≈ 0.0015 mm, drawn stainless tube ≈ 0.0015–0.015 mm, corrugated bellows hose: add K ≈ 0.5–1 per metre (or more). Bends: loss coefficient from radius, bore and angle (Rennels & Hudson 2012) in viscous flow and for liquids, 1.33·d per 180° of additional length in molecular flow (1.32).',
+  Kt(e) { return (e.K || 0) + (e.ends ? 1.5 : 0) + bendsOf(e).K; },
   migrate(e) { if (e.d != null && e.dmm == null) { e.dmm = e.d * 10; if (e.l != null) e.lm = e.l / 100; delete e.d; delete e.l; } },
-  calc(e, pa, pb, ctx) { return gasTube(e.dmm / 10, e.lm * 100, this.Kt(e), pa, pb, ctx.gas, e.bend, e.rough == null ? 0.0015 : e.rough); },
+  calc(e, pa, pb, ctx) { return gasTube(e.dmm / 10, e.lm * 100, this.Kt(e), pa, pb, ctx.gas, (e.bend || 0) + bendsOf(e).a, e.rough == null ? 0.0015 : e.rough); },
   flow(e, pa, pb, ctx) { return this.calc(e, pa, pb, ctx).Q; },
   volume(e) { const v = Math.PI * e.dmm * e.dmm / 4 * e.lm / 1000; return [v / 2, v / 2]; },
   label(e) { return `⌀${fmtNum(e.dmm)} mm × ${fmtNum(e.lm)} m`; },
@@ -63,7 +94,7 @@ export const valve: TwoPort & {
   params: [P('dmm', 'Nominal bore', 'mm', 40), P('lmm', 'Body length', 'mm', 80),
     P('K', 'Loss coefficient K (open)', '', 0.5), P('angle', 'Angle valve (+90° elbow, K + 1.5)', '', false, { type: 'bool' }),
     P('open', 'Open', '', true, { type: 'bool' })],
-  desc: 'Gate/angle valve. Open: a short tube of its bore with loss coefficient K, valid in all flow regimes. Click to open/close. For small pneumatic valves with datasheet values use “Valve/connector (datasheet)”.',
+  desc: 'Gate/angle valve. Open: a short tube of its bore with loss coefficient K, valid in all flow regimes. Click to open/close. For a valve with a datasheet value choose C and b, Kv or Cv under “Flow data”.',
   migrate(e) { if (e.d != null && e.dmm == null) { e.dmm = e.d * 10; if (e.l != null) e.lmm = e.l * 10; delete e.d; delete e.l; } },
   calc(e, pa, pb, ctx) { return gasTube(e.dmm / 10, e.lmm / 10, e.K + (e.angle ? 1.5 : 0), pa, pb, ctx.gas, e.angle ? 90 : 0); },
   flow(e, pa, pb, ctx) { return e.open ? this.calc(e, pa, pb, ctx).Q : 0; },
@@ -99,13 +130,13 @@ export const cvalve: TwoPort & {
   /** equivalent area cm² */ Aeq(e: El): number;
   fwd(e: El, p1: number, p2: number, gas: Gas): number;
 } = {
-  name: 'Valve / connector (datasheet)', n: 2, key: 'x', toggle: 'open',
+  name: 'Valve / fitting', n: 2, key: 'x', toggle: 'open',
   params: [P('spec', 'Flow data', '', 'iso', { type: 'enum', opts: SPECS }),
     P('C', 'Sonic conductance C', 'dm³/(s·bar)', 0.5), P('b', 'Critical pressure ratio b', '', 0.3),
     P('Kv', 'Flow coefficient Kv', 'm³/h', 0.1), P('Cv', 'Flow coefficient Cv', 'US gpm', 0.12), P('K', 'Loss coefficient K', '', 0.9), P('d', 'Bore d (for K)', 'mm', 8), P('deq', 'Smallest diameter', 'mm', 2, { hint: 'Narrowest diameter anywhere in the flow path, in mm.' }),
     P('inlet', 'Edge at the smallest diameter', '', 'round', { type: 'enum', opts: INLETS }),
     P('shape', 'Flow path', '', 'straight', { type: 'enum', opts: SHAPES }),
-    P('pos', 'Opening (linear characteristic)', '%', 100), P('open', 'Open', '', true, { type: 'bool' }), P('sw', 'Switchable by click (valve)', '', true, { type: 'bool' })],
+    P('pos', 'Opening (linear characteristic)', '%', 100), P('open', 'Open', '', true, { type: 'bool' }), P('sw', 'Can be switched (valve)', '', true, { type: 'bool' })],
   desc: 'Valve, push-in fitting, quick coupling, filter… entered with its datasheet flow value, for gases and liquids. Liquid: Δp = ρ/1000·(Q/Kv)² (Q in m³/h, Δp in bar); if only C, b is known, the Kv for liquid is estimated from it. Gas: ISO 6358: q = C·p₁·√(1−((p₂/p₁−b)/(1−b))²), choked below b. Kv/Cv: VDI/VDE 2173 gas formulas. Without a datasheet: the smallest diameter of the flow path, estimated as a nozzle of that area × Cd (rounded 1.0, sharp-edged 0.85) × shape (straight 1.0, 90° elbow 0.85), choked below p₂/p₁ ≈ 0.53 (C ≈ 0.2·Cd·shape·A[mm²] dm³/(s·bar), b ≈ 0.5). At low pressure it acts as an aperture of the equivalent area (11.6·A l/s).',
   viscous(e, p1, p2, gas) {
     switch (e.spec) {
@@ -145,9 +176,9 @@ TYPES.cvalve = cvalve;
 export const needle: TwoPort & {
   /** conductance l/s */ C(e: El, pa: number, pb: number, ctx: Ctx): number;
 } = {
-  name: 'Variable leak valve', n: 2, key: 'n',
+  name: 'Needle valve', n: 2, key: 'n',
   params: [P('amax', 'Max. orifice area', 'mm²', 1), P('open', 'Opening', '%', 10)],
-  desc: 'Dosing/needle valve: an orifice of adjustable area. Viscous flow chokes at p₂/p₁ < 0.528 (1.29).',
+  desc: 'Dosing or variable leak valve: an orifice of adjustable area. Viscous flow chokes at p₂/p₁ < 0.528 (1.29).',
   C(e, pa, pb, ctx) {
     const A = Math.max(e.amax * clamp(e.open as number, 0, 100) / 100, 0) / 100;
     return A > 0 ? orificeC(A, Math.sqrt(4 * A / Math.PI), pa, pb, ctx.gas, { fu: true }) : 0;
@@ -205,7 +236,7 @@ export function curveS(e: El, p: number) {
 }
 
 TYPES.rotary = {
-  only: 'gas', name: 'Rotary vane pump', n: 2, key: 'r', toggle: 'on', pump: true,
+  only: 'gas', name: 'Backing pump', n: 2, key: 'r', toggle: 'on', pump: true,
   params: [P('S', 'Pumping speed', 'l/s', 10), P('curve', 'Speed curve from datasheet (optional)', 'mbar:l/s', '', { type: 'curve' }),
     P('pult', 'Ultimate pressure', 'mbar', 2e-3), P('on', 'Running', '', true, { type: 'bool' })],
   desc: 'Backing pump (rotary vane, scroll, screw, diaphragm). Q = S·(p_in − p_out/K₀) with K₀ = 1013 mbar/p_ult, so the speed falls off near the ultimate pressure. With a speed curve (pairs p:S from the datasheet, e.g. 1000:15, 100:17, 2:19, 0.1:14; with decimal commas separate the pairs by semicolons) S follows the curve instead of the constant value – dry pumps reach their nominal speed only between about 1 and 10 mbar. Inlet → outlet in drawing direction.',
