@@ -4,7 +4,7 @@
 // textbook formulas (Leybold 2.36, Kv definition IEC 60534) or the headless engine, which is
 // itself validated in validation.test.js.
 const path = require('path');
-const { chromium } = require('playwright');
+const { browserType, name: engine } = require('./browser.js');
 const URL = process.env.E2E_URL || 'file://' + path.resolve(__dirname, '..', 'index.html'); // E2E_URL: test a bundled copy
 
 let fails = 0, n = 0;
@@ -67,7 +67,7 @@ const KV = {
 };
 
 (async () => {
-  const browser = await chromium.launch();
+  const browser = await browserType.launch();
 
   // 1. First visit: tour, then never again --------------------------------------------------
   {
@@ -119,7 +119,8 @@ const KV = {
     await p.keyboard.press('Escape');
     ok(!(await p.isVisible('#m-file')), 'Escape closes a menu');
     await p.keyboard.press('Escape');
-    const focusRing = await p.evaluate(() => { const b = document.querySelector('#b-reset'); b.focus(); return getComputedStyle(b).outlineStyle; });
+    await p.focus('#b-reset'); await p.keyboard.press('Shift+Tab'); await p.keyboard.press('Tab'); // focus set by script shows no ring in Firefox
+    const focusRing = await p.$eval('#b-reset', b => (document.activeElement === b ? getComputedStyle(b).outlineStyle : 'none'));
     ok(focusRing !== 'none', 'keyboard focus is visible (outline ' + focusRing + ')');
     const unnamed = await p.$$eval('button', bs => bs.filter(b => b.offsetParent && !(b.getAttribute('aria-label') || b.textContent.trim() || b.title)).length);
     ok(unnamed === 0, 'every visible button has an accessible name');
@@ -714,7 +715,7 @@ const KV = {
     await new Promise(r => srv.listen(0, '127.0.0.1', r));
     const base = `http://127.0.0.1:${srv.address().port}/index.html`;
     const visit = async (url, store = {}) => {
-      const p = await (await browser.newContext({ viewport: { width: 1400, height: 900 }, permissions: ['clipboard-read', 'clipboard-write'] })).newPage();
+      const p = await (await browser.newContext({ viewport: { width: 1400, height: 900 }, ...(engine === 'chromium' ? { permissions: ['clipboard-read', 'clipboard-write'] } : {}) })).newPage();
       p.errs = []; p.on('pageerror', e => p.errs.push(e.message));
       await p.addInitScript(s => { if (sessionStorage.getItem('seeded')) return; sessionStorage.setItem('seeded', '1'); localStorage.setItem('vacsim.tour', '1'); for (const k in s) localStorage.setItem(k, s[k]); }, store);
       await p.goto(url); await p.waitForTimeout(400);
@@ -748,7 +749,8 @@ const KV = {
     ok(short.length < long && await names(nn) === await names(s) && !(await nn.textContent('#notes')), `without notes the link is shorter (${short.length} instead of ${long} characters) and opens`);
     await nn.context().close();
     await s.click('#ln-copy'); await s.waitForTimeout(100);
-    ok(await s.evaluate(() => navigator.clipboard.readText()) === link, 'Copy link puts the link on the clipboard');
+    // WebKit does not let a script read the clipboard: there only the message is checked
+    ok(engine === 'webkit' ? await s.textContent('#ln-m') === 'Copied.' : await s.evaluate(() => navigator.clipboard.readText()) === link, 'Copy link puts the link on the clipboard');
 
     // receiver with own work
     const state = JSON.stringify({ v: 3, speed: 0, doc: Object.assign({ sub: 'air', sel: 'auto', Tamb: 20, notes: 'mine', cycle: { steps: [] }, traces: [] }, PUMPDOWN) });

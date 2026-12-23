@@ -1397,7 +1397,7 @@
     const a = document.createElement('a');
     a.href = URL.createObjectURL(new Blob([text], { type: type || 'application/json' }));
     a.download = name; document.body.appendChild(a); a.click(); a.remove();
-    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+    setTimeout(() => URL.revokeObjectURL(a.href), 60000); // Safari fetches the file only after its question about downloads is answered
   }
   function partParams(e) {
     const p = {};
@@ -1517,7 +1517,9 @@
   function openFile() {
     const inp = document.createElement('input');
     inp.type = 'file'; inp.accept = '.pdf,.json,.txt,application/pdf,application/json';
-    inp.onchange = () => { const f = inp.files[0]; if (f) loadFile(f); };
+    inp.hidden = true; document.body.appendChild(inp); // outside the page Safari may drop it while the file is being chosen
+    inp.onchange = () => { const f = inp.files[0]; inp.remove(); if (f) loadFile(f); };
+    inp.oncancel = () => inp.remove();
     inp.click();
   }
   function loadFile(f) {
@@ -2503,7 +2505,7 @@
     const draw = () => {
       const list = projects.map((x, i) => `<div class="it"><button type="button" data-open="${i}"><span>${esc(x.name)}</span><small>saved ${esc(new Date(x.at).toLocaleString())}</small></button><button type="button" class="del" data-del="${i}" aria-label="Delete ${esc(x.name)}" title="Delete">×</button></div>`).join('');
       dlg.innerHTML = `<form method="dialog"><h3>Projects</h3>
-        <p class="desc">A project keeps the circuit with its substance, cycle and scope settings. Stored in this browser – use File › Save / load as text to move one to another computer.</p>
+        <p class="desc">A project keeps the circuit with its substance, cycle and scope settings. Stored in this browser – use File › Save / load as text to move one to another computer.${/^Apple/.test(navigator.vendor) ? ' Safari deletes this data after 7 days of use without a visit to this page, so keep important circuits as a file, too.' : ''}</p>
         <label class="lab" for="pj-n">Save the current circuit as</label>
         <div class="pn"><input type="text" id="pj-n" value="${esc(curProject)}" placeholder="e.g. Chamber v2 – 6 mm vent line"><button type="button" id="pj-s" class="primary">Save</button></div>
         <small class="err" id="pj-e" role="alert" hidden></small>
