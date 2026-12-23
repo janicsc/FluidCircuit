@@ -4,8 +4,8 @@
  * temperature °C, power W.
  */
 import { SPECS, P, TYPES, cvalve, needle, opening, orifice, pipe, valve } from './elements.ts';
-import { clamp, fix, fmtBar, fmtNum, fmtT, fmtW, timerText } from './format.ts';
-import { GASES, fricF, kvQ, regimeOf } from './gas-flow.ts';
+import { clamp, fix, fmtBar, fmtNum, fmtSlm, fmtT, fmtW, timerText } from './format.ts';
+import { GASES, METER_C, fricF, kvQ, regimeOf, slmOf } from './gas-flow.ts';
 import { SUBSTANCES, psat, tsat } from './substances.ts';
 import type { Ctx, El, Hyd, Option, Rows, SimState, Thermal } from './types.ts';
 
@@ -188,13 +188,14 @@ TYPES.lpump = {
 };
 
 TYPES.lflow = {
-  only: 'liquid',
   name: 'Flow meter', n: 2, key: 'q',
   params: [],
-  desc: 'Measures the volume flow (negligible pressure drop).',
-  flow(e, pa, pb) { return (pa - pb) * 1e3; },
+  desc: 'Measures the flow in both directions with a negligible pressure drop. Gases: standard flow in sl/min (20 °C, 1013 mbar), very small flows in mbar·l/s. Liquids: volume flow in l/min.',
+  // gas: conductance far above that of any part; differences within the rounding of the pressures are no flow
+  flow(e, pa, pb) { const d = pa - pb; return Math.abs(d) <= 1e-15 * Math.max(pa, pb) ? 0 : d * METER_C; },
   label() { return ''; },
-  info() { return []; },
+  info(e, pa, pb, Q, ctx) { return [['Flow', fmtSlm(slmOf(Q, ctx), ctx.gas.T)]]; },
+  liq: { flow(e, pa, pb) { return (pa - pb) * 1e3; }, info() { return []; } },
 };
 
 TYPES.ltemp = {

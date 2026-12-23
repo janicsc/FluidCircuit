@@ -651,17 +651,18 @@
   const COLORS = ['#ffc94a', '#46c8ff', '#ff6b9a', '#7cf29c', '#c99bff', '#ff9b4a'];
   const scope = { traces: [], refs: [], logT: false, last: -1, hx: null };
   const byMass = () => VAC.phase.massFlow(sim); // two-phase circuits: flow in g/s
-  const flowText = e => (byMass() ? VAC.fmtG(e._m || 0) : fmtLmin(e._Q || 0));
+  const flowText = e => (byMass() ? VAC.fmtG(e._m || 0) : isLiq() ? fmtLmin(e._Q || 0) : gasFlow(VAC.slmOf(e._Q || 0, sim.ctx)));
+  const gasFlow = v => VAC.fmtSlm(v, sim.ctx.gas && sim.ctx.gas.T);
   function traceUnit(e) {
     if (sim.two && TYPES[e.t].only === 'phase') return e.t === 'evaporator' ? '°C' : e.t === 'receiver' ? 'bar' : 'g/s';
-    if (!isLiq()) return e.t === 'lpart' || e.t === 'ltemp' || e.t === 'lflow' || e.t === 'lpump' ? '' : 'mbar';
+    if (!isLiq()) return e.t === 'lflow' ? 'sl/min' : e.t === 'lpart' || e.t === 'ltemp' || e.t === 'lpump' ? '' : 'mbar';
     return e.t === 'lpart' || e.t === 'ltemp' ? '°C' : e.t === 'lflow' || e.t === 'lpump' ? (byMass() ? 'g/s' : 'l/min') : 'bar';
   }
   function traceValue(e) {
     if (e._off) return NaN; // not calculated in the present state
     const p = pOf(e, 0);
     if (e.t === 'gauge') { const r = TYPES.gauge.read(e, p, sim.ctx); return r.under ? NaN : r.v; }
-    if (!isLiq()) return p;
+    if (!isLiq()) return e.t === 'lflow' ? VAC.slmOf(e._Q || 0, sim.ctx) : p;
     if (e.t === 'lpart') return e.T;
     if (e.t === 'ltemp') return tOf(e);
     if (e.t === 'evaporator') return TYPES.evaporator.T(e, sim);
@@ -669,7 +670,7 @@
     if (e.t === 'lflow' || e.t === 'lpump') return (e._Q || 0) * 60;
     return p;
   }
-  const fmtUnit = (v, u) => (u === '' ? '—' : (!isFinite(v) ? '—' : u === 'mbar' ? fmtP(v) : u === 'bar' ? fmtBarG(v) : u === '°C' ? fmtT(v) : u === 'W' ? VAC.fmtW(v) : (Math.abs(v) < 0.005 ? 0 : v).toFixed(Math.abs(v) >= 10 ? 1 : 2) + ' ' + u));
+  const fmtUnit = (v, u) => (u === '' ? '—' : (!isFinite(v) ? '—' : u === 'mbar' ? fmtP(v) : u === 'bar' ? fmtBarG(v) : u === '°C' ? fmtT(v) : u === 'W' ? VAC.fmtW(v) : u === 'sl/min' ? gasFlow(v) : (Math.abs(v) < 0.005 ? 0 : v).toFixed(Math.abs(v) >= 10 ? 1 : 2) + ' ' + u));
   function toggleTrace(e) {
     const i = scope.traces.findIndex(t => t.id === e.id);
     if (i >= 0) scope.traces.splice(i, 1);
@@ -706,7 +707,8 @@
       return { log: true, lo: y0, hi: y1, f: v => Math.log10(v) };
     }
     if (!isFinite(lo)) { lo = 0; hi = 1; }
-    if (hi - lo < 1e-6) { lo -= 0.5; hi += 0.5; }
+    const top = Math.max(Math.abs(lo), Math.abs(hi)), small = unit === 'sl/min' && top > 0; // gas flows may be tiny
+    if (hi - lo < (small ? 1e-6 * top : 1e-6)) { const d = small ? top / 2 : 0.5; lo -= d; hi += d; }
     const st = niceStep(hi - lo, 4);
     return { log: false, lo: Math.floor(lo / st) * st, hi: Math.ceil(hi / st) * st, st, f: v => v };
   }
@@ -1763,7 +1765,7 @@
     $('#custom').hidden = !u.custom;
     if (u.custom) for (const [k, , , f] of CUSTOM_F) $('#cu_' + k).value = +(Object.assign({}, CUSTOM, sim.custom)[k] * f).toPrecision(6);
     optMenu();
-    $('#s-title').textContent = liq ? 'Scope – temperature, flow, pressure vs. time' : 'Scope – pressure vs. time';
+    $('#s-title').textContent = liq ? 'Scope – temperature, flow, pressure vs. time' : 'Scope – pressure, flow vs. time';
     $('#sc').setAttribute('aria-label', liq ? 'Temperature, flow and pressure over time' : 'Pressure over time');
     updateLegend(true); updateState();
   }
