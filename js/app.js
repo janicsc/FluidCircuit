@@ -198,7 +198,7 @@
 
   // ---- Element helpers -----------------------------------------------------
   // usual sizes for liquids and compressed air; the standard values of the parts are those of vacuum lines
-  const usual = t => (isLiq() && /^oil/.test(sim.sub) ? { pipe: { dmm: 10 }, cyl: { dbore: 40, drod: 25, stroke: 300, load: 5000, mass: 50 }, valve4: { Kv: 3 }, lpump: { prelief: 200 }, relief: { pset: 1e5 + 1013 }, regulator: { pset: 5e4 + 1013 }, needle: { amax: 10, open: 50 } } : isLiq() ? { pipe: { dmm: 10 }, cyl: { dbore: 40, drod: 25, stroke: 300, load: 500, mass: 50 }, valve4: { Kv: 3 }, needle: { amax: 50, open: 50 } } : VAC.pressUnit() === 'Pa(g)' ? { pipe: { dmm: 100, lm: 2 }, valve: { dmm: 100, lmm: 100 }, orifice: { dia: 50 }, chamber: { V: 200 } } : gaugeUnit() ? { pipe: { dmm: 6 }, valve: { dmm: 6, lmm: 20 }, chamber: { V: 2 }, leak: { QL: 0.1 }, needle: { amax: 5, open: 50 } } : {})[t];
+  const usual = t => (isLiq() && /^oil/.test(sim.sub) ? { pipe: { dmm: 10 }, cyl: { dbore: 40, drod: 25, stroke: 300, load: 5000, mass: 50 }, valve4: { Kv: 3 }, lpump: { prelief: 200 }, relief: { pset: 1e5 + 1013 }, regulator: { pset: 5e4 + 1013 }, needle: { amax: 10, open: 50 } } : isLiq() ? { pipe: { dmm: 10 }, cyl: { dbore: 40, drod: 25, stroke: 300, load: 500, mass: 50 }, valve4: { Kv: 3 }, needle: { amax: 50, open: 50 } } : VAC.pressUnit() === 'Pa(g)' ? { pipe: { dmm: 100, lm: 2 }, valve: { dmm: 100, lmm: 100 }, orifice: { dia: 50 }, chamber: { V: 200 } } : gaugeUnit() ? { pipe: { dmm: 6 }, valve: { dmm: 6, lmm: 20 }, chamber: { V: 2 }, leak: { QL: 10 * VAC.PATM / 60000 }, needle: { amax: 5, open: 50 } } : {})[t];
   function newElement(preset, x1, y1, x2, y2) {
     const T = TYPES[preset.t];
     const e = { id: nextId++, t: preset.t, x1, y1, x2, y2 };
@@ -1259,9 +1259,10 @@
     for (const p of TYPES[e.t].params) { const f = root.querySelector('#' + pre + p.k); if (f) f.closest('.f').hidden = !usedParam(e, p); }
   }
   // Pressures marked press are stored in mbar absolute; with liquids they are shown and entered in bar gauge
-  const unitOf = p => (p.press && isLiq() ? 'bar(g)' : p.press ? (u => (gaugeUnit() ? u : u + ' abs.'))(VAC.pressUnit()) : p.unit);
-  const toUi = (p, v) => (!p.press || v == null ? v : isLiq() ? +((v - PATM) / 1000).toFixed(9) : +VAC.toPress(v).toPrecision(8));
-  const fromUi = (p, v) => (!p.press || v == null ? v : isLiq() ? +(v * 1000 + PATM).toFixed(6) : +VAC.fromPress(v).toPrecision(8));
+  const mlMin = p => p.k === 'QL' && gaugeUnit() && !isLiq(); // leaks of compressed air in ml/min, of vacuum in mbar·l/s
+  const unitOf = p => (mlMin(p) ? 'ml/min' : p.press && isLiq() ? 'bar(g)' : p.press ? (u => (gaugeUnit() ? u : u + ' abs.'))(VAC.pressUnit()) : p.unit);
+  const toUi = (p, v) => (mlMin(p) && v != null ? +(v * 60000 / PATM).toPrecision(6) : !p.press || v == null ? v : isLiq() ? +((v - PATM) / 1000).toFixed(9) : +VAC.toPress(v).toPrecision(8));
+  const fromUi = (p, v) => (mlMin(p) && v != null ? +(v * PATM / 60000).toPrecision(8) : !p.press || v == null ? v : isLiq() ? +(v * 1000 + PATM).toFixed(6) : +VAC.fromPress(v).toPrecision(8));
   const optsOf = p => (isLiq() && p.optsL) || p.opts;
   function fieldHtml(e, p, pre) {
     const id = pre + p.k;
@@ -2471,7 +2472,7 @@
   // target of a cycle step in the unit its sensor has now
   const stepTarget = (u, e) => { const v = VAC.targetOf(u, sensorUnit(e)); return typeof v === 'number' ? +v.toPrecision(10) : v; };
   const elLabel = e => {
-    const T = TYPES[e.t], l = !e.name && T.label ? labelOf(e) : '', lb = l === 'atm' || l === elName(e) ? '' : l;
+    const T = TYPES[e.t], l = !e.name && T.label ? labelOf(e).replace(/^(open|closed)( · | )/, '') : '', lb = l === 'atm' || l === elName(e) ? '' : l;
     const base = elName(e) + (lb ? ' ' + lb : '');
     return base + (sim.elements.filter(x => x !== e && x.t === e.t && (x.name || '') === (e.name || '') && (!lb || labelOf(x) === lb)).length ? ' #' + e.id : '');
   };
@@ -2484,9 +2485,12 @@
     if (!sim.cycle || !sim.cycle.steps || !sim.cycle.steps.length) { openCycle(); return; }
     sim.reset(); clearScope();
     crun = new VAC.CycleRun(sim, sim.cycle);
-    crun.start();
+    crun.start(); crun.ends = []; sampleScope(true);
     setRunning(true); renderCycle();
   }
+  // values of the scope at the end of a step, e.g. the pressures before and after the waiting time of a leak test
+  const scopeNow = () => scope.traces.map(t => [sim.elements.find(x => x.id === t.id), t]).filter(([e]) => e).map(([e, t]) => [elName(e), fmtUnit(traceValue(e), t.unit || 'mbar')]);
+  function tickCycle() { crun.tick(); sampleScope(); if (crun.res.length > crun.ends.length) crun.ends.push(scopeNow()); }
   // the clock stops at the end of the cycle, so that its curves fill the scope
   function cycleEnd() {
     crun.shown = true; sampleScope(true); setRunning(false); cyclePause = true; renderCycle();
@@ -2504,7 +2508,7 @@
       let v = '';
       if (r) { cum += r.dur; v = (r.fail ? '⚠ ' + failText(r) + ', ' : '') + fmtDur(r.dur); }
       else if (crun && !crun.done && crun.i === i) v = '… ' + fmtDur(sim.t - crun.tStart);
-      return `<tr class="${crun && crun.i === i && !crun.done ? 'cur' : ''}"><td>${i + 1}. ${esc(st.name || 'Step')}</td><td>${v}</td></tr>`;
+      return `<tr class="${crun && crun.i === i && !crun.done ? 'cur' : ''}"><td>${i + 1}. ${esc(st.name || 'Step')}</td><td>${v}</td></tr>` + (r && crun.ends[i] && crun.ends[i].length ? `<tr class="at"><td colspan="2">${crun.ends[i].map(([n, x]) => `${esc(n)} ${esc(x)}`).join(' · ')}</td></tr>` : '');
     });
     const tot = crun && crun.res.length ? `<tr class="tot"><td>${crun.done ? (crun.failed ? 'Stopped' : 'Cycle time') : 'So far'}</td><td>${fmtDur(cum)}</td></tr>` : '';
     box.innerHTML = `<table>${rows.join('')}${tot}</table>`;
@@ -2797,7 +2801,7 @@
           <small class="err" id="v-err" role="alert" hidden>Enter values separated by commas, or start:step:end.</small>
           ${same ? `<label class="chk"><input type="checkbox" id="v-same" ${st.same ? 'checked' : ''}> also change the ${same} other ${esc(typeName(e))} element(s) with the same value (e.g. all sections of a line)</label>` : ''}
           ${e.on === false ? `<small class="w">⚠ ${esc(elLabel(e))} is switched off in the circuit${st.mode === 'cycle' ? ' unless the cycle switches it on' : ', so its values have no effect'}.</small>` : ''}
-          <label>Result <select id="v-mode">${hasCycle ? `<option value="cycle" ${st.mode === 'cycle' ? 'selected' : ''}>Cycle: time of every step</option>` : ''}<option value="steady" ${st.mode === 'steady' ? 'selected' : ''}>Steady state: all sensors (gauges, flow, temperature)</option></select></label>
+          <label>Result <select id="v-mode">${hasCycle ? `<option value="cycle" ${st.mode === 'cycle' ? 'selected' : ''}>Cycle: step times, scope values at the end</option>` : ''}<option value="steady" ${st.mode === 'steady' ? 'selected' : ''}>Steady state: all sensors (gauges, flow, temperature)</option></select></label>
         </div>
         <div id="v-out">${table()}</div>
         <menu><button type="button" id="v-csv" ${st.rows.length ? '' : 'disabled'}>Download CSV</button><button type="button" id="v-run" class="primary" ${running ? 'disabled' : ''}>${running ? 'Running…' : 'Run'}</button><button value="ok">Close</button></menu></form>`;
@@ -2857,8 +2861,12 @@
         try {
           if (st.mode === 'cycle') {
             const r = VAC.runCycle(doc);
-            r.res.forEach((s, j) => { if (!s.fail) m[`${j + 1}. ${s.name || 'Step'} [s]`] = s.dur; });
+            r.res.forEach((s, j) => { const u = sim.cycle.steps[j].until; if (!s.fail && u && u.kind === 'value') m[`${j + 1}. ${s.name || 'Step'} [s]`] = s.dur; });
             if (!r.failed) m['Cycle time [s]'] = r.total; else { const f = r.res.at(-1); err = (f ? `${r.res.length}. ${f.name || 'Step'}: ` : '') + (f && f.fail ? failText(f) : r.failed); }
+            if (!r.failed) for (const t of scope.traces.slice(0, 4)) { // sensors in the scope: their value at the end
+              const e = r.sim.elements.find(q => q.id === t.id), se = e && VAC.sensorOf(e, r.sim), v = se ? se.get(r.sim) : null;
+              if (v != null) m[`${elLabel(sim.elements.find(q => q.id === t.id))} at the end [${shownUnit(se.unit)}]`] = shown(v, se.unit);
+            }
           } else {
             const r = VAC.steadyState(doc);
             const S = r.sim, by = x => sim.elements.find(q => q.id === x.id) || x;
@@ -2871,7 +2879,8 @@
         } catch (ex) { err = ex.message; }
         for (const k of Object.keys(m)) if (!st.cols.includes(k)) st.cols.push(k);
         if (st.mode === 'cycle' && st.cols.includes('Cycle time [s]')) { st.cols = ['Cycle time [s]', ...st.cols.filter(c => c !== 'Cycle time [s]')]; }
-        st.col = st.mode === 'cycle' ? 0 : Math.max(0, st.cols.length - 1); // cycle: the total time
+        const timed = (sim.cycle.steps || []).every(s => !s.until || s.until.kind === 'time'); // the times are given: compare the values reached
+        st.col = st.mode === 'cycle' ? Math.max(0, timed ? st.cols.findIndex(c => / at the end \[/.test(c)) : 0) : Math.max(0, st.cols.length - 1); // cycle: the total time
         if (st.mode === 'steady') { const pref = st.cols.findIndex(c => /°C|l\/min/.test(c)); if (pref >= 0) st.col = pref; }
         st.rows.push({ x, m, err });
         i++;
@@ -2899,7 +2908,7 @@
     dlg.innerHTML = `<form method="dialog"><h3>Results</h3>
       <p class="desc">${esc(subName())}, calculated as a ${isLiq() ? 'liquid' : 'gas'} · simulated time ${esc(fmtTime(sim.t))} · ${esc(when.toLocaleString())}</p>
       <img src="${img}" alt="Circuit diagram" class="rimg">
-      ${cyc ? `<h4>Cycle</h4><table class="rt"><tr><th>Step</th><th>Duration</th></tr>${cyc.map((r, i) => `<tr><td>${i + 1}. ${esc(r.name || 'Step')}${r.fail ? ' ⚠ ' + esc(failText(r)) : ''}</td><td>${fmtDur(r.dur)}</td></tr>`).join('')}<tr><td><b>Total</b></td><td><b>${fmtDur(crun.total)}</b></td></tr></table>` : ''}
+      ${cyc ? `<h4>Cycle</h4><table class="rt"><tr><th>Step</th><th>Duration</th></tr>${cyc.map((r, i) => `<tr><td>${i + 1}. ${esc(r.name || 'Step')}${r.fail ? ' ⚠ ' + esc(failText(r)) : ''}</td><td>${fmtDur(r.dur)}${crun.ends[i] && crun.ends[i].length ? `<div class="d">${crun.ends[i].map(([n, x]) => `${esc(n)} ${esc(x)}`).join(' · ')}</div>` : ''}</td></tr>`).join('')}<tr><td><b>Total</b></td><td><b>${fmtDur(crun.total)}</b></td></tr></table>` : ''}
       <h4>Elements</h4>
       <div class="vt"><table class="rt"><tr><th>Element</th><th>Type</th><th>Values</th></tr>
       ${data.map(d => `<tr${d.warn ? ' class="warn"' : ''}><td>${esc(d.name)}</td><td>${esc(d.type)}</td><td>${d.rows.map(([k, v]) => `<span>${esc(k)}: <b>${esc(v)}</b></span>`).join(' ')}${d.warn ? `<div class="w">⚠ ${esc(d.warn)}</div>` : ''}</td></tr>`).join('')}</table></div>
@@ -2907,6 +2916,7 @@
     dlg.querySelector('#r-csv').onclick = () => {
       const lines = [['element', 'type', 'quantity', 'value'].join(',')];
       if (cyc) cyc.forEach((r, i) => lines.push(['Cycle', 'step', `${i + 1}. ${r.name || 'Step'} [s]`, r.dur.toFixed(3)].map(csvq).join(',')));
+      if (cyc) cyc.forEach((r, i) => (crun.ends[i] || []).forEach(([n, v]) => lines.push(['Cycle', 'end of step', `${i + 1}. ${r.name || 'Step'}: ${n}`, v].map(csvq).join(','))));
       for (const d of data) {
         for (const [k, v] of d.rows) lines.push([d.name, d.type, k, v].map(csvq).join(','));
         if (d.warn) lines.push([d.name, d.type, 'warning', d.warn].map(csvq).join(','));
@@ -2939,7 +2949,7 @@
     let w;
     if (u.kind === 'value') { const e = byId(u.id); w = (e ? elLabel(e) : '?') + (u.op === '<' ? ' ≤ ' : ' ≥ ') + (e ? shown(stepTarget(u, e), sensorUnit(e)) : u.v) + ' ' + (e ? shownUnit(sensorUnit(e)) : ''); }
     else w = (u.s || 0) + ' s';
-    return [sw || '–', w + ' (timeout ' + (st.max || 600) + ' s)'];
+    return [sw || '–', w + (u.kind === 'value' ? ' (timeout ' + (st.max || 600) + ' s)' : '')];
   }
   // image of a canvas for the report, on request cut to the drawing
   function reportImage(src, crop) {
@@ -3024,9 +3034,11 @@
     const doc = docNow();
     if (sim.cycle && sim.cycle.steps && sim.cycle.steps.length) {
       let rec = { t: [], s: null, last: -1, gap: 0 };
-      const onStep = (S) => {
-        if (S.t < rec.last) rec = { t: [], s: null, last: -1, gap: 0 }; // calculated again with finer steps
+      let ends = [];
+      const onStep = (S, run) => {
+        if (S.t < rec.last) { rec = { t: [], s: null, last: -1, gap: 0 }; ends = []; } // calculated again with finer steps
         if (!rec.s) rec.s = S.elements.filter(e => e.t !== 'source').map(e => ({ id: e.id, s: VAC.sensorOf(e, S), v: [] })).filter(x => x.s);
+        if (run.res.length > ends.length) ends.push(rec.s.filter(x => scope.traces.some(t => t.id === x.id)).slice(0, 4).map(x => [elName(sim.elements.find(e => e.id === x.id)), fmtUnit(x.s.get(S), x.s.unit)]));
         if (S.t - rec.last < rec.gap) return;
         rec.last = S.t; rec.t.push(S.t);
         for (const x of rec.s) x.v.push(x.s.get(S));
@@ -3040,6 +3052,7 @@
           return { cells: [`${i + 1}. ${st.name || 'Step'}`, sw, w, res ? (res.fail ? '(!) ' + failText(res) + ' after ' : '') + fmtDur(res.dur) : 'not reached'], color: res && res.fail ? '#b3261e' : undefined }; });
         rows.push({ cells: [r.failed ? 'Stopped' : 'Cycle time', '', '', fmtDur(r.total)], bold: true, color: r.failed ? '#b3261e' : undefined });
         R.table([{ label: 'Step', w: 0.2 }, { label: 'Switches', w: 0.33 }, { label: 'Waits for', w: 0.31 }, { label: 'Duration', w: 0.16, align: 'right' }], rows);
+        if (ends.length && ends[0].length) R.table([{ label: 'At the end of step', w: 0.28 }, ...ends[0].map(([n]) => ({ label: n, w: 0.72 / ends[0].length, align: 'right' }))], ends.map((l, i) => [`${i + 1}. ${sim.cycle.steps[i].name || 'Step'}`, ...l.map(x => x[1])]));
         if (rec.s && rec.s.length && rec.t.length > 1) for (const img of cycleCharts(rec, r.res)) { R.need(230); R.h3(img.title); R.image(img.url, img.w, img.h, 200); }
       }
     }
@@ -3290,8 +3303,8 @@
       const n = crun && !crun.done ? Math.min(400, Math.max(8, Math.ceil(simDt / (isLiq() ? 0.2 : 0.05)))) : 8; // finer steps while a cycle is measured
       if (sim.two) { // large implicit steps; if the computer is too slow the clock runs slower instead of blocking the page
         const m = Math.min(crun && !crun.done ? 40 : 3, Math.max(1, Math.ceil(simDt / 2))), t0 = performance.now();
-        for (let i = 0; i < m && performance.now() - t0 < 40; i++) { sim.step(simDt / m); if (crun && !crun.done) { crun.tick(); if (crun.done) break; } }
-      } else for (let i = 0; i < n; i++) { sim.step(simDt / n); if (crun && !crun.done) { crun.tick(); if (crun.done) break; } }
+        for (let i = 0; i < m && performance.now() - t0 < 40; i++) { sim.step(simDt / m); if (crun && !crun.done) { tickCycle(); if (crun.done) break; } }
+      } else for (let i = 0; i < n; i++) { sim.step(simDt / n); if (crun && !crun.done) { tickCycle(); if (crun.done) break; } }
       if (crun && crun.done && !crun.shown) cycleEnd(); else sampleScope();
     }
     $('#clock').textContent = 't = ' + fmtTime(sim.t);
