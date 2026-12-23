@@ -1658,7 +1658,7 @@
       const D = e.t === "pipe" || e.t === "radiator" ? e.dmm / 1e3 : e.t === "lpart" ? e.dch / 1e3 : 0;
       if (D && e._Q) {
         const v = tubeState(e._Q, D, fl).v;
-        if (v > 3) w.push(`velocity ${v.toFixed(1)} m/s > 3 m/s (erosion, noise, pressure surges)`);
+        if (v > 3) w.push(`velocity ${v.toFixed(1)} m/s > 3 m/s (erosion, noise, pressure surges); ⌀${Math.ceil(D * 1e3 * Math.sqrt(v / 3))} mm would bring it below 3 m/s`);
       }
       e.warn = w.join("; ");
     }

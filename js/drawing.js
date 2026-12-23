@@ -178,5 +178,45 @@
     return [...elements.slice(0, i), rest, ...elements.slice(i)];
   }
 
-  Object.assign(G.VAC, { PartMove, insertPart });
+  // does p lie on the line h, but not at one of its ends?
+  function inside(h, p) {
+    const dx = h.x2 - h.x1, dy = h.y2 - h.y1, ax = p.x - h.x1, ay = p.y - h.y1, l2 = dx * dx + dy * dy, s = l2 ? (ax * dx + ay * dy) / l2 : 0;
+    return s > 1e-9 && s < 1 - 1e-9 && Math.abs(dx * ay - dy * ax) <= 1e-6 * l2;
+  }
+  // divides a connection or tube at p; returns the second piece. Tubes stay together as long as before
+  function split(h, p, newId) {
+    const rest = { id: newId(), t: h.t }, a = Math.hypot(p.x - h.x1, p.y - h.y1) / length(h);
+    for (const q of TYPES[h.t].params) if (h[q.k] !== undefined) rest[q.k] = h[q.k];
+    for (const k of ['name', 'part']) if (h[k]) rest[k] = h[k];
+    put(rest, 1, p); put(rest, 2, at(h, 2)); put(h, 2, p);
+    if (h.t === 'pipe') {
+      const l = h.lm; h.lm = +(l * a).toPrecision(4); rest.lm = +(l - h.lm).toPrecision(6);
+      Object.assign(rest, { K: 0, bend: 0, bends: undefined, ends: false });
+    }
+    return rest;
+  }
+
+  /* An end that is put on a connection or tube is joined to it there (a tee), as in circuit diagrams; two lines that only cross
+   * stay separate. parts: those just drawn or moved. over: a new connection also joins the ends it passes over; the piece
+   * between the two ends of a part is left out, so that the part lies in the line.
+   * Returns the new list, or null if nothing is joined. */
+  function joinTees(elements, parts, over, newId) {
+    const lines = e => e.t === 'wire' || e.t === 'pipe', mine = new Set(parts), before = new Set(shorted(elements)), keep = new Map(elements.map(e => [e, [e.x1, e.y1, e.x2, e.y2, e.lm]]));
+    let els = elements;
+    const cut = (h, p) => { const r = split(h, p, newId), i = els.indexOf(h) + 1; els = [...els.slice(0, i), r, ...els.slice(i)]; return r; };
+    for (const e of parts) for (const p of postsOf(e)) for (const h of els.filter(x => lines(x) && !mine.has(x) && inside(x, p))) cut(h, p);
+    if (over) for (const w of parts.filter(e => e.t === 'wire')) {
+      const pieces = [w], pts = elements.filter(e => !mine.has(e)).flatMap(e => postsOf(e));
+      for (const p of pts) { const h = pieces.find(x => inside(x, p)); if (h) pieces.push(cut(h, p)); }
+      const pair = (a, b) => [key(a.x, a.y), key(b.x, b.y)].sort().join();
+      const taken = new Set(elements.filter(e => !mine.has(e) && two(e)).map(e => pair(at(e, 1), at(e, 2))));
+      if (pieces.length > 1) els = els.filter(x => !pieces.includes(x) || !taken.has(pair(at(x, 1), at(x, 2))));
+    }
+    if (els === elements) return null;
+    if (shorted(els).every(e => before.has(e))) return els;
+    for (const [e, [a, b, c, d, l]] of keep) { e.x1 = a; e.y1 = b; e.x2 = c; e.y2 = d; if (l !== undefined) e.lm = l; } // it would bypass a part
+    return null;
+  }
+
+  Object.assign(G.VAC, { PartMove, insertPart, joinTees });
 })(typeof window !== 'undefined' ? window : globalThis);
