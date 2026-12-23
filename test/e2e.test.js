@@ -16,7 +16,9 @@ async function fresh(browser, ctxOpts = {}, keepTour = false) {
   const p = await ctx.newPage();
   p.errs = [];
   p.on('pageerror', e => p.errs.push('pageerror: ' + e.message));
-  p.on('console', m => { if (m.type() === 'error') p.errs.push('console: ' + m.text()); });
+  // Firefox reports a font that was still loading when the test reloads the page (0x804B0002, NS_BINDING_ABORTED); a font that is missing has another status
+  const aborted = /downloadable font: download failed .*status=2152398850 /;
+  p.on('console', m => { if (m.type() === 'error' && !aborted.test(m.text())) p.errs.push('console: ' + m.text()); });
   await p.goto(URL);
   await p.evaluate(k => { localStorage.clear(); if (!k) localStorage.setItem('vacsim.tour', '1'); }, keepTour);
   await p.reload();
