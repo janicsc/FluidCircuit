@@ -4,6 +4,7 @@ import { bendK, bendsOf, parseBends, GAUGES, MATERIALS, P, SPECS, TYPES, opening
 import { CURVES, curveS, curveText, flowCurve, parseCurve, readCurve } from './curves.ts';
 import { PATM, clamp, fmtBar, fmtBarG, fmtC, fmtG, fmtLmin, fmtNum, fmtP, fmtQ, fmtSlm, fmtT, fmtTime, fmtW, timerText } from './format.ts';
 import { GASES, colebrook, flowRegime, fricF, gFU, gasTube, isoQ, knudsenC, kvQ, massFlux, orificeC, rarefaction, regimeOf, slm, slmOf, tubeC } from './gas-flow.ts';
+import { lineFlows } from './line-flow.ts';
 import { solveLinear } from './linear.ts';
 import { SOLIDS, channelHA, kvFlow, liqKv, liquidThermal, nuTube, tubeDp, tubeQ } from './liquid.ts';
 import { DOMAINS, modelOf } from './network.ts';
@@ -21,7 +22,7 @@ const VAC = {
   // connection points, 3/2 valve
   postsOf, middle, shares,
   // simulation
-  Sim, DOMAINS, modelOf, solveLinear, liquidThermal, phase, phCount,
+  Sim, DOMAINS, modelOf, lineFlows, solveLinear, liquidThermal, phase, phCount,
   simOf, runCycle, steadyState, CycleRun, cycleFromNames, sensorOf, switchable, targetOf,
   // flow and heat transfer
   gasTube, isoQ, kvQ, massFlux, tubeC, orificeC, knudsenC, flowRegime, gFU, rarefaction, slm, slmOf,

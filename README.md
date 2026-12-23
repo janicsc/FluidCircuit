@@ -208,6 +208,7 @@ node test/check-links.test.mjs   # no links to Claude conversations in files, co
 node test/open-pr.test.mjs       # when a workflow opens a pull request, and with which text
 node test/physics.test.js
 node test/drawing.test.js          # moving parts with their lines, inserting parts into tubes
+node test/line-flow.test.js        # flow through connections and leads, shown as moving dots
 node test/circuit-file.test.js     # files from outside: invalid or manipulated content
 node test/share-link.test.js     # links that were sent earlier still open
 node test/liquid.test.js
