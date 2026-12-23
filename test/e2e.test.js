@@ -543,6 +543,11 @@ const KV = {
     await p.keyboard.press('o'); await p.waitForTimeout(300);
     ok(await p.isVisible('#info-edit') && await p.$$eval('#info-edit input', x => x.length) > 0, 'the selected element’s values are editable in the side panel');
     for (let i = 0; i < 20; i++) { await p.keyboard.press('ArrowRight'); if (/^Pipe.*3 m/.test(await p.textContent('#sr'))) break; }
+    ok(await p.evaluate(() => { // without waiting for the next refresh of the panel
+      const key = k => document.querySelector('#cv').dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true }));
+      key('ArrowRight'); const other = !document.querySelector('#i_lm'); key('ArrowLeft');
+      return other && document.querySelector('#i_lm').value === '3';
+    }), 'the side panel follows the arrow keys at once');
     await p.fill('#i_lm', '5'); await p.press('#i_lm', 'Enter');
     ok(await p.evaluate(() => vacsim.sim.elements.some(e => e.t === 'pipe' && e.lm === 5)), 'side panel: new length applied on Enter');
     await p.fill('#i_lm', 'x'); await p.press('#i_lm', 'Enter');

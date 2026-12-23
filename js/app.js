@@ -1349,6 +1349,7 @@
       } else if (arrows[k] && list.length) {
         const i = list.indexOf(cur), nx = list[(i + (k === 'ArrowRight' || k === 'ArrowDown' ? 1 : -1) + list.length + (i < 0 ? 1 : 0)) % list.length];
         selection = new Set([nx]); say(describe(nx) + ` (${list.indexOf(nx) + 1} of ${list.length})`);
+        updateInfo(); // at once: a value typed right away must not go to the part selected before
       } else if (k === 'Enter' && cur) { ev.preventDefault(); openEdit(cur); }
       else if ((k === 'o' || k === 'O') && cur && canToggle(cur)) { toggle(cur); say(describe(cur)); }
       else done = false;
