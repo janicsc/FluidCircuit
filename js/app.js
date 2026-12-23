@@ -204,6 +204,7 @@
     const e = { id: nextId++, t: preset.t, x1, y1, x2, y2 };
     for (const p of T.params) e[p.k] = p.def;
     Object.assign(e, icon ? {} : usual(preset.t), preset.p || {});
+    if (preset.id === 'bottle' && !icon && !sim.elements.some(x => TYPES[x.t].pump && x.t !== 'fan')) e.p = 7013; // compressed air; beside a vacuum pump it is for venting
     return e;
   }
   function geom(e) {
@@ -917,7 +918,7 @@
   const scope = { traces: [], refs: [], logT: false, last: -1, hx: null };
   const byMass = () => VAC.phase.massFlow(sim); // two-phase circuits: flow in g/s
   const flowText = e => (byMass() ? VAC.fmtG(e._m || 0) : isLiq() ? fmtLmin(e._Q || 0) : gasFlow(VAC.slmOf(e._Q || 0, sim.ctx)));
-  const gasFlow = v => (VAC.pressUnit() === 'Pa(g)' ? fmtNum(v * 0.06) + ' m³/h' : VAC.fmtSlm(v, sim.ctx.gas && sim.ctx.gas.T)); // standard volume
+  const gasFlow = v => (VAC.pressUnit() === 'Pa(g)' ? fmtNum(v * 0.06) + ' m³/h' : VAC.fmtSlm(gaugeUnit() && Math.abs(v) < 1e-6 ? 0 : v, sim.ctx.gas && sim.ctx.gas.T)); // standard volume; rounding is no flow
   function traceUnit(e) {
     if (e.t === 'cyl') return 'mm';
     if (sim.two && TYPES[e.t].only === 'phase') return e.t === 'evaporator' ? '°C' : e.t === 'receiver' ? 'bar' : 'g/s';
@@ -1185,10 +1186,11 @@
     } else {
       rows.push(['Pressure', fmtP(pa)]);
       if (e.t === 'source' && sim.net) { const net = netFlow(sim, e); rows.push(gasFlowRow(net >= 0 ? 'Supplied flow' : 'Returned flow', Math.abs(net))); if (gaugeUnit()) rows[rows.length - 1][0] = net >= 0 ? 'Supplied flow' : 'Returned flow'; }
-      if (e.t === 'gauge') { rows.push(['Reading', T.read(e, pa, sim.ctx).txt]); const tm = T.timer(e, sim.ctx); if (tm) rows.push(['Cycle timer', tm.slice(2)]); }
+      if (e.t === 'gauge') { const txt = T.read(e, pa, sim.ctx).txt; if (txt !== fmtP(pa)) rows.push(['Reading', txt]); const tm = T.timer(e, sim.ctx); if (tm) rows.push(['Cycle timer', tm.slice(2)]); }
       else if (T.flow && e.t !== 'chamber') rows.push(gasFlowRow(T.pump ? 'Pumped' : 'Gas flow', Math.abs(Q)));
     }
     if (sim.two && sim._st) { if (T.n === 2 && T.two) rows.push(...VAC.phase.infoTwo(e, pa, pb, sim)); else if (T.info1) rows.push(...T.info1(e, sim._st[e._n[0]])); } else if (T.info && !(isLiq() && T.n === 1)) { const c = sim.ctx, M = VAC.modelOf(T, c); rows.push(...M.info(e, pa, pb, Q, c)); }
+    if (gaugeUnit() && !isLiq() && T.n === 2 && T.flow && !T.pump && !['wire', 'lflow'].includes(e.t)) rows.push(['Δp', VAC.fmtGasDp(Math.abs(pa - pb))]);
     if (gaugeUnit() && !isLiq()) { const i = rows.findIndex(r => r[0] === 'Flow'), j = rows.findLastIndex(r => r[0] === 'Flow'); if (j > i) rows.splice(j, 1); } // pipes and valves list it themselves too
     if (e.t !== 'wire') { const st = stateText(e._n ? e._n[0] : 0); if (st) rows.push(['State of substance', st]); }
     if (e.t === 'lpart') { const i = rows.findIndex(r => r[0] === 'Part temperature'); if (i > 0) rows.unshift(...rows.splice(i, 1)); } // what one looks for first
@@ -1455,6 +1457,7 @@
     [/ice is not/, 'Raise the pressure or the temperature at this point.'],
     [/vapour in the pump/, 'Raise the suction pressure or keep the liquid colder.'],
     [/last point of the pump curve/, 'Add points at higher pressure from the datasheet, or reduce the resistance of the circuit.'],
+    [/slows the flow/, 'Leave the pump out, feed it from an open tank instead of a supply under pressure, or choose one with a larger max. flow.'],
     [/NPSH/, 'Place the pump lower or closer to the tank, use a wider / shorter suction line, or raise the suction pressure.'],
     [/velocity/, 'Use a larger inner diameter or less flow; aim for 1–3 m/s in hoses.'],
     [/fore-vacuum too high|backing pressure above critical/, 'Use a larger backing pump or a wider / shorter foreline, or wait until the backing pump has pumped down.'],
@@ -1465,7 +1468,8 @@
   let tipAt = null; // last pointer position on the canvas, for the hover tooltip
   // readings for experts, folded away under the others
   const EXPERT = new Set(['Reynolds', 'Heat transfer coefficient h', 'Heat transfer U·A', 'Time constant', 'State of substance', 'Mean free path', 'Head', 'Suction head available (NPSH)']);
-  const expert = ([k]) => EXPERT.has(k) && !(k === 'State of substance' && sim.two);
+  const VACUUM = new Set(['Regime', 'Conductance', 'Conductance Q/Δp']); // of interest in vacuum circuits only
+  const expert = ([k]) => (EXPERT.has(k) || (VACUUM.has(k) && gaugeUnit())) && !(k === 'State of substance' && sim.two);
   const rowsHtml = rows => '<table>' + rows.map(([k, v]) => `<tr><td>${esc(k)}</td><td>${esc(v)}</td></tr>`).join('') + '</table>';
   function liveHtml(e, rows) {
     return `<h4>${esc(elName(e))}</h4>` + (e.name && e.name !== typeName(e) ? `<p class="d">${esc(typeName(e))}</p>` : '') + (e.part ? `<p class="d">Part: ${esc(e.part)}</p>` : '') +

@@ -1077,6 +1077,9 @@ const KV = {
       await p.mouse.move(...c[0]); await p.mouse.down(); await p.mouse.move(...c[1], { steps: 4 }); await p.mouse.up(); await p.keyboard.press('Escape'); };
     await put('bottle', 8, 10, 8, 6); await put('orifice', 8, 10, 14, 10); await put('atm', 14, 10, 18, 10);
     await p.evaluate(() => { vacsim.sim.elements.find(e => e.t === 'orifice').dia = 2; });
+    ok(await p.evaluate(() => vacsim.sim.elements[0].p) === 7013, 'a gas supply without a vacuum pump starts at 6 bar(g)');
+    await info('orifice'); await p.waitForTimeout(300);
+    ok(/Δp\s*6.00 bar/.test(await p.innerText('#info')) && !/Conductance/.test(await p.innerText('#info')), 'compressed air: Δp is listed, the conductance is folded away');
     ok(await p.textContent('#legend .unit') === 'bar(g)', 'any pressure above the atmosphere without a vacuum pump is shown in bar(g)');
     await menuItem(p, 'Options', 'mbar absolute'); await p.waitForTimeout(150);
     await info('source'); await p.fill('#i_p', '7 bar'); await p.press('#i_p', 'Enter'); await p.waitForTimeout(400);

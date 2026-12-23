@@ -35,6 +35,7 @@
     const [m, ex] = x.toExponential(1).split("e");
     return m + "·10" + supNum(ex) + " " + unit;
   }
+  var fmtGasDp = (d) => unit === "bar(g)" || unit === "mbar" ? fmtBar(d / 1e3) : fmtNum(d / PRESS_UNITS[unit].f) + " " + unit.replace("(g)", "");
   var fmtC = (c) => fmtNum(c) + " l/s";
   var fmtQ = (q) => fmtNum(q) + " mbar·l/s";
   var fmtSlm = (v, T = 293.15) => {
@@ -450,7 +451,7 @@
     return [
       ["Regime", r.regime],
       ["Conductance Q/Δp", fmtC(dp > 0 ? Math.abs(r.Q) / dp : 0)],
-      ["Gas velocity", fmtNum(r.v) + " m/s"],
+      ["Gas velocity", fmtNum(Math.abs(r.v) < 1e-6 ? 0 : r.v) + " m/s"],
       ["Reynolds", fmtNum(r.Re)],
       ["Flow", fmtNum(slm(r.Q, ctx)) + " sl/min"]
     ];
@@ -624,7 +625,7 @@
       return [
         ["Conductance", fmtC(this.C(e, pa, pb, ctx))],
         ["p₂/p₁", fmtNum(hi > 0 ? lo / hi : 1)],
-        ["Regime", flowRegime(e.dia / 10, (pa + pb) / 2) + (hi > 0 && lo / hi < 0.528 && e.dia / 10 * hi > 0.6 ? ", choked" : "")]
+        ["Regime", flowRegime(e.dia / 10, (pa + pb) / 2).replace(" (laminar)", "") + (hi > 0 && lo / hi < 0.528 && e.dia / 10 * hi > 0.6 ? ", choked" : "")]
       ];
     }
   };
@@ -1656,6 +1657,7 @@
       if (e.t === "lpart" && e.P > 0 && !(Math.abs(e._Q || 0) > 1e-7)) w.push("no flow through this part, so it keeps heating up");
       const cw = e.t === "lpump" && curveWarn(e, nodes[e._n[1]].p - nodes[e._n[0]].p, fl.rho);
       if (cw) w.push(cw);
+      if (e.t === "lpump" && e.on && e.kind !== "positive" && nodes[e._n[0]].p - nodes[e._n[1]].p > 0.02) w.push("the pressure before the pump alone drives more than its max. flow: the pump slows the flow instead of raising the pressure");
       if (u2.sat && e._n.some((i) => nodes[i].T < u2.d.Tt)) w.push(`below the freezing point (${fmtNum(u2.d.Tt)} °C) – solid state is not calculated`);
       const D = e.t === "pipe" || e.t === "radiator" ? e.dmm / 1e3 : e.t === "lpart" ? e.dch / 1e3 : 0;
       if (D && e._Q) {
@@ -2478,10 +2480,10 @@
   ];
   var value = (e) => e.spec === "iso" ? `C ${fmtNum(e.C)}` : e.spec === "cv" ? `Cv ${fmtNum(e.Cv)}` : e.spec === "dia" ? `⌀${fmtNum(e.deq)} mm` : `Kv ${fmtNum(e.Kv)}`;
   var gauge2 = (p) => Math.max(p - PATM, 0);
-  function selfActing(name, params, desc, x, own) {
+  function selfActing(name, params, desc, x, own, open = () => "") {
     const state = (e, p1, p2) => {
       const f = p1 > p2 ? x(e, p1, p2) : 0;
-      return [["State", f <= 0 ? "closed" : f >= 1 ? "fully open" : `${Math.max(1, Math.round(f * 100))} % open`]];
+      return [["State", f <= 0 ? "closed" : f >= 1 ? "fully open" + open(e, p1) : `${Math.max(1, Math.round(f * 100))} % open`]];
     };
     const bar = (p) => p * 1e3 + PATM;
     return {
@@ -2522,7 +2524,8 @@
     ],
     "Pressure regulator (reducing valve): throttles so that the pressure at its outlet stays at the set value, as long as the inlet pressure is higher. Does not relieve: a pressure above the set value stays until the fluid is used.",
     (e, _, p2) => clamp((e.pset - p2) / Math.max(e.droop, 1), 0, 1),
-    { label: (e, liq) => "→ " + (liq ? fmtBarG((e.pset - PATM) / 1e3) : fmtP(e.pset)) }
+    { label: (e, liq) => "→ " + (liq ? fmtBarG((e.pset - PATM) / 1e3) : fmtP(e.pset)) },
+    (e, p1) => p1 < e.pset ? ", the inlet pressure is below the set value" : ""
   );
   TYPES.relief = selfActing(
     "Relief valve",
@@ -3850,7 +3853,8 @@
     fmtSlm,
     fmtT,
     fmtW,
-    fmtG
+    fmtG,
+    fmtGasDp
   };
   globalThis.VAC = VAC;
 })();

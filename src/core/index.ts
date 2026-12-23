@@ -2,7 +2,7 @@
  * js/substance-data.js has to be loaded before. */
 import { bendK, bendsOf, parseBends, GAUGES, MATERIALS, P, SPECS, TYPES, opening } from './elements.ts';
 import { CURVES, curveS, curveText, flowCurve, parseCurve, readCurve } from './curves.ts';
-import { PATM, PRESS_UNITS, clamp, fmtBar, fmtBarG, fmtC, fmtG, fmtLmin, fmtNum, fmtP, fmtQ, fmtSlm, fmtT, fmtTime, fmtW, fromPress, pressUnit, setPressUnit, timerText, toPress } from './format.ts';
+import { PATM, PRESS_UNITS, clamp, fmtBar, fmtBarG, fmtC, fmtG, fmtGasDp, fmtLmin, fmtNum, fmtP, fmtQ, fmtSlm, fmtT, fmtTime, fmtW, fromPress, pressUnit, setPressUnit, timerText, toPress } from './format.ts';
 import { GASES, colebrook, flowRegime, fricF, gFU, gasTube, isoQ, knudsenC, kvQ, massFlux, orificeC, rarefaction, regimeOf, slm, slmOf, tubeC } from './gas-flow.ts';
 import './control.ts';
 import './fan.ts';
@@ -35,7 +35,7 @@ const VAC = {
   SUBSTANCES, GASES, FLUIDS, CUSTOM, psat, tsat, hvap, satProp, stateAt, liquidAt, gasAt, circuitPhase, canPhase, offReason, migrateEl, docSubstance,
   hasPh, satPh, statePh, entropyPh, hPs, hPT,
   // formatting
-  PATM, PRESS_UNITS, pressUnit, setPressUnit, toPress, fromPress, clamp, timerText, fmtNum, fmtP, fmtC, fmtQ, fmtTime, fmtBar, fmtBarG, fmtLmin, fmtSlm, fmtT, fmtW, fmtG,
+  PATM, PRESS_UNITS, pressUnit, setPressUnit, toPress, fromPress, clamp, timerText, fmtNum, fmtP, fmtC, fmtQ, fmtTime, fmtBar, fmtBarG, fmtLmin, fmtSlm, fmtT, fmtW, fmtG, fmtGasDp,
 };
 export type Vac = typeof VAC;
 (globalThis as unknown as { VAC: Vac }).VAC = VAC;

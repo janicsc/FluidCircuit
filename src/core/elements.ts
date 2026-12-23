@@ -85,7 +85,7 @@ TYPES.pipe = pipe;
 function tubeInfo(r: TubeFlow, pa: number, pb: number, ctx: Ctx): Rows {
   const dp = Math.abs(pa - pb);
   return [['Regime', r.regime], ['Conductance Q/Δp', fmtC(dp > 0 ? Math.abs(r.Q) / dp : 0)],
-    ['Gas velocity', fmtNum(r.v) + ' m/s'], ['Reynolds', fmtNum(r.Re)], ['Flow', fmtNum(slm(r.Q, ctx)) + ' sl/min']];
+    ['Gas velocity', fmtNum(Math.abs(r.v) < 1e-6 ? 0 : r.v) + ' m/s'], ['Reynolds', fmtNum(r.Re)], ['Flow', fmtNum(slm(r.Q, ctx)) + ' sl/min']];
 }
 
 export const valve: TwoPort & {
@@ -205,7 +205,7 @@ export const orifice: TwoPort & {
   info(e, pa, pb, Q, ctx) {
     const hi = Math.max(pa, pb), lo = Math.min(pa, pb);
     return [['Conductance', fmtC(this.C(e, pa, pb, ctx))], ['p₂/p₁', fmtNum(hi > 0 ? lo / hi : 1)],
-      ['Regime', flowRegime(e.dia / 10, (pa + pb) / 2) + (hi > 0 && lo / hi < 0.528 && e.dia / 10 * hi > 0.6 ? ', choked' : '')]];
+      ['Regime', flowRegime(e.dia / 10, (pa + pb) / 2).replace(' (laminar)', '') + (hi > 0 && lo / hi < 0.528 && e.dia / 10 * hi > 0.6 ? ', choked' : '')]];
   },
 };
 TYPES.orifice = orifice;

@@ -16,10 +16,10 @@ const flowData = (Kv: number, C: number): Param[] => [P('spec', 'Flow data (full
 const value = (e: El) => (e.spec === 'iso' ? `C ${fmtNum(e.C)}` : e.spec === 'cv' ? `Cv ${fmtNum(e.Cv)}` : e.spec === 'dia' ? `⌀${fmtNum(e.deq)} mm` : `Kv ${fmtNum(e.Kv)}`);
 const gauge = (p: number) => Math.max(p - PATM, 0); // mbar above the atmosphere
 
-function selfActing(name: string, params: Param[], desc: string, x: Opens, own: Pick<TwoPort, 'label'>): TwoPort {
+function selfActing(name: string, params: Param[], desc: string, x: Opens, own: Pick<TwoPort, 'label'>, open: (e: El, p1: number) => string = () => ''): TwoPort {
   const state = (e: El, p1: number, p2: number): Rows => {
     const f = p1 > p2 ? x(e, p1, p2) : 0;
-    return [['State', f <= 0 ? 'closed' : f >= 1 ? 'fully open' : `${Math.max(1, Math.round(f * 100))} % open`]];
+    return [['State', f <= 0 ? 'closed' : f >= 1 ? 'fully open' + open(e, p1) : `${Math.max(1, Math.round(f * 100))} % open`]];
   };
   const bar = (p: number) => p * 1000 + PATM;
   return {
@@ -42,7 +42,8 @@ TYPES.check = selfActing('Check valve', [P('pcr', 'Opens at Δp', 'mbar', 50, { 
 TYPES.regulator = selfActing('Pressure regulator', [P('pset', 'Outlet pressure', 'mbar', 4013, { press: true }),
   P('droop', 'Pressure drop until fully open', 'mbar', 200, { hint: 'The outlet pressure falls below the set value as the flow rises. This much below it the regulator is fully open (droop in the flow diagram of the datasheet).' }), ...flowData(1, 4)],
   'Pressure regulator (reducing valve): throttles so that the pressure at its outlet stays at the set value, as long as the inlet pressure is higher. Does not relieve: a pressure above the set value stays until the fluid is used.',
-  (e, _, p2) => clamp((e.pset - p2) / Math.max(e.droop, 1), 0, 1), { label: (e, liq) => '→ ' + (liq ? fmtBarG((e.pset - PATM) / 1000) : fmtP(e.pset)) });
+  (e, _, p2) => clamp((e.pset - p2) / Math.max(e.droop, 1), 0, 1), { label: (e, liq) => '→ ' + (liq ? fmtBarG((e.pset - PATM) / 1000) : fmtP(e.pset)) },
+  (e, p1) => (p1 < e.pset ? ', the inlet pressure is below the set value' : ''));
 
 TYPES.relief = selfActing('Relief valve', [P('pset', 'Opens at an inlet pressure of', 'mbar', 7013, { press: true }), ...flowData(2, 8)],
   'Relief or safety valve: closed below the set pressure at its inlet, fully open 10 % (gauge) above it. Connect its outlet to the atmosphere, the tank or the suction side.',

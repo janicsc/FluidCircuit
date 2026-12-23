@@ -32,6 +32,10 @@ for (const sub of ['air', 'water']) {
   ok(near(p0, 4000, 1e-3) && p1 < p0 && p1 > 3800 && p2 < 3800, `${sub}: outlet pressure ${p0.toFixed(0)} mbar without flow, ${p1.toFixed(0)} with a small consumer, ${p2.toFixed(0)} with one that is too large`);
 }
 { const s = sim('air', [src(0, 3000), E('regulator', 0, 4, { pset: 4000 }), E('chamber', 4, 4, { V: 2, p0: 1013 })], run); ok(near(s.nodeP(s.elements[2]), 3000, 1e-3), 'supply below the set pressure: the regulator stays open'); }
+{ // a pump behind a supply under pressure only slows the flow
+  const warn = p => get(sim('water', [src(0, p), E('lpump', 0, 4, { H0: 10, Qmax: 20 }), E('pipe', 4, 8, { dmm: 10, lm: 1 }), src(8, PATM)], run), 'lpump').warn;
+  ok(/slows the flow/.test(warn(5013)) && !/slows/.test(warn(PATM)), 'a centrifugal pump behind a supply of 4 bar(g) warns that it slows the flow, at an open tank it does not');
+}
 // ---- Relief valve
 {
   const at = q => { const s = sim('water', [src(0, PATM), E('lpump', 0, 4, { kind: 'positive', Qset: q, prelief: 50 }), E('relief', 4, 8, { pset: 6013.25, Kv: 2 }), src(8, PATM)], run); return [s.nodeP(s.elements[1], 1), get(s, 'relief')._Q * 60]; };

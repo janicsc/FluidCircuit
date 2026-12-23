@@ -36,6 +36,8 @@ export function fmtP(p: number) {
   const [m, ex] = x.toExponential(1).split('e');
   return m + '·10' + supNum(ex) + ' ' + unit;
 }
+/** Difference of two gas pressures (mbar) in the unit of the readings */
+export const fmtGasDp = (d: number) => (unit === 'bar(g)' || unit === 'mbar' ? fmtBar(d / 1000) : fmtNum(d / PRESS_UNITS[unit].f) + ' ' + unit.replace('(g)', ''));
 export const fmtC = (c: number) => fmtNum(c) + ' l/s';
 export const fmtQ = (q: number) => fmtNum(q) + ' mbar·l/s';
 // gas flow given in sl/min (20 °C, 1013 mbar); below 0.01 sl/min as throughput in mbar·l/s at the gas temperature T [K]
