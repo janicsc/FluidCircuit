@@ -1,12 +1,13 @@
-/* Control cabinet: the light surface holds everything you operate, the dark screens show what the simulation
- * reports (circuit, scope, clock, live values). Panel greys after RAL 7035, ink after RAL 7016. */
+/* Control cabinet: the grey surface holds everything you operate, the screens show what the simulation
+ * reports (circuit, scope, clock, live values): white in light mode, nearly black in dark mode. Panel greys after RAL 7035, ink after RAL 7016. */
 :root{color-scheme:light dark;
   --cabinet:#d5d9d7;--plate:#f3f5f4;--line:#a7b0ae;--rule:#bcc4c2;--ink:#1c2528;--dim:#445054;--acc:#0b5c73;--acc-t:#0b5c73;--acc-h:#084a5d;--hover:#e2ebeb;--warn:#a3201a;--sheet:#e6e9e8;
-  --screen:#101a1e;--s-ink:#e4ebea;--s-dim:#9fb0b2;--s-line:#2b3a40;--s-acc:#46c8ff;--s-warn:#ff8375;
+  --screen:#fff;--s-ink:#1c2528;--s-dim:#4c595e;--s-line:#e6eceb;--s-frame:#a7b0ae;--s-acc:#0a6fb8;
   --gap:8px;--r:4px;--num:"IBM Plex Mono",monospace}
-/* dark system setting: the same cabinet in anthracite (RAL 7016); the screens stay as they are, darker than the panel */
+/* dark system setting: the same cabinet in anthracite (RAL 7016), the screens darker than the panel. Canvas colours: DARK and LIGHT in js/app.js */
 @media(prefers-color-scheme:dark){:root{
-  --cabinet:#2c3438;--plate:#3a4449;--line:#64727a;--rule:#4a565b;--ink:#e8edec;--dim:#b2bec1;--acc:#17718c;--acc-t:#86d6ec;--acc-h:#12607a;--hover:#46525a;--warn:#ff9d90;--sheet:#333c41}}
+  --cabinet:#2c3438;--plate:#3a4449;--line:#64727a;--rule:#4a565b;--ink:#e8edec;--dim:#b2bec1;--acc:#17718c;--acc-t:#86d6ec;--acc-h:#12607a;--hover:#46525a;--warn:#ff9d90;--sheet:#333c41;
+  --screen:#101a1e;--s-ink:#e4ebea;--s-dim:#9fb0b2;--s-line:#2b3a40;--s-frame:#53666d;--s-acc:#46c8ff}}
 *{box-sizing:border-box;min-width:0}
 [hidden]{display:none!important}
 html,body{height:100%}
@@ -92,10 +93,10 @@ kbd{color:var(--dim);font:inherit;font-size:13px}
 /* the colour scale stands upright like a manometer; the pointers are the curves of the scope */
 #legend{position:absolute;right:10px;top:72px;bottom:20px;width:66px;pointer-events:none;color:var(--s-dim);font-size:13px;line-height:1}
 #legend .unit{position:absolute;right:0;top:-22px}
-#legend .bar{position:absolute;left:12px;top:0;bottom:0;width:8px;border-radius:2px;background:linear-gradient(hsl(0 85% 58%),hsl(45 85% 58%),hsl(90 85% 58%),hsl(135 85% 58%),hsl(180 85% 58%),hsl(225 85% 58%),hsl(270 85% 58%))}
+#legend .bar{position:absolute;left:12px;top:0;bottom:0;width:8px;border-radius:2px}
 #legend .ticks span{position:absolute;left:26px;transform:translateY(-50%);white-space:nowrap}
 #legend .ptr i{position:absolute;left:0;width:10px;height:12px;margin-top:-6px;clip-path:polygon(0 0,100% 50%,0 100%)}
-#tip{position:absolute;z-index:5;pointer-events:none;background:var(--plate);color:var(--ink);border-radius:var(--r);padding:6px 10px;font-size:14px;max-width:290px;box-shadow:0 6px 18px #0008}
+#tip{position:absolute;z-index:5;pointer-events:none;background:var(--plate);color:var(--ink);border:1px solid var(--line);border-radius:var(--r);padding:6px 10px;font-size:14px;max-width:290px;box-shadow:0 6px 18px #0004}
 #tip h4{margin:0 0 2px;font-size:15px}
 #tip table{border-collapse:collapse}
 #tip td{padding:0}
@@ -111,7 +112,7 @@ kbd{color:var(--dim);font:inherit;font-size:13px}
 .shead{display:flex;gap:14px;align-items:center;padding:6px 10px 4px 12px;font-size:14px;color:var(--s-dim)}
 #s-title{flex:1;color:var(--s-ink)}
 .shead label{display:flex;align-items:center;gap:6px}
-.shead button{min-height:26px;padding:1px 10px;font-size:14px;background:none;color:var(--s-ink);border-color:#53666d}
+.shead button{min-height:26px;padding:1px 10px;font-size:14px;background:none;color:var(--s-ink);border-color:var(--s-frame)}
 .shead button:hover{background:var(--s-line);border-color:var(--s-acc)}
 .shead :focus-visible{outline-color:var(--s-acc)}
 #sc{flex:1;width:100%;min-height:0}
@@ -224,7 +225,7 @@ dialog .ogl select{width:auto}
 .st{align-items:baseline;justify-content:space-between}
 
 /* ---- Messages and tour ---- */
-#toast{position:fixed;left:50%;bottom:calc(clamp(220px,29vh,330px) + 18px);transform:translate(-50%,12px);background:var(--plate);color:var(--ink);padding:8px 10px 8px 16px;border-radius:var(--r);box-shadow:0 8px 28px #000a;opacity:0;pointer-events:none;display:flex;align-items:center;gap:14px;transition:opacity .2s ease-out,transform .2s ease-out;z-index:50}
+#toast{position:fixed;left:50%;bottom:calc(clamp(220px,29vh,330px) + 18px);transform:translate(-50%,12px);background:var(--plate);color:var(--ink);padding:8px 10px 8px 16px;border-radius:var(--r);border:1px solid var(--line);box-shadow:0 8px 28px #0005;opacity:0;pointer-events:none;display:flex;align-items:center;gap:14px;transition:opacity .2s ease-out,transform .2s ease-out;z-index:50}
 #toast.show{opacity:1;transform:translate(-50%,0);pointer-events:auto}
 #toast button{min-height:30px;padding:2px 12px;border-color:var(--acc-t);color:var(--acc-t);background:none;font-weight:650}
 #toast button:hover{background:var(--acc);color:#fff}
