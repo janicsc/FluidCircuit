@@ -7,9 +7,9 @@
     "prepare": "git config core.hooksPath .githooks || echo no git repository",
     "build": "node build.mjs",
     "typecheck": "tsc -p tsconfig.json",
-    "test": "npm run typecheck && node test/build.test.mjs && npm run test:calc && npm run test:e2e",
-    "test:calc": "node test/check-links.test.mjs && node test/open-pr.test.mjs && node test/physics.test.js && node test/circuit-file.test.js && node test/drawing.test.js && node test/valve.test.js && node test/bends.test.js && node test/three-way.test.js && node test/line-flow.test.js && node test/share-link.test.js && node test/liquid.test.js && node test/control.test.js && node test/substances.test.js && node test/refrigeration.test.js && node test/validation.test.js && node test/experiments.test.js",
-    "test:e2e": "node test/e2e.test.js && node test/walkthrough.test.js && node test/guidelines.test.js"
+    "test": "npm run typecheck && npm run test:calc && npm run test:e2e",
+    "test:calc": "node test/run.mjs calc",
+    "test:e2e": "node test/run.mjs browser"
   },
   "devDependencies": {
     "esbuild": "0.28.2",
