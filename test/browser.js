@@ -3,4 +3,6 @@
 const pw = require('playwright');
 const name = process.env.BROWSER || 'chromium';
 if (!['chromium', 'firefox', 'webkit'].includes(name)) throw new Error(`BROWSER=${name}: use chromium, firefox or webkit`);
-module.exports = { name, browserType: pw[name] };
+// Firefox reports a font as failed when a reload interrupts its download (NS_BINDING_ABORTED). A font that is missing has another status.
+const interrupted = text => /downloadable font: download failed .*status=2152398850\b/.test(text);
+module.exports = { name, browserType: pw[name], interrupted };

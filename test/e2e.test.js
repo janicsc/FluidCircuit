@@ -4,7 +4,7 @@
 // textbook formulas (Leybold 2.36, Kv definition IEC 60534) or the headless engine, which is
 // itself validated in validation.test.js.
 const path = require('path');
-const { browserType, name: engine } = require('./browser.js');
+const { browserType, name: engine, interrupted } = require('./browser.js');
 const URL = process.env.E2E_URL || 'file://' + path.resolve(__dirname, '..', 'index.html'); // E2E_URL: test a bundled copy
 
 let fails = 0, n = 0;
@@ -16,9 +16,7 @@ async function fresh(browser, ctxOpts = {}, keepTour = false) {
   const p = await ctx.newPage();
   p.errs = [];
   p.on('pageerror', e => p.errs.push('pageerror: ' + e.message));
-  // Firefox reports a font that was still loading when the test reloads the page (0x804B0002, NS_BINDING_ABORTED); a font that is missing has another status
-  const aborted = /downloadable font: download failed .*status=2152398850 /;
-  p.on('console', m => { if (m.type() === 'error' && !aborted.test(m.text())) p.errs.push('console: ' + m.text()); });
+  p.on('console', m => { if (m.type() === 'error' && !interrupted(m.text())) p.errs.push('console: ' + m.text()); });
   await p.goto(URL);
   if (!keepTour) { // a new context is a first visit already; a reload could come after the tour was offered
     await p.evaluate(() => { localStorage.clear(); localStorage.setItem('vacsim.tour', '1'); });
@@ -1048,6 +1046,42 @@ const KV = {
     }
     ok(!cut.length, 'the top bar with the logo fits from 1100 px window width' + (cut.length ? ' – cut off at ' + cut.join(', ') : ''));
     await p.setViewportSize({ width: 1400, height: 900 });
+    // description and cycle of an example go with its parts, and come back with undo
+    const doc = () => p.evaluate(() => [document.querySelector('#notes').textContent.length > 0, vacsim.sim.cycle.steps.length].join());
+    const full = await doc();
+    await p.focus('#cv'); await p.keyboard.press('Control+a'); await p.keyboard.press('Delete');
+    const gone = await doc();
+    await p.keyboard.press('Control+z');
+    const back = await doc();
+    await p.keyboard.press('Control+y');
+    ok(full === 'true,3' && gone === 'false,0' && back === full && await doc() === gone, `description and cycle go with the parts of an example, undo and redo included (${full} / ${gone} / ${back})`);
+    // states saved before that: an own circuit with the text and the steps of the vacuum example, unchanged or changed by the user
+    const saved = async change => {
+      const q = await fresh(browser);
+      await q.evaluate(ch => {
+        const ex = VAC_EXAMPLES[0], src = (id, x, name) => ({ id, t: 'source', x1: x, y1: 160, x2: x, y2: 96, p: 2000, T: 20, name });
+        const d = { sub: 'water', sel: 'auto', custom: null, Tamb: 20, notes: ex.name + ' — ' + ex.notes, cycle: VAC.cycleFromNames(ex.cycle, ex.els.map((e, i) => ({ name: e.name, id: i + 1 }))), traces: [],
+          elements: [src(101, 96, 'Supply'), { id: 102, t: 'wire', x1: 96, y1: 160, x2: 288, y2: 160 }, src(103, 288, 'Return')] };
+        if (ch === 'notes') d.notes += ' My remark.';
+        if (ch === 'name') d.cycle.steps[2].name = 'Leak test';
+        if (ch === 'value') d.cycle.steps[0].until.v = 40;
+        if (ch === 'time') d.cycle.steps[2].until.s = 60;
+        if (ch === 'step') d.cycle.steps.push({ name: 'Wait', set: [], until: { kind: 'time', s: 5 } });
+        if (ch === 'empty') d.elements = [];
+        window.addEventListener('pagehide', () => localStorage.setItem('vacsim.v3', JSON.stringify({ v: 3, speed: 1, doc: d })));
+      }, change);
+      await q.reload(); await q.waitForTimeout(500);
+      const r = await q.evaluate(() => [document.querySelector('#notes').textContent.length > 0, vacsim.sim.cycle.steps.length].join());
+      await q.context().close();
+      return r;
+    };
+    const left = {}; for (const c of ['none', 'empty', 'notes', 'name', 'value', 'time', 'step']) left[c] = await saved(c);
+    ok(left.none === 'false,0' && left.empty === 'false,0', 'a saved own circuit loses the left-over text and steps of an example (' + left.none + ' / ' + left.empty + ')');
+    ok(left.notes === 'true,0' && left.name === 'false,5' && left.value === 'false,5' && left.time === 'false,5' && left.step === 'false,6', 'text and steps that the user changed stay (' + JSON.stringify(left) + ')');
+    // own text and steps also stay when every part is deleted
+    await importCircuit(p, Object.assign({ notes: 'My own text' }, PUMPDOWN));
+    await p.focus('#cv'); await p.keyboard.press('Control+a'); await p.keyboard.press('Delete');
+    ok(await p.evaluate(() => vacsim.sim.elements.length) === 0 && await doc() === 'true,1', 'deleting all parts keeps own text and steps (' + await doc() + ')');
     const names = () => p.evaluate(() => vacsim.sim.elements.map(e => e.name).filter(Boolean).join(','));
     const want = PUMPDOWN.elements.map(e => e.name).filter(Boolean).join(',');
     await importCircuit(p, Object.assign({ app: 'vacsim' }, PUMPDOWN));
@@ -1108,7 +1142,8 @@ const KV = {
       require('fs').readFile(f, (e, d) => { r.writeHead(e ? 404 : 200, { 'content-type': mime[path.extname(f)] || 'application/octet-stream' }); r.end(e ? '' : d); });
     });
     await new Promise(r => srv.listen(0, '127.0.0.1', r));
-    const base = `http://127.0.0.1:${srv.address().port}/index.html`;
+    const page = URL.startsWith('file:') ? path.relative(root, require('url').fileURLToPath(URL)) : 'index.html'; // the page under test, also the one-file version
+    const base = `http://127.0.0.1:${srv.address().port}/${page.split(path.sep).join('/')}`;
     const visit = async (url, store = {}) => {
       const p = await (await browser.newContext({ viewport: { width: 1400, height: 900 }, ...(engine === 'chromium' ? { permissions: ['clipboard-read', 'clipboard-write'] } : {}) })).newPage();
       p.errs = []; p.on('pageerror', e => p.errs.push(e.message));

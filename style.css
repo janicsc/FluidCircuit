@@ -40,8 +40,8 @@ small.hint{display:block;grid-column:1/-1;color:var(--dim);font-size:13px;line-h
 #bar{display:flex;align-items:center;gap:16px;padding:var(--gap) var(--gap) 0 14px}
 .brand{margin:0;font:600 20px/1 Oxanium,"Sofia Sans Semi Condensed",sans-serif;white-space:nowrap;flex:none;display:flex;align-items:center;gap:7px}
 /* logo: a pump in a line, and a play button */
-.brand svg{width:28px;height:28px;flex:none;fill:none;stroke:currentColor;stroke-width:7}
-.brand .play{fill:var(--acc-t);stroke:none}
+.brand svg{flex:none}
+.brand .play{fill:var(--acc-t)}
 #menus{display:flex;flex:none}
 #menus>.menu>button{background:none;border-color:transparent;padding:5px 10px}
 #menus>.menu>button:hover,#menus>.menu.open>button{background:var(--plate)}
