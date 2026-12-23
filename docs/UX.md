@@ -21,6 +21,16 @@ The screen is ordered as the work flows, left to right and top to bottom, like a
 | 5 Analyse | **Cycle & analysis, bottom right**: Run/Edit cycle, step times, Steady state, Compare variants | next to the scope, where the results are read |
 | 6 Document | **File › Download PDF report**; the PDF carries the circuit, **File › Open file…** (Ctrl+O) or a drop on the circuit continues from it | one file for the review and for the next iteration; nothing to keep in sync |
 
+**Appearance: a control cabinet.** The light surface (greys after RAL 7035, the usual cabinet colour) holds everything that is
+operated or set. The dark screens show only what the simulation reports: circuit, scope, clock and the live values of the
+selected part. So a glance tells input from result. One accent colour (petrol) marks the active tool and the main button of an area.
+- The parts palette shows the schematic symbol of each part, drawn by the same code as the circuit.
+- The colour scale stands upright like a manometer, highest value on top; pointers in the curve colours show the present values.
+  Before, the numbers under the pressure colours ran in the wrong direction (red was labelled 10⁻¹⁰ mbar).
+- Typeface: Sofia Sans Semi Condensed, close to the DIN lettering of technical labels and narrow enough for long parameter
+  names; IBM Plex Mono for readings on the screens.
+- From 1100 px window width the top bar fits without overlaps.
+
 Checked by `test/e2e.test.js` (region order, palette, search, inspector, tooltip) and `test/guidelines.test.js` (eye-scanning).
 
 **Fixed with the new layout:**
@@ -69,18 +79,18 @@ Checked by `test/e2e.test.js` (region order, palette, search, inspector, tooltip
 | Change blindness | ✔ | applied variants and saves confirmed in a message; values update in place with the scope trace | G: change blindness |
 | Alarm fatigue | ✔ fixed | two examples raised velocity warnings by default → redesigned; examples now settle without warnings, so a warning always means something; every warning has a remedy | P "without design warnings" |
 | Power law of practice | ✔ | keys shown next to menu items | E2E toolbar |
-| Yerkes–Dodson | ✔ | calm dark UI, no time pressure | G: no time pressure (WCAG 2.2.1) |
+| Yerkes–Dodson | ✔ | calm UI, no time pressure | G: no time pressure (WCAG 2.2.1) |
 
 ## Retain users / compose pages
 
 | Reference | Verdict | Finding / measure | Test |
 |---|---|---|---|
-| Aesthetic-usability | ✔ | consistent dark theme, but usability checked separately (this table) | E2E contrast, W layout |
+| Aesthetic-usability | ✔ | consistent light panel with dark screens, but usability checked separately (this table) | E2E contrast, W layout |
 | Peak-end rule | ✔ | cycle and sweep end with a clear result; Undo after destructive steps | G: peak-end; E2E Undo |
 | Zeigarnik effect | ✔ | cycle shows the remaining steps while running | G: Zeigarnik |
 | IKEA effect | ✔ | "My parts" library grows with own datasheet values | E2E save part |
 | Uncanny valley, Fogg, Hook model | n/a | no avatars, no engagement loops | not applicable – no test needed |
-| Eye-scanning / Gutenberg / grid & hierarchy | ✔ | controls top-left → canvas → results right/bottom; headings in caps for panel groups | G: eye-scanning |
+| Eye-scanning / Gutenberg / grid & hierarchy | ✔ | controls top-left → canvas → results right/bottom; bold headings for panel groups | G: eye-scanning |
 | Line length | ✔ fixed | help text ran to ~130 characters per line → limited to 80 ch | G: line length |
 | Gestalt / negative space | ✔ | cards group related controls (Run, Cycle, Settings, Details) | G: Gestalt |
 | Von Restorff | ✔ | one primary (accent) button per area | G: von Restorff |

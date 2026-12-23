@@ -36,7 +36,7 @@
     <div id="sr" class="sr" aria-live="polite"></div>
     <div id="hint"></div>
     <div id="zoom"><button type="button" id="z-in" title="Zoom in" aria-label="Zoom in">+</button><button type="button" id="z-out" title="Zoom out" aria-label="Zoom out">−</button><button type="button" id="z-fit" title="Fit circuit to view" aria-label="Fit circuit to view">Fit</button></div>
-    <div id="legend" aria-label="Colour scale"><div class="bar"></div><div class="ticks"></div></div>
+    <div id="legend" role="group" aria-label="Colour scale"><div class="unit"></div><div class="bar"></div><div class="ticks"></div><div class="ptr" aria-hidden="true"></div></div>
     <div id="tip" role="tooltip" hidden></div>
     <div id="empty" hidden><p><b>The circuit is empty.</b><br>Pick a part on the left and drag on the grid to place it – or start from an example.</p><div class="row"><button type="button" id="e-ex" class="primary">Load an example</button><button type="button" id="e-tour">Take the tour</button></div></div>
   </section>
@@ -47,7 +47,7 @@
       <div id="sel-row" hidden><label class="lab" for="sel">State</label><select id="sel"><option value="auto">Automatic (pressure, temperature)</option><option value="gas">Calculate as a gas</option><option value="liquid">Calculate as a liquid</option></select></div>
       <div id="custom" hidden></div>
       <p class="d" id="state-why"></p>
-      <details class="card" id="notes-box" open><summary>About this circuit</summary><div id="notes"></div></details>
+      <details id="notes-box" open><summary>About this circuit</summary><div id="notes"></div></details>
     </div>
   </aside>
   <section id="scope" aria-label="Scope">

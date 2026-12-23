@@ -151,6 +151,7 @@ const KV = {
     ok(await p.isHidden('#tip'), 'the tooltip goes away when the pointer leaves the part');
     const clipped = await p.$$eval('#side select, #side input[type=text]', els => els.filter(e => e.offsetParent).filter(e => { const r = e.getBoundingClientRect(), s = document.querySelector('#side').getBoundingClientRect(); return r.width < 150 || r.right > s.right - 4 || e.scrollWidth > e.clientWidth + 1; }).map(e => e.id));
     ok(!clipped.length, 'inspector fields are full width, nothing is cut off' + (clipped.length ? ' – ' + clipped : ''));
+    ok(await p.$$eval('#info-live td', l => l.length > 1 && l.every(d => d.scrollWidth <= d.clientWidth + 1)), 'live values stay inside their column');
     const longest = await p.$eval('#i_kind', sel => { const c = document.createElement('canvas').getContext('2d'); c.font = getComputedStyle(sel).font; return Math.max(...[...sel.options].map(o => c.measureText(o.text).width)) + 40 <= sel.clientWidth; });
     ok(longest, 'the longest option of a drop-down in the inspector fits its width');
     await p.focus('#cv'); await p.keyboard.press('Escape'); await p.waitForTimeout(300);

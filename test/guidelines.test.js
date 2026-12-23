@@ -112,6 +112,12 @@ const ok = (cond, msg) => { n++; console.log((cond ? 'ok   ' : 'FAIL ') + msg); 
   await select('rotary'); await p.focus('#cv'); await p.keyboard.press('Enter'); await p.waitForTimeout(200);
   ok(await p.$eval('#dlg', d => !!d.querySelector('canvas.curve') && /operating point/i.test(d.innerText)), 'data visualization: the pump dialog plots the curve and marks the operating point');
   await esc();
+  ok(await p.evaluate(() => {
+    const t = [...document.querySelectorAll('#legend .ticks span')], y = e => e.getBoundingClientRect().top;
+    return t[0].textContent === '10³' && y(t[0]) < y(t[4]) && /^linear-gradient\(rgb\(2\d\d, \d\d, \d\d\)/.test(getComputedStyle(document.querySelector('#legend .bar')).backgroundImage);
+  }), 'mapping: the colour scale has the highest pressure on top, in red as in the circuit');
+  ok(await p.evaluate(() => { const i = document.querySelector('#legend .ptr i'), b = document.querySelector('#legend .bar').getBoundingClientRect(); if (!i) return false; const r = i.getBoundingClientRect(); return Math.abs(r.top + r.height / 2 - b.top) < b.height && r.right <= b.left + 1; }), 'mapping: a pointer on the scale shows the present value of a scope curve');
+  ok(await p.$$eval('#tools .sym', l => l.length > 20 && l.every(i => /^url\("?data:image\/png/.test(i.style.maskImage) && i.style.maskImage.length > 300)), 'picture superiority: every part in the palette shows its schematic symbol');
   ok(await p.$eval('#legend', l => /10³.*1.*10⁻³.*10⁻⁶/s.test(l.innerText)), 'Weber–Fechner: pressure colours follow a logarithmic scale (10³ … 10⁻¹⁰ mbar)');
 
   // Universal icons + text: every part type drawn on the canvas also has a text label or name

@@ -107,7 +107,8 @@
   }
 
   // ---- Canvas setup -------------------------------------------------------
-  const cv = $('#cv'), cx = cv.getContext('2d');
+  const cv = $('#cv');
+  let cx = cv.getContext('2d'); // partIcon() draws the symbols of the palette through it as well
   const sc = $('#sc'), sx = sc.getContext('2d');
   let W = 0, H = 0, SW = 0, SH = 0, DPR = 1;
   function resize() {
@@ -230,8 +231,9 @@
     cx.beginPath(); cx.moveTo(x1, y1); cx.lineTo(x2, y2); cx.stroke();
   }
   function text(s, x, y, col, align, font, base) {
+    if (icon && !/^600 11\.5px/.test(font)) return; // only the letters inside symbols
     cx.fillStyle = col; cx.textAlign = align || 'center'; cx.textBaseline = base || 'middle';
-    cx.font = font || '11px "IBM Plex Sans", sans-serif';
+    cx.font = font || '12px "Sofia Sans Semi Condensed", sans-serif';
     cx.fillText(s, x, y);
   }
   function circle(x, y, r, fill, stroke, lw) {
@@ -239,7 +241,8 @@
     if (fill) { cx.fillStyle = fill; cx.fill(); }
     if (stroke) { cx.strokeStyle = stroke; cx.lineWidth = lw || 2; cx.stroke(); }
   }
-  const BG = '#0b0d10';
+  const SCREEN = '#101a1e'; // background of circuit and scope, --screen in style.css
+  let BG = SCREEN, PLATE = 'rgba(16,26,30,0.85)', icon = false; // icon: only the symbol of a part, without readings
 
   function bodyHalf(e) {
     switch (e.t) {
@@ -308,6 +311,7 @@
     const tw = cx.measureText(s).width + 10;
     let lx, ly;
     if (Math.abs(nx) > 0.5) { lx = nx > 0 ? ax : ax - tw; ly = ay - 9; } else { lx = ax - tw / 2; ly = ny > 0 ? ay : ay - 18; }
+    if (icon) return { lx, ly, tw };
     cx.fillStyle = '#1a1405'; cx.fillRect(lx, ly, tw, 18);
     cx.strokeStyle = '#5c4a12'; cx.lineWidth = 1; cx.strokeRect(lx, ly, tw, 18);
     text(s, lx + 5, ly + 9, dim ? '#a08440' : '#ffc94a', 'left', '600 12px "IBM Plex Mono", monospace');
@@ -322,6 +326,7 @@
   }
   // dial at (x,y) with its lead along g: LCD continues the lead, name beside
   function drawMeter(e, g, x, y, s, dim, name, tm) {
+    if (icon) return;
     const vert = Math.abs(g.uy) > Math.abs(g.ux);
     let r;
     if (vert) r = drawLCD(s, x, g.uy < 0 ? y - 15 : y + 15, 0, g.uy < 0 ? -1 : 1, dim);
@@ -419,7 +424,7 @@
         labelOff = 22;
       } else if (e.t === 'lflow') {
         circle(x, y, 11, BG, '#e8eef4', 1.8);
-        text('F', x, y + 0.5, '#e8eef4', 'center', '600 10px "IBM Plex Sans", sans-serif');
+        text('F', x, y + 0.5, '#e8eef4', 'center', '600 11.5px "Sofia Sans Semi Condensed", sans-serif');
         drawLCD(flowText(e), x + g.nx * 16, y + g.ny * 16, g.nx, g.ny);
         if (opts.labels && e.name) text(e.name, x - g.nx * 18, y - g.ny * 18, '#9aa6b4', Math.abs(g.nx) > 0.5 ? (g.nx > 0 ? 'right' : 'left') : 'center');
         return;
@@ -445,7 +450,7 @@
         if (live) {
           cx.font = '600 12px "IBM Plex Mono", monospace';
           const tw = cx.measureText(fmtT(tm)).width + 8;
-          cx.fillStyle = 'rgba(11,13,16,0.85)'; cx.fillRect(x - tw / 2, y - 8, tw, 17);
+          cx.fillStyle = PLATE; cx.fillRect(x - tw / 2, y - 8, tw, 17);
           text(fmtT(tm), x, y + 1, '#fff', 'center', '600 12px "IBM Plex Mono", monospace');
         }
         labelOff = 32;
@@ -463,7 +468,7 @@
         // temperature on a dark plate so the channel drawing does not run through the digits
         cx.font = '600 12px "IBM Plex Mono", monospace';
         const tw = cx.measureText(fmtT(e.T)).width + 8;
-        cx.fillStyle = 'rgba(11,13,16,0.85)'; cx.fillRect(x - tw / 2, y - 8, tw, 17);
+        cx.fillStyle = PLATE; cx.fillRect(x - tw / 2, y - 8, tw, 17);
         text(fmtT(e.T), x, y + 1, '#fff', 'center', '600 12px "IBM Plex Mono", monospace');
         labelOff = 30;
         const tm = T.timer(e, sim.ctx);
@@ -477,7 +482,7 @@
         cx.fillStyle = BG; cx.fillRect(x - 40, y - 22, 80, 44);
         cx.fillStyle = pcol(pa, 0.22); cx.fillRect(x - 40, y - 22, 80, 44);
         cx.strokeStyle = ca; cx.lineWidth = 2; cx.strokeRect(x - 40, y - 22, 80, 44);
-        text(fmtNum(e.V) + ' l', x, y - 8, '#e8eef4', 'center', '600 11px "IBM Plex Sans", sans-serif');
+        text(fmtNum(e.V) + ' l', x, y - 8, '#e8eef4', 'center', '600 13px "Sofia Sans Semi Condensed", sans-serif');
         text(fmtP(pa), x, y + 8, '#fff', 'center', '10px "IBM Plex Mono", monospace');
         if (opts.labels && e.name) text(e.name, x, y - 30, '#9aa6b4', 'center');
         return;
@@ -485,7 +490,7 @@
       if (e.t === 'gauge') {
         const gk = GAUGES[e.kind] || GAUGES.pirani;
         circle(x, y, 11, BG, '#e8eef4', 1.8);
-        text(gk.sym, x, y + 0.5, '#e8eef4', 'center', '600 10px "IBM Plex Sans", sans-serif');
+        text(gk.sym, x, y + 0.5, '#e8eef4', 'center', '600 11.5px "Sofia Sans Semi Condensed", sans-serif');
         const r = T.read(e, pa, sim.ctx);
         drawMeter(e, g, x, y, r.txt, r.under || r.over, e.name || (e.kind === 'mano' ? '' : gk.name), isLiq() ? '' : T.timer(e, sim.ctx));
         return;
@@ -500,7 +505,7 @@
       }
       if (e.t === 'ltemp') {
         circle(x, y, 11, BG, '#e8eef4', 1.8);
-        text('T', x, y + 0.5, '#e8eef4', 'center', '600 10px "IBM Plex Sans", sans-serif');
+        text('T', x, y + 0.5, '#e8eef4', 'center', '600 11.5px "Sofia Sans Semi Condensed", sans-serif');
         drawMeter(e, g, x, y, fmtT(tOf(e)), false, e.name || '', T.timer ? T.timer(e, sim.ctx) : '');
         return;
       }
@@ -541,7 +546,7 @@
       if (e.t === 'mfc') {
         cx.fillStyle = BG; cx.fillRect(x - 18, y - 10, 36, 20);
         cx.strokeStyle = e.on ? '#e8eef4' : '#68727e'; cx.lineWidth = 1.8; cx.strokeRect(x - 18, y - 10, 36, 20);
-        text('MFC', x, y + 0.5, e.on ? '#e8eef4' : '#68727e', 'center', '600 10px "IBM Plex Sans", sans-serif');
+        text('MFC', x, y + 0.5, e.on ? '#e8eef4' : '#68727e', 'center', '600 11.5px "Sofia Sans Semi Condensed", sans-serif');
         if (opts.labels) text(fmtNum(e.sccm) + ' sccm', x, y + 20, '#9aa6b4');
         return;
       }
@@ -589,6 +594,29 @@
     }
   }
 
+  // schematic symbol of a part as an image, drawn by the same code as the circuit; used as a mask, so it takes the text colour
+  function partIcon(p) {
+    const S = 3, c = document.createElement('canvas'), keep = [cx, BG, PLATE, opts.labels, nextId];
+    c.width = c.height = 120 * S;
+    let url = '';
+    try {
+      cx = c.getContext('2d', { willReadFrequently: true }); BG = '#000'; PLATE = 'transparent'; icon = true; opts.labels = false;
+      cx.setTransform(S, 0, 0, S, 60 * S, 60 * S); cx.lineJoin = 'round';
+      const e = TYPES[p.t].n === 1 ? newElement(p, p.t === 'chamber' ? -52 : -26, 0, 0, 0) : (h => newElement(p, -h, 0, h, 0))(Math.max(20, bodyHalf(newElement(p, 0, 0, 0, 0)) + 9));
+      e._n = null; drawPart(e);
+      const im = cx.getImageData(0, 0, c.width, c.height), d = im.data;
+      for (let i = 0; i < d.length; i += 4) d[i + 3] *= Math.min(1, Math.max(d[i], d[i + 1], d[i + 2]) / 200); // the black background becomes transparent
+      cx.setTransform(1, 0, 0, 1, 0, 0); cx.putImageData(im, 0, 0);
+      let x0 = c.width, y0 = c.height, x1 = -1, y1 = -1;
+      for (let i = 3, k = 0; i < d.length; i += 4, k++) if (d[i] > 20) { const x = k % c.width, y = (k - x) / c.width; x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); }
+      const o = document.createElement('canvas'), w = x1 - x0 + 1, h = y1 - y0 + 1, f = Math.min(90 / w, 60 / h, 0.75);
+      o.width = 90; o.height = 60;
+      o.getContext('2d').drawImage(c, x0, y0, w, h, (90 - w * f) / 2, (60 - h * f) / 2, w * f, h * f);
+      url = o.toDataURL();
+    } finally { [cx, BG, PLATE, opts.labels, nextId] = keep; icon = false; }
+    return url;
+  }
+
   function render(realDt) {
     updateTRange();
     cx.setTransform(DPR, 0, 0, DPR, 0, 0);
@@ -597,7 +625,7 @@
     if (opts.grid) {
       const step = GRID * view.s;
       if (step > 6) {
-        cx.fillStyle = '#1f252d';
+        cx.fillStyle = '#26343a';
         const x0 = ((view.ox % step) + step) % step, y0 = ((view.oy % step) + step) % step;
         for (let x = x0; x < W; x += step) for (let y = y0; y < H; y += step) cx.fillRect(x - 0.75, y - 0.75, 1.5, 1.5);
       }
@@ -713,7 +741,7 @@
   function drawScope() {
     const c = sx;
     c.setTransform(DPR, 0, 0, DPR, 0, 0);
-    c.fillStyle = '#090b0d'; c.fillRect(0, 0, SW, SH);
+    c.fillStyle = SCREEN; c.fillRect(0, 0, SW, SH);
     const units = [...new Set(scope.traces.map(t => t.unit).filter(Boolean))].slice(0, 2);
     const L = 64, R = units.length > 1 ? 64 : 12, Tp = 8, B = 20, pw = SW - L - R, ph = SH - Tp - B;
     if (pw < 40 || ph < 30) return;
@@ -732,14 +760,14 @@
         const dstep = ph / (ax.hi - ax.lo) < 16 ? 2 : 1;
         for (let d = ax.lo; d <= ax.hi; d += dstep) {
           const y = Y(10 ** d);
-          if (!right) { c.strokeStyle = '#1c2229'; c.lineWidth = 1; c.beginPath(); c.moveTo(L, y); c.lineTo(L + pw, y); c.stroke(); }
-          c.fillStyle = '#7d8896'; c.fillText(lab(d), right ? L + pw + 6 : L - 6, y);
+          if (!right) { c.strokeStyle = '#223037'; c.lineWidth = 1; c.beginPath(); c.moveTo(L, y); c.lineTo(L + pw, y); c.stroke(); }
+          c.fillStyle = '#93a4a8'; c.fillText(lab(d), right ? L + pw + 6 : L - 6, y);
         }
       } else {
         for (let v = ax.lo; v <= ax.hi + ax.st * 1e-6; v += ax.st) {
           const y = Y(v);
-          if (!right) { c.strokeStyle = '#1c2229'; c.lineWidth = 1; c.beginPath(); c.moveTo(L, y); c.lineTo(L + pw, y); c.stroke(); }
-          c.fillStyle = '#7d8896'; c.fillText(fmtNum(+v.toPrecision(6)), right ? L + pw + 6 : L - 6, y);
+          if (!right) { c.strokeStyle = '#223037'; c.lineWidth = 1; c.beginPath(); c.moveTo(L, y); c.lineTo(L + pw, y); c.stroke(); }
+          c.fillStyle = '#93a4a8'; c.fillText(fmtNum(+v.toPrecision(6)), right ? L + pw + 6 : L - 6, y);
         }
       }
       c.save(); c.fillStyle = '#8a95a3'; c.translate(right ? SW - 8 : 10, Tp + ph / 2); c.rotate(-Math.PI / 2); c.textAlign = 'center';
@@ -751,18 +779,18 @@
     if (scope.logT) {
       for (let d = Math.ceil(Math.log10(tmin)); d <= Math.log10(tmax); d++) {
         const x = X(10 ** d);
-        c.strokeStyle = '#1c2229'; c.beginPath(); c.moveTo(x, Tp); c.lineTo(x, Tp + ph); c.stroke();
-        c.fillStyle = '#7d8896'; c.fillText(fmtTime(10 ** d).replace(' 0 s', ''), x, Tp + ph + 4);
+        c.strokeStyle = '#223037'; c.beginPath(); c.moveTo(x, Tp); c.lineTo(x, Tp + ph); c.stroke();
+        c.fillStyle = '#93a4a8'; c.fillText(fmtTime(10 ** d).replace(' 0 s', ''), x, Tp + ph + 4);
       }
     } else {
       const st = niceStep(tmax / unit[0], 6) * unit[0];
       for (let t = 0; t <= tmax + 1e-9; t += st) {
         const x = X(t);
-        c.strokeStyle = '#1c2229'; c.beginPath(); c.moveTo(x, Tp); c.lineTo(x, Tp + ph); c.stroke();
-        c.fillStyle = '#7d8896'; c.fillText(fmtNum(t / unit[0]) + ' ' + unit[1], x, Tp + ph + 4);
+        c.strokeStyle = '#223037'; c.beginPath(); c.moveTo(x, Tp); c.lineTo(x, Tp + ph); c.stroke();
+        c.fillStyle = '#93a4a8'; c.fillText(fmtNum(t / unit[0]) + ' ' + unit[1], x, Tp + ph + 4);
       }
     }
-    c.strokeStyle = '#2b333d'; c.strokeRect(L, Tp, pw, ph);
+    c.strokeStyle = '#33454c'; c.strokeRect(L, Tp, pw, ph);
     c.save(); c.beginPath(); c.rect(L, Tp, pw, ph); c.clip();
     for (const tr of scope.traces) {
       const k = units.indexOf(tr.unit || 'mbar');
@@ -803,7 +831,7 @@
     }
     c.restore();
     // legend
-    c.textAlign = 'left'; c.textBaseline = 'middle'; c.font = '600 11px "IBM Plex Sans", sans-serif';
+    c.textAlign = 'left'; c.textBaseline = 'middle'; c.font = '600 13px "Sofia Sans Semi Condensed", sans-serif';
     let lx = L + 8, ly = Tp + 4;
     for (const tr of scope.traces) {
       const e = sim.elements.find(x => x.id === tr.id);
@@ -817,18 +845,18 @@
       const str = `${elName(e)}: ${fmtUnit(v, tr.unit || 'mbar')}`;
       const w = c.measureText(str).width;
       if (lx + w + 22 > L + pw && lx > L + 8) { lx = L + 8; ly += 18; }
-      c.fillStyle = '#090b0dcc'; c.fillRect(lx - 4, ly, w + 22, 16);
+      c.fillStyle = SCREEN + 'cc'; c.fillRect(lx - 4, ly, w + 22, 16);
       c.fillStyle = tr.color; c.fillRect(lx, ly + 5, 10, 6);
       c.fillText(str, lx + 14, ly + 8);
       lx += w + 30;
       if (scope.hx != null) { c.fillStyle = '#9aa6b4'; c.textAlign = 'right'; c.fillText('t = ' + fmtTime(tt), L + pw - 6, Tp + ph - 10); c.textAlign = 'left'; }
     }
     if (scope.refs.length) {
-      c.font = '11px "IBM Plex Sans", sans-serif'; c.textAlign = 'right'; c.fillStyle = '#8a95a3';
+      c.font = '12px "Sofia Sans Semi Condensed", sans-serif'; c.textAlign = 'right'; c.fillStyle = '#8a95a3';
       c.fillText('dashed: ' + scope.refLabel, L + pw - 6, Tp + ph - 10);
     }
     if (!scope.traces.length) {
-      c.fillStyle = '#8a95a3'; c.textAlign = 'center'; c.font = '12px "IBM Plex Sans", sans-serif';
+      c.fillStyle = '#8a95a3'; c.textAlign = 'center'; c.font = '13.5px "Sofia Sans Semi Condensed", sans-serif';
       c.fillText(isLiq() ? 'Right-click a part, sensor or meter → “Show in scope”' : 'Right-click a gauge or chamber → “Show in scope”', L + pw / 2, Tp + ph / 2);
     }
   }
@@ -1201,9 +1229,9 @@
     let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
     for (const e of els) { x0 = Math.min(x0, e.x1, e.x2); y0 = Math.min(y0, e.y1, e.y2); x1 = Math.max(x1, e.x1, e.x2); y1 = Math.max(y1, e.y1, e.y2); }
     x0 -= 100; y0 -= 60; x1 += 140; y1 += 50;
-    const top = 48, Hf = H - top - 24; // keep clear of the zoom buttons (top) and the hint line (bottom)
-    view.s = clamp(Math.min(W / (x1 - x0), Hf / (y1 - y0)), 0.3, 1.8);
-    view.ox = (W - (x1 - x0) * view.s) / 2 - x0 * view.s;
+    const top = 40, Hf = H - top - 24, Wf = W - 60; // keep clear of the zoom buttons (top), the hint line (bottom) and the colour scale (right)
+    view.s = clamp(Math.min(Wf / (x1 - x0), Hf / (y1 - y0)), 0.3, 1.8);
+    view.ox = (Wf - (x1 - x0) * view.s) / 2 - x0 * view.s;
     view.oy = top + (Hf - (y1 - y0) * view.s) / 2 - y0 * view.s;
   }
 
@@ -1687,6 +1715,8 @@
   const DD_NAME = { 'Lines & valves': 'Valves & fittings', 'Lines & fittings': 'Fittings' };
   const keyLbl = p => (p.key === 'Escape' ? 'Esc' : (p.key || '').toUpperCase());
   // toolbar: Select, library, the most used parts directly, the rest in one dropdown per group
+  const paintIcons = () => { for (const p of PRESETS) if (p.t) $(`#tools [data-id="${p.id}"] .sym`).style.maskImage = `url(${partIcon(p)})`; };
+  document.fonts.load('600 11.5px "Sofia Sans Semi Condensed"').then(paintIcons, () => { /* the letters keep the fallback font */ });
   function buildDrawUI() {
     const drawItems = [];
     for (const p of PRESETS) {
@@ -1695,11 +1725,12 @@
     }
     menu('#m-draw', drawItems);
     // parts palette: every part visible, grouped, with its key – recognition instead of recall
-    const pbtn = p => `<button type="button" data-id="${p.id}" title="${esc(p.label)}${p.key && p.key !== 'Escape' ? ' – key ' + p.key.toUpperCase() : ''}"><span>${esc(p.label)}</span>${p.key ? `<kbd>${esc(keyLbl(p))}</kbd>` : ''}</button>`;
+    const pbtn = p => `<button type="button" data-id="${p.id}" title="${esc(p.label)}${p.key && p.key !== 'Escape' ? ' – key ' + p.key.toUpperCase() : ''}">${p.t ? '<i class="sym"></i>' : ''}<span>${esc(p.label)}</span>${p.key ? `<kbd>${esc(keyLbl(p))}</kbd>` : ''}</button>`;
     let html = '<input type="search" class="pq" id="p-q" placeholder="Find a part…" aria-label="Find a part">';
     for (const p of PRESETS) html += p.g ? `<h3>${esc(p.g)}</h3>` : pbtn(p);
     html += '<p class="none" hidden>No part matches – try the Parts library.</p>';
     $('#tools').innerHTML = html;
+    paintIcons();
     $('#p-q').addEventListener('input', ev => {
       const q = ev.target.value.trim().toLowerCase();
       let any = false, head = null, inGroup = false;
@@ -1814,9 +1845,23 @@
     if (!force && key === legendKey) return;
     legendKey = key;
     $('#legend .bar').style.background = liq
-      ? 'linear-gradient(90deg,hsl(235 85% 58%),hsl(180 85% 58%),hsl(120 85% 58%),hsl(60 85% 58%),hsl(0 85% 58%))' : '';
-    $('#legend .ticks').innerHTML = (liq ? [fmtT(trange.lo), 'temperature', fmtT(trange.hi)] : ['10³', '1', '10⁻³', '10⁻⁶', '10⁻¹⁰ mbar'])
-      .map(x => `<span>${esc(x)}</span>`).join('');
+      ? 'linear-gradient(hsl(0 85% 58%),hsl(60 85% 58%),hsl(120 85% 58%),hsl(180 85% 58%),hsl(235 85% 58%))' : '';
+    $('#legend .unit').textContent = liq ? 'Temperature' : 'mbar';
+    // highest value on top; the pressure marks sit where hueOf() puts their colour
+    $('#legend .ticks').innerHTML = (liq ? [[0, fmtT(trange.hi)], [1, fmtT(trange.lo)]] : [3, 0, -3, -6, -10].map(d => [(3 - d) / 13, d ? '10' + sup(d) : '1']))
+      .map(([y, x]) => `<span style="top:${(y * 100).toFixed(1)}%">${esc(x)}</span>`).join(' ');
+  }
+  // pointers on the colour scale: present value of every scope curve with that unit, in the colour of the curve
+  function updatePointers() {
+    const liq = isLiq(), box = $('#legend .ptr'), l = [];
+    for (const tr of scope.traces) {
+      const v = tr.v[tr.v.length - 1];
+      if (tr.unit !== (liq ? '°C' : 'mbar') || !isFinite(v)) continue;
+      l.push([tr.color, clamp(liq ? (trange.hi - v) / (trange.hi - trange.lo) : (3 - Math.log10(Math.max(v, 1e-14))) / 13, 0, 1)]);
+    }
+    while (box.children.length > l.length) box.lastChild.remove();
+    while (box.children.length < l.length) box.append(document.createElement('i'));
+    l.forEach(([col, y], i) => { box.children[i].style.background = col; box.children[i].style.top = (y * 100).toFixed(1) + '%'; });
   }
   function changeMedium(fn) {
     const before = isLiq(), off0 = sim.elements.filter(e => e._off).length;
@@ -2052,7 +2097,7 @@
     const st = Array.from({ length: 81 }, (_, i) => { const p = p0 * (p1 / p0) ** (i / 80), s = VAC.satPh(key, p); return [p, s.hl, s.hv]; });
     let h0 = Math.min(...hs, ...st.map(s => s[1])), h1 = Math.max(...hs, ...st.map(s => s[2])); const m = (h1 - h0) * 0.05; h0 -= m; h1 += m;
     const X = v => L + (v - h0) / (h1 - h0) * (w - L - R), Y = p => T + Math.log(p1 / p) / Math.log(p1 / p0) * (h - T - B);
-    g.font = '12px "IBM Plex Sans", sans-serif'; g.lineWidth = 1; g.strokeStyle = '#2b323b'; g.fillStyle = '#9aa6b4';
+    g.font = '13.5px "Sofia Sans Semi Condensed", sans-serif'; g.lineWidth = 1; g.strokeStyle = '#2b323b'; g.fillStyle = '#9aa6b4';
     const step = niceStep(h1 - h0, 7); g.textAlign = 'center';
     for (let v = Math.ceil(h0 / step) * step; v < h1; v += step) { g.beginPath(); g.moveTo(X(v), T); g.lineTo(X(v), h - B); g.stroke(); g.fillText(String(Math.round(v)), X(v), h - B + 15); }
     g.textAlign = 'right';
@@ -2282,12 +2327,13 @@
   function lightImage(src, crop) {
     const c = document.createElement('canvas'); c.width = src.width; c.height = src.height;
     const g = c.getContext('2d');
-    g.fillStyle = '#0b0d10'; g.fillRect(0, 0, c.width, c.height); // transparent parts count as background
+    g.fillStyle = SCREEN; g.fillRect(0, 0, c.width, c.height); // transparent parts count as background
     g.drawImage(src, 0, 0);
     const im = g.getImageData(0, 0, c.width, c.height), d = im.data;
+    const bg = [1, 3, 5].map(i => parseInt(SCREEN.slice(i, i + 2), 16)), kb = 255 - Math.max(...bg) - Math.min(...bg), m = bg.map(v => 256 / (v + kb)); // the inverted background becomes white
     for (let i = 0; i < d.length; i += 4) {
       const r = d[i], gr = d[i + 1], b = d[i + 2], k = 255 - Math.max(r, gr, b) - Math.min(r, gr, b);
-      d[i] = (r + k) * 1.07; d[i + 1] = (gr + k) * 1.07; d[i + 2] = (b + k) * 1.06; // the inverted background (239 241 244) becomes white
+      d[i] = (r + k) * m[0]; d[i + 1] = (gr + k) * m[1]; d[i + 2] = (b + k) * m[2];
     }
     g.putImageData(im, 0, 0);
     if (!crop) return { url: c.toDataURL('image/jpeg', 0.92), w: c.width, h: c.height };
@@ -2298,8 +2344,8 @@
       if (d[i] < 235 || d[i + 1] < 235 || d[i + 2] < 235) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
     }
     if (x1 < 0) return { url: c.toDataURL('image/jpeg', 0.92), w: c.width, h: c.height };
-    const m = Math.round(12 * DPR);
-    x0 = Math.max(0, x0 - m); y0 = Math.max(0, y0 - m); x1 = Math.min(c.width - 1, x1 + m); y1 = Math.min(c.height - 1, y1 + m);
+    const pad = Math.round(12 * DPR);
+    x0 = Math.max(0, x0 - pad); y0 = Math.max(0, y0 - pad); x1 = Math.min(c.width - 1, x1 + pad); y1 = Math.min(c.height - 1, y1 + pad);
     const o = document.createElement('canvas'); o.width = x1 - x0 + 1; o.height = y1 - y0 + 1;
     o.getContext('2d').drawImage(c, -x0, -y0);
     return { url: o.toDataURL('image/jpeg', 0.92), w: o.width, h: o.height };
@@ -2619,7 +2665,7 @@
     render(realDt);
     drawScope();
     infoTimer += realDt;
-    if (infoTimer > 0.15) { infoTimer = 0; updateInfo(); updateLegend(); updateState(); updateEmpty(); if (crun) renderCycle(); }
+    if (infoTimer > 0.15) { infoTimer = 0; updateInfo(); updateLegend(); updatePointers(); updateState(); updateEmpty(); if (crun) renderCycle(); }
     saveT += realDt;
     if (saveT > 2 && dirty) { saveT = 0; dirty = false; save(); }
     requestAnimationFrame(frame);
