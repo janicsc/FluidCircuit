@@ -13,7 +13,7 @@ function gasStateCheck(sim: SimState) {
   const u = SUBSTANCES[sim.sub], T = sim.Tamb;
   if (!u.sat || T >= u.d.Tc) return;
   const solid = T < u.d.Tt, pc = solid ? u.d.pt : psat(sim.sub, T);
-  for (const e of sim.elements) {
+  for (const e of sim.parts) {
     if (e.t === 'wire' || e._off || TYPES[e.t].ownWarn) continue;
     const p = Math.max(...e._n.map(i => sim.net.nodes[i].p)) / 1000;
     e.warn = p < pc ? '' : solid ? 'below the triple point temperature – the substance would freeze here; this is not calculated'
@@ -30,7 +30,7 @@ export class Sim implements SimState {
   /** change of state is calculated (phase.ts) */ two = false;
   /** … because a liquid reached its boiling point */ boiled = false;
   /** a liquid is at its boiling point, set by liquidThermal */ boils = false;
-  elements: El[] = []; net!: Net; t = 0; /** start of the cycle timer */ tEvent = 0;
+  elements: El[] = []; parts: El[] = []; net!: Net; t = 0; /** start of the cycle timer */ tEvent = 0;
   /** temperature of the liquid properties: mean of the circuit */ propT = 20;
   /** net flow into the nodes and its derivatives by the pressures */ F!: Float64Array; J!: Float64Array[];
   _sub?: string; _fl?: { sub: string; T: number; c: CustomLiquid; f: Liquid };
@@ -101,7 +101,9 @@ export class Sim implements SimState {
     for (const e of this.elements) if (!TYPES[e.t].ownWarn) e.warn = '';
     if (this._sub !== this.sub) { this._sub = this.sub; this.boiled = false; if (this.two) prev = null; } // enthalpies of another substance mean nothing
     if (this.updatePhase()) prev = null; // other state: start again from the initial pressures
-    this.net = buildNet(this.elements, prev, Object.assign({}, this.dom, { T0: this.Tamb }));
+    this.parts = this.elements.flatMap(e => { const T = TYPES[e.t]; return T.split ? e._parts = T.split(e) : [e]; });
+    this.net = buildNet(this.parts, prev, Object.assign({}, this.dom, { T0: this.Tamb }));
+    for (const e of this.elements) if (e._parts) e._n = [...e._parts[0]._n, e._parts[1]._n[1]];
     const n = this.net.nodes.length;
     this.F = new Float64Array(n);
     this.J = Array.from({ length: n }, () => new Float64Array(n));
@@ -116,6 +118,7 @@ export class Sim implements SimState {
   // liquid: coolant temperatures and design checks; gas: parts where it would condense
   checkState(dt: number) {
     if (this.two) phase.check(this); else if (this.domain === 'liquid') { liquidThermal(this, dt); if (dt > 0) this.startBoiling(); } else gasStateCheck(this);
+    for (const e of this.elements) if (e._parts) { const [a, b] = e._parts; e._Q = a._Q; e._Q2 = b._Q; e.warn = a.warn || b.warn || ''; }
   }
   // a liquid reached its boiling point: go on with the calculation of the change of state from the present pressures and temperatures
   startBoiling() {
@@ -141,7 +144,7 @@ export class Sim implements SimState {
     this.rebuild(false);
   }
   pressures() { return this.net.nodes.map(n => n.p); }
-  evaluate() { if (this.two) phase.evaluate(this, 0); else evalFlows(this.elements, this.pressures(), this.ctx, this.F, null); }
+  evaluate() { if (this.two) phase.evaluate(this, 0); else evalFlows(this.parts, this.pressures(), this.ctx, this.F, null); }
   // One implicit (backward Euler) step from p0 by Newton; returns {p, conv}
   solve(p0: number[], dt: number) {
     const nodes = this.net.nodes, n = nodes.length, ctx = this.ctx, pos = this.dom.positive;
@@ -150,7 +153,7 @@ export class Sim implements SimState {
     const resid = (q: ArrayLike<number>, F: Float64Array) => { let r = 0; for (let i = 0; i < n; i++) if (nodes[i].fixed == null) { const x = F[i] - nodes[i].V / dt * (q[i] - p0[i]); r += x * x; } return r; };
     let conv = false, worst = Infinity;
     for (let it = 0; it < 12 && !conv; it++) {
-      evalFlows(this.elements, p, ctx, this.F, this.J);
+      evalFlows(this.parts, p, ctx, this.F, this.J);
       const r0 = resid(p, this.F);
       const A = this.J.map(r => { const a = new Float64Array(n); for (let j = 0; j < n; j++) a[j] = -r[j]; return a; }); // much faster than Float64Array.from(r, v => -v)
       const b = new Float64Array(n);
@@ -188,7 +191,7 @@ export class Sim implements SimState {
         for (let k = 0; k < 8; k++) {
           const q = new Float64Array(n);
           for (let i = 0; i < n; i++) q[i] = pos ? p[i] * (full[i] / p[i]) ** lam : p[i] + lam * (full[i] - p[i]);
-          evalFlows(this.elements, q, ctx, Ft, null);
+          evalFlows(this.parts, q, ctx, Ft, null);
           const rq = resid(q, Ft);
           if (rq < bestR) { bestR = rq; best = q; }
           if (rq <= r0 * (1 - 1e-4 * lam)) break;
@@ -209,13 +212,25 @@ export class Sim implements SimState {
   }
   step(dt: number) {
     if (!(dt > 0)) return; // the implicit step divides by dt and would never converge
+    // while a 3/2 valve moves, the step is divided so that the crossover is calculated
+    const moving = this.elements.filter(e => e._parts && TYPES[e.t].maxStep!(e) < Infinity);
+    if (moving.length) {
+      const h = Math.min(dt, ...moving.map(e => TYPES[e.t].maxStep!(e)));
+      for (const e of moving) TYPES[e.t].move!(e, h);
+      this.advance(h);
+      if (dt - h > 1e-9 * dt) this.step(dt - h);
+      return;
+    }
+    this.advance(dt);
+  }
+  advance(dt: number) {
     const nodes = this.net.nodes, n = nodes.length;
     if (!n) { this.t += dt; return; }
     if (this.two) { phase.step(this, dt); this.checkState(dt); this.t += dt; this.checkTimers(dt); return; }
     const ctx = this.ctx;
     const p = this.solveAdaptive(this.pressures(), dt, 0);
     for (let i = 0; i < n; i++) nodes[i].p = p[i];
-    evalFlows(this.elements, p, ctx, this.F, null);
+    evalFlows(this.parts, p, ctx, this.F, null);
     ctx.t = this.t + dt;
     for (const e of this.elements) {
       const T = TYPES[e.t];

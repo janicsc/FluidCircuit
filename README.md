@@ -84,7 +84,7 @@ browser; circuits are stored there and in the files you save, nothing is sent to
 ## Components
 
 Pipes, valves and fittings (one part: bore, C/b, Kv, Cv, K or smallest diameter; switched
-or not), needle / leak valve, orifice, chamber (with wall
+or not), 3/2 valve, needle / leak valve, orifice, chamber (with wall
 outgassing), atmosphere/gas supply, leak, mass-flow controller, backing pump (rotary
 vane, scroll, diaphragm; typical ones in the library), Roots pump, turbomolecular pump, diffusion pump,
 cryopump, sputter-ion pump, Pirani / ionization / capacitance / combination gauges,
@@ -102,6 +102,9 @@ Based on Leybold, *Fundamentals of Vacuum Technology*:
   liquids after Rennels & Hudson, *Pipe Flow* (2012), at Re = 10⁵ and without its wall
   friction term, because the pipe length includes the bends; 90° at r/d = 1.5 gives
   K ≈ 0.18, a sharp corner 0.84. In molecular flow only the angle counts (1.32).
+- 3/2 valve: two paths (1–2 and 2–3), each calculated like a valve with its own flow
+  value; normally closed or normally open, with a switching time during which both paths
+  are briefly open or briefly closed.
 - Valves/fittings with datasheet values: ISO 6358 (C, b), VDI/VDE 2173 (Kv), Cv.
 - Valves/fittings without a datasheet ("Smallest diameter"): the narrowest
   diameter of the flow path plus two choices, each explained in the inspector:
@@ -124,8 +127,8 @@ Based on Leybold, *Fundamentals of Vacuum Technology*:
 - Pumps: Q = S(p_in)·(p_in − p_out/K(p_out)) – ultimate pressure, Roots compression,
   turbo run-up and fore-vacuum limit (log K₀ ∝ √M), diffusion-pump critical backing
   pressure, cryopump capacity, ion-pump start pressure.
-- Backing pumps take an optional speed curve S(p) from the datasheet (pairs p:S,
-  log-p interpolation). Dry pumps reach their nominal speed only around 1–10 mbar;
+- Backing pumps take an optional speed curve S(p) from the datasheet (table of
+  points in the units of the datasheet, log-p interpolation). Dry pumps reach their nominal speed only around 1–10 mbar;
   with the nominal value alone, pump-down times come out 20–30 % short.
 - Choked tube flow: the exit pressure is solved directly from the pipe equation (Newton).
 - Solver: nodal analysis, backward Euler with Newton iterations and dense LU –
@@ -152,6 +155,10 @@ tools and published cases: see `docs/VALIDATION.md`.
   is no narrower than the hose, use "Loss coefficient K" instead (elbow ≈ 0.9), since no
   inlet and exit loss occurs there. A datasheet Kv is always better.
 - Centrifugal pump Δp = ρgH₀(1 − (Q/Q_max)²); positive displacement with relief.
+  Instead, both take a pump curve: points of flow over pressure from the datasheet (bar, kPa, MPa, psi, m;
+  l/min, l/s, m³/h, gpm), joined by a smooth line without overshoot (monotone cubic). Below the first point the flow
+  is held; above the last one it goes on straight to zero (at most twice the pressure) with a warning. The points
+  hold for water: the pressure of a centrifugal pump grows with the density.
 - Cooled part: lumped m·c, heat load, channel h from Nu (VDI Heat Atlas G1:
   laminar with entrance effects, Gnielinski turbulent), ε-NTU coolant heating, exact exponential time step.
 - Coolant temperature is carried with the flow and mixed at junctions.

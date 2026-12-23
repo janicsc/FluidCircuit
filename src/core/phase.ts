@@ -7,7 +7,7 @@ import { P, TYPES, cvalve, needle, opening, orifice, pipe, valve } from './eleme
 import { clamp, fix, fmtBar, fmtNum, fmtT, fmtW } from './format.ts';
 import { fricF } from './gas-flow.ts';
 import { solveLinear } from './linear.ts';
-import { SOLIDS, channelHA, liqKv, tubeQ } from './liquid.ts';
+import { SOLIDS, channelHA, curveWarn, liqKv, tubeQ } from './liquid.ts';
 import { entropyPh, hPT, hPs, phCount, satPh, statePh } from './properties.ts';
 import { SUBSTANCES, gasAt, liquidAt, psat, satProp } from './substances.ts';
 import type { Ctx, El, Group, Hyd, NodeState, OnePort, PartType, PhState, Rows, Separation, SimState, TwoCtx, TwoPort, TwoResult } from './types.ts';
@@ -141,7 +141,7 @@ function copRows(sim: SimState, e: El): Rows {
   const q = sum(sim, x => (['evaporator', 'lpart'].includes(x.t) && g[x._n[0]] === g[e._n[0]] ? Math.max(x._r!.q!, 0) : 0));
   return w > 0 && q > 0 ? [['Cooling power of the circuit', fmtW(q * 1000)], ['COP (cooling power / compressor power)', fix(q / w, 2)]] : [];
 }
-const sum = (sim: SimState, f: (x: El) => number) => sim.elements.reduce((s, x) => s + (x._off || !x._r ? 0 : f(x) || 0), 0);
+const sum = (sim: SimState, f: (x: El) => number) => sim.parts.reduce((s, x) => s + (x._off || !x._r ? 0 : f(x) || 0), 0);
 
 function hxFlow(e: El, a: NodeState, b: NodeState, c: TwoCtx, Tm: number): TwoResult { // pressure drop with the mean enthalpy of the last step, then heat
   const m = tubeM(c.key, a, b.p, e.dmm / 1000, e.lm, 0, 1.5e-6, e._hm != null ? (a.h + e._hm) / 2 : a.h);
@@ -208,7 +208,7 @@ const txv: TwoPort & {
   desc: 'Expansion valve that keeps the superheat at the compressor inlet: it opens when the suction vapour is warmer above its boiling point and closes when liquid comes near. The bulb sits at the inlet of the compressor in the same circuit. For a fixed throttle or capillary use a datasheet valve, an orifice or a thin pipe.',
   two(e, a, b, c) { return { m: kvM(kvK(e.dia / 1000 * Math.sqrt(clamp(e.f, 0.001, 1)), 2.04), a, b.p), h: a.h }; },
   superheat(e, sim, st) {
-    const g = sim._comp, k = sim.elements.find(x => x.t === 'compressor' && !x._off && g[x._n[0]] === g[e._n[0]]);
+    const g = sim._comp, k = sim.parts.find(x => x.t === 'compressor' && !x._off && g[x._n[0]] === g[e._n[0]]);
     return k ? st[k._n[0]].T - st[k._n[0]].s.T : null;
   },
   next(e, f0, sh, dt) { return sh == null ? f0 : f0 + (clamp((sh - e.sh) / Math.max(e.band, 0.1), 0.02, 1) - f0) * (1 - Math.exp(-dt / Math.max(e.tau, 0.1))); },
@@ -251,7 +251,7 @@ TYPES.lpump.two = (e, a, b, c) => { // vapour in the inlet reduces the delivery;
   const m = q * 1e-3 * a.rho * (c.fwd ? 1 : -1);
   return { m: Math.max(m, 0), h: a.h + Math.max(b.p - a.p, 0) * 100 / a.rho };
 };
-TYPES.lpump.check = (e, a) => (e.on && a.vol > 0.01 ? 'vapour in the pump inlet – cavitation, delivery reduced' : '');
+TYPES.lpump.check = (e, a, _, b) => (e.on && a.vol > 0.01 ? 'vapour in the pump inlet – cavitation, delivery reduced' : curveWarn(e, b.p - a.p, a.rho));
 TYPES.lpart.vol = e => Math.PI * (e.dch / 1000) ** 2 / 4 * e.Lch;
 TYPES.lpart.two = (e, a, b, c) => {
   const m = tubeM(c.key, a, b.p, e.dch / 1000, e.Lch, e.K, e.eps / 1000, e._hm != null ? (a.h + e._hm) / 2 : a.h), p = (a.p + b.p) / 2;
@@ -312,18 +312,18 @@ export function init(sim: SimState, mode: 'fresh' | 'edit' | 'keep') {
   const { nodes } = sim.net, n = nodes.length, key = sim.sub, d = SUBSTANCES[key].d!, ph = d.ph!;
   sim._comp = nodes.map((_, i) => i);
   const find = (i: number) => { while (sim._comp[i] !== i) i = sim._comp[i]; return i; };
-  for (const e of sim.elements) if (calc(e)) sim._comp[find(e._n[0])] = find(e._n[1]);
+  for (const e of sim.parts) if (calc(e)) sim._comp[find(e._n[0])] = find(e._n[1]);
   sim._comp = nodes.map((_, i) => find(i));
   for (const x of nodes) { x.Vm = 2e-6; x.sep = null; }
-  for (const e of sim.elements) if (!e._off && TYPES[e.t].vol && e._n) for (const i of e._n) nodes[i].Vm += TYPES[e.t].vol!(e) / e._n.length;
-  for (const e of sim.elements) if (e.t === 'receiver' && !e._off) nodes[e._n[0]].sep = e.sep;
+  for (const e of sim.parts) if (!e._off && TYPES[e.t].vol && e._n) for (const i of e._n) nodes[i].Vm += TYPES[e.t].vol!(e) / e._n.length;
+  for (const e of sim.parts) if (e.t === 'receiver' && !e._off) nodes[e._n[0]].sep = e.sep;
   // shell of the compressor: it sucks vapour, liquid stays behind and evaporates
-  for (const e of sim.elements) if (e.t === 'compressor' && !e._off) { const x = nodes[e._n[0]]; x.Vm += SHELL * e.disp * 1e-6; if (!x.sep) x.sep = 'gas'; }
+  for (const e of sim.parts) if (e.t === 'compressor' && !e._off) { const x = nodes[e._n[0]]; x.Vm += SHELL * e.disp * 1e-6; if (!x.sep) x.sep = 'gas'; }
   for (const x of nodes) if (x.fixed != null) x.h = hPT(key, Math.max(x.fixed + PA, ph.p0), Math.max(x.fixedT!, d.Tt)); // no ice
   const sigs = new Set<string>();
   for (let g = 0; g < n; g++) {
     const ids = nodes.map((_, i) => i).filter(i => sim._comp[i] === g), src = ids.filter(i => nodes[i].fixed != null), open = ids.filter(i => nodes[i].fixed == null);
-    const rec = sim.elements.filter(e => e.t === 'receiver' && !e._off && sim._comp[e._n[0]] === g), Vt = open.reduce((a, i) => a + nodes[i].Vm, 0);
+    const rec = sim.parts.filter(e => e.t === 'receiver' && !e._off && sim._comp[e._n[0]] === g), Vt = open.reduce((a, i) => a + nodes[i].Vm, 0);
     const sig = src.length || !open.length ? '' : [ids.length, Vt.toExponential(6), rec.map(e => e.fill).join()].join('|');
     sigs.add(sig);
     if (mode === 'keep' || (mode === 'edit' && (!sig || (sim._sigs && sim._sigs.has(sig))))) {
@@ -358,7 +358,7 @@ function store(sim: SimState, st: NodeState[]) {
 const ctxOf = (sim: SimState, dt: number): TwoCtx => ({ key: sim.sub, Tamb: sim.Tamb, dt, fwd: true });
 export function evaluate(sim: SimState, dt: number, only?: El[]) {
   const key = sim.sub, st = sim._st, nodes = sim.net.nodes, out = st.map((s, i) => outState(key, s, nodes[i].sep)), c = ctxOf(sim, dt);
-  for (const e of only || sim.elements) {
+  for (const e of only || sim.parts) {
     if (!calc(e)) { e._Q = 0; e._m = 0; e._r = null; continue; }
     const [a, b] = e._n, r = evalEl(e, st[a], st[b], out[a], out[b], c), x = r.r, m = x.m;
     const o = mk(key, r.m >= 0 ? st[b].p : st[a].p, x.h);
@@ -493,12 +493,12 @@ export function step(sim: SimState, dt: number) {
 // connected circuits that change: their parts and free nodes
 function groups(sim: SimState) {
   const m = new Map<number, Group>(), g = sim._comp, nodes = sim.net.nodes;
-  for (const e of sim.elements) if (calc(e)) { const k = g[e._n[0]]; if (!m.has(k)) m.set(k, { els: [], ix: nodes.map((_, i) => i).filter(i => g[i] === k && nodes[i].fixed == null), h: 0, hard: 1 }); m.get(k)!.els.push(e); }
+  for (const e of sim.parts) if (calc(e)) { const k = g[e._n[0]]; if (!m.has(k)) m.set(k, { els: [], ix: nodes.map((_, i) => i).filter(i => g[i] === k && nodes[i].fixed == null), h: 0, hard: 1 }); m.get(k)!.els.push(e); }
   return [...m.values()];
 }
 export function check(sim: SimState) {
   const d = SUBSTANCES[sim.sub].d!, ph = d.ph!, stuck = new Set((sim._groups || []).flatMap(g => (g.stuck ? g.els : [])));
-  for (const e of sim.elements) {
+  for (const e of sim.parts) {
     if (e._off || !e._n || e.t === 'wire') continue;
     const T = TYPES[e.t], w = [], st = e._n.map(i => sim._st[i]);
     if (T.check) w.push(T.check(e, st[0], sim, st[1]));

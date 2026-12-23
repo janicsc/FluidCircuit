@@ -16,7 +16,9 @@ async function fresh(browser, ctxOpts = {}, keepTour = false) {
   const p = await ctx.newPage();
   p.errs = [];
   p.on('pageerror', e => p.errs.push('pageerror: ' + e.message));
-  p.on('console', m => { if (m.type() === 'error') p.errs.push('console: ' + m.text()); });
+  // Firefox reports a font that was still loading when the test reloads the page (0x804B0002, NS_BINDING_ABORTED); a font that is missing has another status
+  const aborted = /downloadable font: download failed .*status=2152398850 /;
+  p.on('console', m => { if (m.type() === 'error' && !aborted.test(m.text())) p.errs.push('console: ' + m.text()); });
   await p.goto(URL);
   await p.evaluate(k => { localStorage.clear(); if (!k) localStorage.setItem('vacsim.tour', '1'); }, keepTour);
   await p.reload();
@@ -541,6 +543,11 @@ const KV = {
     await p.keyboard.press('o'); await p.waitForTimeout(300);
     ok(await p.isVisible('#info-edit') && await p.$$eval('#info-edit input', x => x.length) > 0, 'the selected element’s values are editable in the side panel');
     for (let i = 0; i < 20; i++) { await p.keyboard.press('ArrowRight'); if (/^Pipe.*3 m/.test(await p.textContent('#sr'))) break; }
+    ok(await p.evaluate(() => { // without waiting for the next refresh of the panel
+      const key = k => document.querySelector('#cv').dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true }));
+      key('ArrowRight'); const other = !document.querySelector('#i_lm'); key('ArrowLeft');
+      return other && document.querySelector('#i_lm').value === '3';
+    }), 'the side panel follows the arrow keys at once');
     await p.fill('#i_lm', '5'); await p.press('#i_lm', 'Enter');
     ok(await p.evaluate(() => vacsim.sim.elements.some(e => e.t === 'pipe' && e.lm === 5)), 'side panel: new length applied on Enter');
     await p.fill('#i_lm', 'x'); await p.press('#i_lm', 'Enter');
@@ -677,6 +684,12 @@ const KV = {
     ok(await p.$eval('#dlg', d => d.open) && await p.getAttribute('.u-v', 'aria-invalid') === 'true', 'cycle: a unit that does not fit is marked and not saved');
     await p.click('[data-a=cancel]');
 
+    // a number in a pump curve that can mean two things is refused, too
+    await p.evaluate(() => vacsim.edit(vacsim.sim.elements.find(e => e.name === 'Pump')));
+    const pt = p.locator('#f_curve input'); await pt.nth(0).fill('1,000'); await pt.nth(1).fill('15'); await p.focus('#f__name'); await p.waitForTimeout(100);
+    ok(await pt.nth(0).getAttribute('aria-invalid') === 'true' && !(await p.evaluate(() => vacsim.sim.elements.find(e => e.name === 'Pump').curve)), 'pump curve: 1,000 is refused');
+    await p.keyboard.press('Escape');
+
     // the list of bends takes units as well
     await menuItem(p, 'Examples', 'Rough pump-down');
     await p.evaluate(() => vacsim.select(vacsim.sim.elements.find(e => e.t === 'pipe'))); await p.waitForTimeout(200);
@@ -803,6 +816,29 @@ const KV = {
     await p.context().close();
   }
 
+  // 8d. 3/2 valve ---------------------------------------------------------------------------------------
+  {
+    const p = await fresh(browser);
+    await importCircuit(p, { v: 3, sub: 'air', elements: [
+      { id: 1, t: 'source', x1: 96, y1: 160, x2: 96, y2: 96, p: 7000, name: 'Supply' }, { id: 3, t: 'chamber', x1: 192, y1: 160, x2: 288, y2: 160, V: 0.5, p0: 1013, name: 'Cylinder' },
+      { id: 4, t: 'source', x1: 144, y1: 192, x2: 144, y2: 256, p: 1013, name: 'Exhaust' }] });
+    await p.evaluate(() => document.activeElement.blur());
+    await p.focus('#cv'); await p.keyboard.press('x');
+    const a = await toScreen(p, 96, 160), b = await toScreen(p, 192, 160);
+    await p.mouse.move(...a); await p.mouse.down(); await p.mouse.move(...b, { steps: 4 }); await p.mouse.up(); await p.waitForTimeout(200);
+    const v = () => p.evaluate(() => { const e = vacsim.sim.elements.find(x => x.t === 'valve3'); return { on: e.on, n: new Set(e._n).size, nodes: vacsim.sim.net.nodes.length }; });
+    ok((await v()).n === 3 && (await v()).nodes === 3, 'key X places a 3/2 valve; its three ports are connected');
+    ok(/2 ↔ 3 open, 1 closed/.test(await p.textContent('#info')), 'the inspector shows which ports are connected');
+    ok(await p.isVisible('#i_C2') && await p.isHidden('#i_Kv2'), 'only the chosen flow data are shown, one value per path');
+    await p.keyboard.press('Escape'); if (await p.textContent('#b-run') !== 'Stop') await p.click('#b-run');
+    await p.mouse.click(...await toScreen(p, 144, 160)); await p.waitForTimeout(1500);
+    ok((await v()).on && /1 ↔ 2 open, 3 closed/.test(await p.textContent('#info')) && await p.isChecked('#i_on'), 'a click switches it, and the inspector follows');
+    ok(await p.evaluate(() => vacsim.sim.nodeP(vacsim.sim.elements.find(e => e.t === 'chamber')) > 5000), 'and the cylinder is filled');
+    if (process.env.SHOT_32) await p.screenshot({ path: process.env.SHOT_32 });
+    ok(!p.errs.length, 'no console errors (3/2 valve) ' + p.errs.join(' | '));
+    await p.context().close();
+  }
+
   // 9. PDF design report: readable report, circuit embedded, opened again -----------------------------
   {
     const fs = require('fs'), os = require('os'), zlib = require('zlib'), { spawnSync } = require('child_process');
@@ -896,16 +932,38 @@ const KV = {
     await menuItem(p, 'Examples', 'Vacuum chamber');
     await p.evaluate(() => vacsim.select(vacsim.sim.elements.find(x => x.t === 'rotary')));
     await p.waitForTimeout(200);
-    const f = p.locator('#i_curve');
-    ok(await f.isVisible(), 'inspector: backing pump has the optional speed-curve field');
-    await f.fill('1000:15, 100'); await f.press('Enter'); await p.waitForTimeout(200);
-    const err = await p.evaluate(() => { const e = document.querySelector('#i_curve-err'); return e && !e.hidden ? e.textContent : ''; });
-    const kept = await p.evaluate(() => vacsim.sim.elements.find(x => x.t === 'rotary').curve || '');
-    ok(err && kept === '', 'invalid speed curve: inline error, value not applied (' + err + ')');
-    await f.fill('1000:5; 1:5'); await f.press('Enter'); await p.waitForTimeout(200);
-    const r = await p.evaluate(() => { const e = vacsim.sim.elements.find(x => x.t === 'rotary'); return { c: e.curve, l: VAC.TYPES.rotary.label(e), q: VAC.TYPES.rotary.flow(e, 500, 1013, { gas: VAC.GASES.air }), err: !document.querySelector('#i_curve-err').hidden }; });
-    ok(r.c === '1000:5; 1:5' && !r.err && r.l === 'S(p) ≤ 5 l/s', 'valid speed curve applied, label ' + r.l);
+    ok(await p.locator('#i_curve').isVisible(), 'inspector: backing pump offers the speed curve');
+    await p.click('#i_curve'); await p.waitForTimeout(200);
+    const cell = (r, c) => p.locator(`#f_curve tbody tr:nth-child(${r}) td:nth-child(${c}) input`);
+    const st = () => p.evaluate(() => { const e = vacsim.sim.elements.find(x => x.t === 'rotary'), er = document.querySelector('#f_curve-err'); return { c: e.curve || '', l: VAC.TYPES.rotary.label(e), q: VAC.TYPES.rotary.flow(e, 500, 1013, { gas: VAC.GASES.air }), err: er.hidden ? '' : er.textContent, S: !document.querySelector('#f_S').closest('.f').hidden }; });
+    ok(await cell(1, 1).evaluate(i => i === document.activeElement), 'the button leads to the first point of the table');
+    await cell(1, 1).fill('1000'); await cell(1, 2).fill('18'); await cell(2, 1).fill('1'); await p.focus('#f-del');
+    let r = await st();
+    ok(r.err && r.c === '' && r.S, 'unfinished speed curve: inline error, value not applied (' + r.err + ')');
+    await cell(2, 2).fill('18'); await p.selectOption('#f_curve [data-ax=y]', 'm³/h');
+    r = await st();
+    ok(r.c === 'mbar:m³/h; 1000:18; 1:18' && !r.err && r.l === 'S(p) ≤ 5 l/s' && !r.S, 'speed curve in m³/h applied, nominal speed hidden, label ' + r.l);
     ok(Math.abs(r.q / 500 - 5) < 0.3, 'pump flow follows the curve: Q/p = ' + (r.q / 500).toFixed(2) + ' l/s');
+    await p.click('#dlg menu button[value=ok]'); await p.waitForTimeout(200);
+    ok(/2 points/.test(await p.textContent('#i_curve')), 'inspector names the number of points');
+    // liquid pump: paste two columns, remove, undo
+    await menuItem(p, 'Examples', 'Pump operating point'); await p.waitForTimeout(200);
+    const lp = () => p.evaluate(() => { const e = vacsim.sim.elements.find(x => x.t === 'lpump'); return { c: e.curve || '', l: VAC.TYPES.lpump.label(e), vis: ['H0', 'Qmax', 'Qset', 'prelief'].filter(k => { const f = document.querySelector('#f_' + k); return f && f.offsetParent; }).join(',') }; });
+    await p.evaluate(() => vacsim.select(vacsim.sim.elements.find(x => x.t === 'lpump'))); await p.waitForTimeout(200);
+    await p.click('#i_curve'); await p.waitForTimeout(200);
+    ok((await lp()).vis === 'H0,Qmax', 'centrifugal pump without a curve: head and maximum flow only');
+    await p.selectOption('#f_curve [data-ax=x]', 'psi');
+    await cell(1, 1).evaluate(i => { const d = new DataTransfer(); d.setData('text', '5\t4,6\n10\t3,8\n15\t2,4\n18\t1,2\n20\t0'); const ev = new Event('paste', { bubbles: true, cancelable: true }); Object.defineProperty(ev, 'clipboardData', { value: d }); i.dispatchEvent(ev); }); // Firefox drops the data given to a new ClipboardEvent
+    let q = await lp();
+    ok(q.c === 'psi:l/min; 5:4.6; 10:3.8; 15:2.4; 18:1.2; 20:0' && q.vis === '' && q.l === 'Q(p) ≤ 4.6 l/min', 'pump curve pasted from a spreadsheet in psi, single values hidden: ' + q.c);
+    await p.click('#dlg menu button[value=ok]');
+    await p.click('#c-ss'); await p.waitForSelector('#dlg h4');
+    ok(await p.evaluate(() => { const S = vacsim.sim, e = S.elements.find(x => x.t === 'lpump'); return VAC.parseCurve(e.curve, 'flow').length === 5 && /l\/min/.test(document.querySelector('#dlg').textContent); }), 'steady state with a pump curve');
+    await p.click('#dlg menu button[value=ok]');
+    await p.click('#i_curve'); await p.click('#f_curve-clear'); q = await lp();
+    ok(q.c === '' && q.vis === 'H0,Qmax', 'removing the curve goes back to the single values');
+    await p.click('#dlg menu button[value=ok]'); await p.focus('#cv'); await p.keyboard.press('Control+z'); await p.waitForTimeout(200);
+    ok((await lp()).c.startsWith('psi:l/min; 5:4.6'), 'undo brings the curve back');
     ok(!p.errs.length, 'no console errors (speed curve) ' + p.errs.join(' | '));
     await p.context().close();
   }
