@@ -371,8 +371,10 @@ const chamber: OnePort & {
   reset(e) { e.tc = 0; },
   label(e) { return `${fmtNum(e.V)} l`; },
   info(e, p) {
-    return [['Volume', fmtNum(e.V) + ' l'], ['Outgassing', fmtQ(this.q(e) * e.A)],
-      ['Pumped for', fmtTime(e.tc)], ['Mean free path', fmtNum(6.65e-3 / p) + ' cm']];
+    const r: Rows = [['Volume', fmtNum(e.V) + ' l']]; // the rest only means something in a vacuum
+    if (this.q(e) > 0) r.push(['Outgassing', fmtQ(this.q(e) * e.A)]);
+    if (p < 100) r.push(['Pumped for', fmtTime(e.tc)], ['Mean free path', fmtNum(6.65e-3 / p) + ' cm']);
+    return r;
   },
 };
 TYPES.chamber = chamber;
@@ -417,7 +419,7 @@ const gauge: OnePort & {
   name: 'Pressure gauge', n: 1, key: 'g',
   params: [P('kind', 'Gauge type', '', 'pirani', { type: 'enum', opts: GAUGES }),
     P('fs', 'Full scale (diaphragm)', 'mbar abs.', 1000),
-    P('target', 'Cycle timer target (0 = off)', 'mbar', 0),
+    P('target', 'Cycle timer target (0 = off)', 'mbar abs.', 0),
     P('tdir', 'Cycle timer counts', '', 'any', { type: 'enum', opts: { down: { name: 'pump-down (falling)' }, up: { name: 'venting (rising)' }, any: { name: 'either direction' } } })],
   state: { tHit: null, pStart: null },
   desc: 'Pressure gauge. “Pressure gauge” shows the exact pressure of gases and liquids. The vacuum gauge types have their range and, except the diaphragm gauge, work only with gases; ionization gauges show N₂-equivalent pressure (true = indicated × correction factor, Table 3.2).',

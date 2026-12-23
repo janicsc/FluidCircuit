@@ -18,6 +18,9 @@ export const FLUIDS: Record<string, Liquid> = {
   water40: { name: 'Water 40 °C', rho: 992, mu: 0.653e-3, cp: 4179, k: 0.631, pv: 0.0738 },
   eg30: { name: 'Water / ethylene glycol 30 % (20 °C)', rho: 1038, mu: 2.17e-3, cp: 3718, k: 0.465, pv: 0.021 },
   pg30: { name: 'Water / propylene glycol 30 % (20 °C)', rho: 1024, mu: 2.97e-3, cp: 3857, k: 0.444, pv: 0.021 },
+  // ISO 3448: kinematic viscosity 32 and 46 mm²/s at 40 °C; density, heat capacity and conductivity typical of mineral oil
+  oil32: { name: 'Hydraulic oil ISO VG 32 (40 °C)', rho: 855, mu: 27.4e-3, cp: 1970, k: 0.13, pv: 0 },
+  oil46: { name: 'Hydraulic oil ISO VG 46 (40 °C)', rho: 860, mu: 39.6e-3, cp: 1970, k: 0.13, pv: 0 },
   galden: { name: 'Galden HT135 (25 °C)', rho: 1720, mu: 1.72e-3, cp: 963, k: 0.065, pv: 0.01 },
 };
 export const CUSTOM: Omit<Liquid, 'name'> = { rho: 998, mu: 1.0e-3, cp: 4182, k: 0.6, pv: 0 };
@@ -37,7 +40,7 @@ const S = (name: string, key: string, gas?: Gas): Substance => ({ name, d: DATA[
 const L = (k: string): Substance => ({ name: FLUIDS[k].name, fluid: FLUIDS[k] });
 export const SUBSTANCES: Record<string, Substance> = {
   air: S('Air', 'air', GASES.air), Ar: S('Argon', 'Ar', GASES.Ar), CO2: S('Carbon dioxide CO₂ (R744)', 'CO2', GASES.CO2),
-  galden: L('galden'), He: S('Helium', 'He', GASES.He), H2: S('Hydrogen H₂', 'H2', GASES.H2),
+  galden: L('galden'), oil32: L('oil32'), oil46: L('oil46'), He: S('Helium', 'He', GASES.He), H2: S('Hydrogen H₂', 'H2', GASES.H2),
   N2: S('Nitrogen N₂', 'N2', GASES.N2), O2: S('Oxygen O₂', 'O2', GASES.O2), propane: S('Propane (R290)', 'propane'), R134a: S('R134a', 'R134a'),
   water: S('Water', 'water', GASES.H2O), eg30: L('eg30'), pg30: L('pg30'),
   custom: { name: 'Other liquid (own values)…', custom: true },

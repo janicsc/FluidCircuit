@@ -159,6 +159,10 @@ kbd{color:var(--dim);font:inherit;font-size:13px}
 #info-live td+td{flex:1 1 45%;text-align:right;color:var(--s-ink);font-weight:600}
 #info-edit:empty{display:none}
 #info-edit{margin-top:12px;display:flex;flex-direction:column;gap:7px}
+#info-edit .rare{display:flex;flex-direction:column}
+#info-edit .rare summary{cursor:pointer;font-weight:600;font-size:14px;padding:3px 0}
+#info-edit .rare .f{margin-top:7px}
+#info-edit .rare .f[hidden]{display:none}
 #info-edit h5{margin:0;font-size:15px;font-weight:700}
 #info-edit .f{display:grid;grid-template-columns:1fr auto;gap:2px 8px;align-items:center}
 #info-edit .f>input[type=text],#info-edit .f>select{grid-column:1/-1}

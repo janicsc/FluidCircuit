@@ -17,11 +17,22 @@
   }
   var SUP = { "-": "⁻", 0: "⁰", 1: "¹", 2: "²", 3: "³", 4: "⁴", 5: "⁵", 6: "⁶", 7: "⁷", 8: "⁸", 9: "⁹" };
   var supNum = (s) => String(+s).split("").map((c) => SUP[c] || c).join("");
+  var PRESS_UNITS = { mbar: { f: 1, ref: 0 }, "bar(g)": { f: 1e3, ref: PATM }, Pa: { f: 0.01, ref: 0 }, Torr: { f: 1.333224, ref: 0 }, "psi(g)": { f: 68.94757, ref: PATM } };
+  var unit = "mbar";
+  var pressUnit = () => unit;
+  function setPressUnit(u2) {
+    if (PRESS_UNITS[u2]) unit = u2;
+  }
+  var toPress = (p) => unit === "mbar" ? p : (p - PRESS_UNITS[unit].ref) / PRESS_UNITS[unit].f;
+  var fromPress = (x) => unit === "mbar" ? x : x * PRESS_UNITS[unit].f + PRESS_UNITS[unit].ref;
   function fmtP(p) {
-    if (!(p > 0)) return "0 mbar";
-    if (p >= 0.1 && p < 1e4) return (p >= 10 ? p.toFixed(0) : p.toPrecision(2)) + " mbar";
-    const [m, ex] = p.toExponential(1).split("e");
-    return m + "·10" + supNum(ex) + " mbar";
+    if (unit === "bar(g)") return fmtBarG((p - PATM) / 1e3);
+    const x = toPress(p);
+    if (unit === "psi(g)") return fix(x, Math.abs(x) >= 100 ? 0 : 1) + " psi(g)";
+    if (!(x > 0)) return "0 " + unit;
+    if (x >= 0.1 && x < (unit === "Pa" ? 1e6 : 1e4)) return (x >= 10 ? x.toFixed(0) : x.toPrecision(2)) + " " + unit;
+    const [m, ex] = x.toExponential(1).split("e");
+    return m + "·10" + supNum(ex) + " " + unit;
   }
   var fmtC = (c) => fmtNum(c) + " l/s";
   var fmtQ = (q) => fmtNum(q) + " mbar·l/s";
@@ -351,7 +362,7 @@
     baked: { name: "Stainless, baked", q1h: 1e-12, a: 0 },
     none: { name: "None (ideal)", q1h: 0, a: 0 }
   };
-  var P = (k, label, unit, def2, extra) => Object.assign({ k, label, unit, def: def2 }, extra || {});
+  var P = (k, label, unit2, def2, extra) => Object.assign({ k, label, unit: unit2, def: def2 }, extra || {});
   var gasF = (ctx, map) => map[ctx.gasKey] != null ? map[ctx.gasKey] : 1;
   var TYPES = {};
   TYPES.wire = {
@@ -899,12 +910,10 @@
       return `${fmtNum(e.V)} l`;
     },
     info(e, p) {
-      return [
-        ["Volume", fmtNum(e.V) + " l"],
-        ["Outgassing", fmtQ(this.q(e) * e.A)],
-        ["Pumped for", fmtTime(e.tc)],
-        ["Mean free path", fmtNum(665e-5 / p) + " cm"]
-      ];
+      const r = [["Volume", fmtNum(e.V) + " l"]];
+      if (this.q(e) > 0) r.push(["Outgassing", fmtQ(this.q(e) * e.A)]);
+      if (p < 100) r.push(["Pumped for", fmtTime(e.tc)], ["Mean free path", fmtNum(665e-5 / p) + " cm"]);
+      return r;
     }
   };
   TYPES.chamber = chamber;
@@ -972,7 +981,7 @@
     params: [
       P("kind", "Gauge type", "", "pirani", { type: "enum", opts: GAUGES }),
       P("fs", "Full scale (diaphragm)", "mbar abs.", 1e3),
-      P("target", "Cycle timer target (0 = off)", "mbar", 0),
+      P("target", "Cycle timer target (0 = off)", "mbar abs.", 0),
       P("tdir", "Cycle timer counts", "", "any", { type: "enum", opts: { down: { name: "pump-down (falling)" }, up: { name: "venting (rising)" }, any: { name: "either direction" } } })
     ],
     state: { tHit: null, pStart: null },
@@ -1031,6 +1040,7 @@
   }
   function pumpEnds(e, sim, x) {
     const T = TYPES[e.t];
+    if (e.t === "lflow" && !e._off && (x.alone(e._n[0]) || x.alone(e._n[1]))) return "one end is not connected – a flow meter belongs in the line, not beside it";
     if (!T.pump || T.n !== 2 || T.only === "phase" || !e.on || e._off) return "";
     if (x.alone(e._n[1])) return sim.domain === "gas" ? "the outlet is not connected" : "not connected at the outlet";
     if (x.alone(e._n[0])) return "not connected at the inlet";
@@ -1103,6 +1113,9 @@
     water40: { name: "Water 40 °C", rho: 992, mu: 653e-6, cp: 4179, k: 0.631, pv: 0.0738 },
     eg30: { name: "Water / ethylene glycol 30 % (20 °C)", rho: 1038, mu: 217e-5, cp: 3718, k: 0.465, pv: 0.021 },
     pg30: { name: "Water / propylene glycol 30 % (20 °C)", rho: 1024, mu: 297e-5, cp: 3857, k: 0.444, pv: 0.021 },
+    // ISO 3448: kinematic viscosity 32 and 46 mm²/s at 40 °C; density, heat capacity and conductivity typical of mineral oil
+    oil32: { name: "Hydraulic oil ISO VG 32 (40 °C)", rho: 855, mu: 0.0274, cp: 1970, k: 0.13, pv: 0 },
+    oil46: { name: "Hydraulic oil ISO VG 46 (40 °C)", rho: 860, mu: 0.0396, cp: 1970, k: 0.13, pv: 0 },
     galden: { name: "Galden HT135 (25 °C)", rho: 1720, mu: 172e-5, cp: 963, k: 0.065, pv: 0.01 }
   };
   var CUSTOM = { rho: 998, mu: 1e-3, cp: 4182, k: 0.6, pv: 0 };
@@ -1125,6 +1138,8 @@
     Ar: S("Argon", "Ar", GASES.Ar),
     CO2: S("Carbon dioxide CO₂ (R744)", "CO2", GASES.CO2),
     galden: L("galden"),
+    oil32: L("oil32"),
+    oil46: L("oil46"),
     He: S("Helium", "He", GASES.He),
     H2: S("Hydrogen H₂", "H2", GASES.H2),
     N2: S("Nitrogen N₂", "N2", GASES.N2),
@@ -2570,7 +2585,7 @@
     });
   }
   var value2 = (e, two) => e.spec === "kv" ? "Kv " + fmtNum(two ? e.Kv2 : e.Kv) : e.spec === "cv" ? "Cv " + fmtNum(two ? e.Cv2 : e.Cv) : e.spec === "dia" ? "⌀" + fmtNum(two ? e.deq2 : e.deq) : "C " + fmtNum(two ? e.C2 : e.C);
-  var data = (k, name, unit, def2) => [P(k, name + ", 1 → 2", unit, def2), P(`${k}2`, name + ", 2 → 3", unit, def2)];
+  var data = (k, name, unit2, def2) => [P(k, name + ", 1 → 2", unit2, def2), P(`${k}2`, name + ", 2 → 3", unit2, def2)];
   var { iso: iso2, kv: kv2, cv: cv2, dia: dia2 } = SPECS;
   var valve3 = {
     name: "3/2 valve",
@@ -3033,7 +3048,7 @@
         e.warn = a.warn || b.warn || "";
       }
       const x = openEnds(this);
-      for (const e of this.elements) if (TYPES[e.t].pump) {
+      for (const e of this.elements) if (TYPES[e.t].pump || e.t === "lflow") {
         if (e._ends && e.warn === e._ends) e.warn = "";
         e._ends = pumpEnds(e, this, x);
         if (e._ends) e.warn = e._ends;
@@ -3232,9 +3247,9 @@
         return null;
     }
   }
-  function targetOf(u2, unit) {
-    if (u2.unit === "mbar" && unit === "bar") return (u2.v - PATM) / 1e3;
-    if (u2.unit === "bar" && unit === "mbar") return u2.v * 1e3 + PATM;
+  function targetOf(u2, unit2) {
+    if (u2.unit === "mbar" && unit2 === "bar") return (u2.v - PATM) / 1e3;
+    if (u2.unit === "bar" && unit2 === "mbar") return u2.v * 1e3 + PATM;
     return u2.v;
   }
   function simOf(doc) {
@@ -3484,6 +3499,11 @@
     hPT,
     // formatting
     PATM,
+    PRESS_UNITS,
+    pressUnit,
+    setPressUnit,
+    toPress,
+    fromPress,
     clamp,
     timerText,
     fmtNum,
