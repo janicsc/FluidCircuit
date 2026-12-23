@@ -16,6 +16,10 @@ pressure and temperature decide whether the circuit is calculated as a gas or a 
 
 Pressures/temperatures are shown in colour, flow as moving dots, with a scope.
 
+Tested in Chromium (the engine of Chrome and Edge), Firefox and WebKit (the engine of Safari) on a desktop PC.
+Safari deletes the data of a page after 7 days of use without a visit to it, so keep important circuits there as a
+file, too.
+
 Open `index.html` in a browser – no installation, no dependencies. Everything is calculated in the
 browser; circuits are stored there and in the files you save, nothing is sent to a server.
 
@@ -194,16 +198,18 @@ node test/substances.test.js      # state and change of state against published 
 node test/refrigeration.test.js # evaporation, condensation, published refrigeration cycles
 node test/validation.test.js     # reference cases, see docs/VALIDATION.md
 node test/experiments.test.js    # published measurements reproduced, see docs/VALIDATION.md
-node test/e2e.test.js            # browser UI tests (Playwright + Chromium)
+node test/e2e.test.js            # browser UI tests (Playwright)
 node test/walkthrough.test.js    # every example, dialog and menu (desktop), 3 × 500 random actions, task efficiency
 node test/guidelines.test.js     # one check per applicable ux-guidelines.com rule (docs/UX.md)
+node test/safari.test.mjs        # short test in the real Safari (macOS) or WebKitGTK (Linux), no packages needed
 ```
 
 Other features: steady state with pump operating points, pump curves in the
 pump dialog, value editing in the side panel, named projects, a kept reference
 run in the scope, and complete keyboard operation of the editor.
 
-`npm test` runs all of them. The tool targets desktop PCs; phones are not tested. The browser suite drives the real UI: tour, grouped
+`npm test` runs all of them except the Safari test. `BROWSER=firefox` or `BROWSER=webkit` runs the three browser
+suites in another browser (first `npx playwright install firefox webkit`); GitHub runs them in all three. The tool targets desktop PCs; phones are not tested. The browser suite drives the real UI: tour, grouped
 toolbar and keyboard menus, drawing/undo, edit dialog validation, parts library,
 empty state, every example, substance and state, old files, persistence, reduced motion, keyboard-only editing, projects,
 reference run, WCAG AA text contrast everywhere – and checks the numbers the UI
