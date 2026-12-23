@@ -7,7 +7,7 @@ import { SPECS, P, TYPES, cvalve, needle, opening, orifice, pipe, valve } from '
 import { openEnds } from './ends.ts';
 import { flowCurve } from './curves.ts';
 import { clamp, fix, fmtBar, fmtNum, fmtSlm, fmtT, fmtW, timerText } from './format.ts';
-import { expm, solveLinear } from './linear.ts';
+import { expm, solveAll } from './linear.ts';
 import { GASES, METER_C, fricF, kvQ, regimeOf, slmOf } from './gas-flow.ts';
 import { SUBSTANCES, psat, tsat } from './substances.ts';
 import type { Ctx, El, Hyd, Option, Rows, SimState, Thermal } from './types.ts';
@@ -269,7 +269,7 @@ function temperatures(sim: SimState, dt: number) {
     if (old === 1) { A[i].fill(0); for (const r of rhs) r[i] = 0; inflow[i] = 0; }
     A[i][i] += inflow[i] + old; rhs[0][i] += old * nodes[i].T;
   }
-  const N = rhs.map(r => solveLinear(A.map(x => x.slice()), r));
+  const N = solveAll(A, rhs);
   const Tn = (i: number) => N[0][i] + parts.reduce((s, e, k) => s + N[k + 1][i] * e.T!, 0);
   const inlet = (e: El) => e._n[(e._Q || 0) >= 0 ? 0 : 1];
   if (dt > 0 && m) { // C·dT/dt = P + ṁ·c_p·ε·(T_in − T) + h·(T_amb − T); the last row stands for the constant terms

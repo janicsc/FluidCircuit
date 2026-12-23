@@ -214,16 +214,39 @@
     Object.assign(sim, o.m);
     sim.elements = els; hover = null;
     selection = new Set(els.filter(e => ids.has(e.id))); // undo keeps what was selected
+    const text = o.doc || o.old;
+    if (text) { notes = text.notes; $('#notes').textContent = notes; sim.cycle = text.cycle; crun = null; renderCycle(); }
     changed(); syncMedium();
     if (!o.doc) return;
-    sim.cycle = o.doc.cycle; crun = null; renderCycle();
-    notes = o.doc.notes; $('#notes').textContent = notes;
     curProject = o.doc.project;
     scope.traces = [];
     for (const id of o.doc.traces) { const e = els.find(x => x.id === id); if (e) toggleTrace(e); }
     sim.reset(); clearScope(); fit();
   }
+  // The cycle still reads like that of a built-in example. References to deleted parts may be missing, see cleanCycle in circuit-file.js.
+  const isExampleCycle = steps => VAC_EXAMPLES.some(x => x.cycle && x.cycle.length === steps.length && VAC.cycleFromNames(x.cycle, x.els.map((e, i) => ({ name: e.name, id: i }))).steps.every((a, i) => {
+    const b = steps[i], u = b.until || {}, set = b.set || [];
+    return a.name === b.name && a.max === (b.max || 600) && set.length <= a.set.length && (set.length < a.set.length || a.set.every((c, k) => c.on === set[k].on)) &&
+      ['kind', 'op', 'v', 's'].every(k => a.until[k] === u[k]);
+  }));
+  // The description and the cycle of an example go once its parts are gone, e.g. after they were deleted to draw an own circuit.
+  // Only what is still word for word that of an example is removed, never text or steps of the user.
+  function dropStale() {
+    const els = sim.elements, steps = (sim.cycle && sim.cycle.steps) || [];
+    const ex = notes && VAC_EXAMPLES.find(x => notes === x.name + ' — ' + x.notes);
+    const noNotes = !!ex && !ex.els.some(a => a.name && els.some(b => b.t === a.t && (b.name === a.name || ['x1', 'y1', 'x2', 'y2'].every(k => a[k] === b[k]))));
+    const used = (id, can) => els.some(e => e.id === id && can(e));
+    const noCycle = steps.length > 0 && isExampleCycle(steps) &&
+      !steps.some(s => (s.set || []).some(a => used(a.id, VAC.switchable)) || s.until.kind === 'value' && used(s.until.id, e => VAC.sensorOf(e, sim)));
+    if (!noNotes && !noCycle) return null;
+    const old = { notes, cycle: sim.cycle };
+    if (noNotes) { notes = ''; $('#notes').textContent = ''; }
+    if (noCycle) { sim.cycle = { steps: [] }; crun = null; renderCycle(); }
+    return old;
+  }
   function changed() {
+    const old = dropStale(), top = undoStack.length - 1;
+    if (old && top >= 0 && !JSON.parse(undoStack[top]).doc) undoStack[top] = undoStack[top].slice(0, -1) + `,"old":${JSON.stringify(old)}}`; // undo brings them back
     sim.rebuild(true); dirty = true;
     if (syncPhase()) toast(sim.two ? 'Now calculated with evaporation and condensation' : `Now calculated as a ${isLiq() ? 'liquid' : 'gas'} – parts and units follow`);
   }
@@ -652,26 +675,30 @@
     }
   }
 
-  function drawDots(e, realDt) {
-    const T = TYPES[e.t];
-    if (e._parts) { for (const q of e._parts) drawDots(q, realDt); return; }
-    if ((!T.flow && !T.two) || e.t === 'gauge') return;
-    const Q = e._Q || 0;
-    const a = Math.abs(Q);
+  // Q: flow from end 1 to end 2, or into a part with one connection
+  function drawDots(e, Q, realDt) {
+    if (e._parts) { // 3/2 valve: each lead shows the flow of its port
+      const [a, b] = e._parts.map(x => x._Q || 0), m = VAC.middle(e);
+      e._leads = e._leads || [{}, {}, {}];
+      VAC.postsOf(e).forEach((p, i) => drawDots(Object.assign(e._leads[i], { t: 'source', x1: p.x, y1: p.y, x2: m.x, y2: m.y }), [a, b - a, -b][i], realDt));
+      return;
+    }
+    const T = TYPES[e.t], a = Math.abs(Q);
     if (a < (isLiq() ? 1e-6 : 1e-11)) return;
     const v = Math.sign(Q) * (isLiq() ? clamp((Math.log10(a * 60) + 3) * 22, 4, 150) : clamp((Math.log10(a) + 11) * 11, 4, 150));
-    if (running) e._ph = ((e._ph || 0) + v * realDt) % 16;
-    const g = geom(e);
-    let L = g.L;
-    let skip0 = -1, skip1 = -1;
-    if (T.n === 1) L = Math.max(0, L - (e.t === 'chamber' ? 0 : 14));
-    else if (bodyHalf(e) > 4) { skip0 = L / 2 - bodyHalf(e) - 2; skip1 = L / 2 + bodyHalf(e) + 2; }
-    cx.fillStyle = C.dot;
-    let ph = e._ph || 0; if (ph < 0) ph += 16;
-    for (let s = ph; s < L; s += 16) {
-      if (s > skip0 && s < skip1) continue;
-      if (e.t === 'chamber' && s > L - 24) continue;
-      cx.fillRect(e.x1 + g.ux * s - 1.8, e.y1 + g.uy * s - 1.8, 3.6, 3.6);
+    if (running) e._ph = (e._ph || 0) + v * realDt;
+    const g = geom(e), L = g.L, h = bodyHalf(e);
+    // visible pieces of the line
+    const body = e.t === 'chamber' ? (Math.abs(g.ux) > Math.abs(g.uy) ? 42 : 24) : e.t === 'receiver' ? (Math.abs(g.ux) > Math.abs(g.uy) ? 13 : 22) : 14;
+    const pieces = T.n === 1 ? [[0, L - body]] : h > 4 ? [[0, L / 2 - h - 2], [L / 2 + h + 2, L]] : [[0, L]];
+    for (const [s0, s1] of pieces) {
+      const d = Math.min(16, s1 - s0); // closer together on a short piece, so that it always shows one
+      if (d < 2) continue;
+      for (let s = s0 + ((((e._ph || 0) - s0) % d) + d) % d; s < s1; s += d) {
+        const x = e.x1 + g.ux * s, y = e.y1 + g.uy * s;
+        if (C === DARK) { cx.fillStyle = BG; cx.fillRect(x - 2.8, y - 2.8, 5.6, 5.6); } // yellow lines (1–100 mbar) have the colour of the dots
+        cx.fillStyle = C.dot; cx.fillRect(x - 1.8, y - 1.8, 3.6, 3.6);
+      }
     }
   }
 
@@ -731,7 +758,7 @@
     // draw wires & pipes first, then bodies
     for (const e of els) if (e.t === 'wire' || e.t === 'pipe') drawElement(e);
     for (const e of els) if (e.t !== 'wire' && e.t !== 'pipe') drawElement(e);
-    if (opts.dots) for (const e of els) drawDots(e, realDt);
+    if (opts.dots) { const lines = VAC.lineFlows(sim); for (const e of els) drawDots(e, (lines.has(e) ? lines.get(e) : e._Q) || 0, realDt); }
     // posts
     const cnt = new Map();
     for (const e of els) {
@@ -2815,6 +2842,7 @@
     scope.traces = [];
     for (const id of d.traces || []) { const e = sim.elements.find(x => x.id === id); if (e) toggleTrace(e); }
     notes = d.notes; $('#notes').textContent = notes;
+    if (dropStale()) dirty = true; // saved before they were removed with the parts
     clearScope(); fit();
     crun = null; renderCycle(); syncMedium(); undoStack = []; redoStack = [];
     if (fixed.length) toast(`${fixed.length} invalid value${fixed.length > 1 ? 's' : ''} of the saved circuit replaced or left out: ${fixed.slice(0, 3).join(', ')}${fixed.length > 3 ? ' …' : ''}`);

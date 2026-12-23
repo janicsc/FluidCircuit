@@ -34,6 +34,7 @@ jobs:
       matrix:
         browser: [chromium, firefox, webkit]
         suite: [e2e, walkthrough, guidelines]
+        page: [separate files, one file] # one file: what pages.yml publishes
     env:
       BROWSER: ${{ matrix.browser }}
     steps:
@@ -44,4 +45,8 @@ jobs:
           cache: npm
       - run: npm ci --no-audit --no-fund
       - run: npx playwright install --with-deps ${{ matrix.browser }}
+      - if: matrix.page == 'one file'
+        run: |
+          node build.mjs --bundle
+          echo "E2E_URL=file://$PWD/dist/fluidcircuit.html" >> "$GITHUB_ENV"
       - run: node test/${{ matrix.suite }}.test.js

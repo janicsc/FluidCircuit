@@ -39,12 +39,12 @@ TYPES.check = selfActing('Check valve', [P('pcr', 'Opens at Δp', 'mbar', 50, { 
   'Check valve (non-return valve): lets the fluid pass in drawing direction only, and only while the inlet pressure is higher than the outlet pressure by the opening pressure of its spring.',
   (e, p1, p2) => clamp((p1 - p2 - e.pcr) / Math.max(2 * e.pcr, 0.1), 0, 1), { label: value });
 
-TYPES.regulator = selfActing('Pressure regulator', [P('pset', 'Outlet pressure', 'mbar', 4013.25, { press: true }),
+TYPES.regulator = selfActing('Pressure regulator', [P('pset', 'Outlet pressure', 'mbar', 4013, { press: true }),
   P('droop', 'Pressure drop until fully open', 'mbar', 200, { hint: 'The outlet pressure falls below the set value as the flow rises. This much below it the regulator is fully open (droop in the flow diagram of the datasheet).' }), ...flowData(1, 4)],
   'Pressure regulator (reducing valve): throttles so that the pressure at its outlet stays at the set value, as long as the inlet pressure is higher. Does not relieve: a pressure above the set value stays until the fluid is used.',
   (e, _, p2) => clamp((e.pset - p2) / Math.max(e.droop, 1), 0, 1), { label: (e, liq) => '→ ' + (liq ? fmtBarG((e.pset - PATM) / 1000) : fmtP(e.pset)) });
 
-TYPES.relief = selfActing('Relief valve', [P('pset', 'Opens at an inlet pressure of', 'mbar', 7013.25, { press: true }), ...flowData(2, 8)],
+TYPES.relief = selfActing('Relief valve', [P('pset', 'Opens at an inlet pressure of', 'mbar', 7013, { press: true }), ...flowData(2, 8)],
   'Relief or safety valve: closed below the set pressure at its inlet, fully open 10 % (gauge) above it. Connect its outlet to the atmosphere, the tank or the suction side.',
   (e, p1) => clamp((p1 - e.pset) / Math.max(0.1 * gauge(e.pset), 10), 0, 1), { label: (e, liq) => 'opens at ' + (liq ? fmtBarG((e.pset - PATM) / 1000) : fmtP(e.pset)) });
 

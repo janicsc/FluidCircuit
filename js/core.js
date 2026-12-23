@@ -1038,8 +1038,9 @@
   }
 
   // src/core/linear.ts
-  function solveLinear(A, b) {
-    const n = b.length;
+  var solveLinear = (A, b) => solveAll(A, [b])[0];
+  function solveAll(A, B) {
+    const n = A.length;
     for (let c = 0; c < n; c++) {
       let piv = c, mx = Math.abs(A[c][c]);
       for (let r = c + 1; r < n; r++) if (Math.abs(A[r][c]) > mx) {
@@ -1049,7 +1050,7 @@
       if (mx === 0) continue;
       if (piv !== c) {
         [A[c], A[piv]] = [A[piv], A[c]];
-        [b[c], b[piv]] = [b[piv], b[c]];
+        for (const b of B) [b[c], b[piv]] = [b[piv], b[c]];
       }
       const d = A[c][c];
       for (let r = c + 1; r < n; r++) {
@@ -1057,16 +1058,18 @@
         if (f === 0) continue;
         const Ar = A[r], Ac = A[c];
         for (let k = c; k < n; k++) Ar[k] -= f * Ac[k];
-        b[r] -= f * b[c];
+        for (const b of B) b[r] -= f * b[c];
       }
     }
-    const x = new Float64Array(n);
-    for (let r = n - 1; r >= 0; r--) {
-      let s = b[r];
-      for (let k = r + 1; k < n; k++) s -= A[r][k] * x[k];
-      x[r] = A[r][r] !== 0 ? s / A[r][r] : 0;
-    }
-    return x;
+    return B.map((b) => {
+      const x = new Float64Array(n);
+      for (let r = n - 1; r >= 0; r--) {
+        let s = b[r];
+        for (let k = r + 1; k < n; k++) s -= A[r][k] * x[k];
+        x[r] = A[r][r] !== 0 ? s / A[r][r] : 0;
+      }
+      return x;
+    });
   }
   function expm(A) {
     const n = A.length, norm = Math.max(...A.map((r) => r.reduce((a, x) => a + Math.abs(x), 0)));
@@ -1569,7 +1572,7 @@
       A[i][i] += inflow[i] + old;
       rhs[0][i] += old * nodes[i].T;
     }
-    const N = rhs.map((r) => solveLinear(A.map((x) => x.slice()), r));
+    const N = solveAll(A, rhs);
     const Tn = (i) => N[0][i] + parts.reduce((s, e, k) => s + N[k + 1][i] * e.T, 0);
     const inlet = (e) => e._n[(e._Q || 0) >= 0 ? 0 : 1];
     if (dt > 0 && m) {
@@ -2486,7 +2489,7 @@
   TYPES.regulator = selfActing(
     "Pressure regulator",
     [
-      P("pset", "Outlet pressure", "mbar", 4013.25, { press: true }),
+      P("pset", "Outlet pressure", "mbar", 4013, { press: true }),
       P("droop", "Pressure drop until fully open", "mbar", 200, { hint: "The outlet pressure falls below the set value as the flow rises. This much below it the regulator is fully open (droop in the flow diagram of the datasheet)." }),
       ...flowData(1, 4)
     ],
@@ -2496,7 +2499,7 @@
   );
   TYPES.relief = selfActing(
     "Relief valve",
-    [P("pset", "Opens at an inlet pressure of", "mbar", 7013.25, { press: true }), ...flowData(2, 8)],
+    [P("pset", "Opens at an inlet pressure of", "mbar", 7013, { press: true }), ...flowData(2, 8)],
     "Relief or safety valve: closed below the set pressure at its inlet, fully open 10 % (gauge) above it. Connect its outlet to the atmosphere, the tank or the suction side.",
     (e, p1) => clamp((p1 - e.pset) / Math.max(0.1 * gauge2(e.pset), 10), 0, 1),
     { label: (e, liq) => "opens at " + (liq ? fmtBarG((e.pset - PATM) / 1e3) : fmtP(e.pset)) }
@@ -2530,6 +2533,199 @@
       e._Qh = -r.q * 1e3;
     }
   };
+
+  // src/core/three-way.ts
+  var GRID = 16;
+  function postsOf(e) {
+    const a = { x: e.x1, y: e.y1 }, b = { x: e.x2, y: e.y2 };
+    if (TYPES[e.t].n !== 2) return [a];
+    if (!TYPES[e.t].split) return [a, b];
+    const m = middle(e), s = e.mirror ? -1 : 1, dx = e.x2 - e.x1, dy = e.y2 - e.y1;
+    return [a, b, Math.abs(dx) >= Math.abs(dy) ? { x: m.x, y: m.y + 2 * GRID * s * (dx < 0 ? -1 : 1) } : { x: m.x - 2 * GRID * s * (dy < 0 ? -1 : 1), y: m.y }];
+  }
+  function middle(e) {
+    const g = (u2, v) => {
+      const m = (u2 + v) / 2;
+      return u2 === v ? m : Math.floor(m / GRID) * GRID;
+    };
+    return { x: g(e.x1, e.x2), y: g(e.y1, e.y2) };
+  }
+  var NORMAL = {
+    nc: { name: "Normally closed (NC)", desc: "At rest the supply (1) is closed and 2 is connected with 3. Switched on: 1 with 2." },
+    no: { name: "Normally open (NO)", desc: "At rest 1 is connected with 2. Switched on: the supply (1) is closed and 2 is connected with 3." }
+  };
+  var CROSS = {
+    open: { name: "Both paths open", desc: "Usual for directly operated poppet valves: for a moment all three ports are connected and some supply is lost through port 3." },
+    closed: { name: "Both paths closed", desc: "Usual for spool valves with overlap: one path closes before the other opens." }
+  };
+  function shares(e) {
+    const f = e._f ?? (e.on ? 1 : 0), x = e.no === "no" ? 1 - f : f;
+    return e.cross === "closed" ? [clamp(2 * x - 1, 0, 1), clamp(1 - 2 * x, 0, 1)] : [clamp(2 * x, 0, 1), clamp(2 - 2 * x, 0, 1)];
+  }
+  function set(e) {
+    e._parts.forEach((q, i) => {
+      const s = shares(e)[i];
+      q.open = s > 0;
+      q.pos = s * 100;
+    });
+  }
+  var value2 = (e, two) => e.spec === "kv" ? "Kv " + fmtNum(two ? e.Kv2 : e.Kv) : e.spec === "cv" ? "Cv " + fmtNum(two ? e.Cv2 : e.Cv) : e.spec === "dia" ? "⌀" + fmtNum(two ? e.deq2 : e.deq) : "C " + fmtNum(two ? e.C2 : e.C);
+  var data = (k, name, unit, def2) => [P(k, name + ", 1 → 2", unit, def2), P(`${k}2`, name + ", 2 → 3", unit, def2)];
+  var { iso: iso2, kv: kv2, cv: cv2, dia: dia2 } = SPECS;
+  var valve3 = {
+    name: "3/2 valve",
+    n: 2,
+    toggle: "on",
+    params: [
+      P("no", "At rest", "", "nc", { type: "enum", opts: NORMAL }),
+      P("on", "Switched on", "", false, { type: "bool" }),
+      P("spec", "Flow data", "", "iso", { type: "enum", opts: { iso: iso2, kv: kv2, cv: cv2, dia: dia2 } }),
+      ...data("C", "Sonic conductance C", "dm³/(s·bar)", 0.4),
+      ...data("b", "Critical pressure ratio b", "", 0.3),
+      ...data("Kv", "Flow coefficient Kv", "m³/h", 0.1),
+      ...data("Cv", "Flow coefficient Cv", "US gpm", 0.12),
+      ...data("deq", "Smallest diameter", "mm", 2),
+      P("tsw", "Switching time (0 = at once)", "s", 0.02),
+      P("cross", "While switching", "", "open", { type: "enum", opts: CROSS }),
+      P("mirror", "Port 3 on the other side", "", false, { type: "bool" })
+    ],
+    desc: "3/2-way valve: connects port 2 either with the supply (1) or with the exhaust (3). Each path has its own flow value from the datasheet and is calculated like a valve with that value, for gases and liquids. Port 1 is the start of the drawn line, 2 its end, 3 lies beside it. Click to switch.",
+    split(e) {
+      if (e._f == null || !(e.tsw > 0)) e._f = e.on ? 1 : 0;
+      const [a, b, c] = postsOf(e), at2 = (p, q, two) => ({
+        t: "cvalve",
+        id: e.id,
+        x1: p.x,
+        y1: p.y,
+        x2: q.x,
+        y2: q.y,
+        spec: e.spec,
+        C: two ? e.C2 : e.C,
+        b: two ? e.b2 : e.b,
+        Kv: two ? e.Kv2 : e.Kv,
+        Cv: two ? e.Cv2 : e.Cv,
+        deq: two ? e.deq2 : e.deq,
+        inlet: "round",
+        shape: "straight",
+        sw: true,
+        warn: ""
+      });
+      e._parts = [at2(a, b, false), at2(b, c, true)];
+      set(e);
+      return e._parts;
+    },
+    maxStep(e) {
+      return e._f === (e.on ? 1 : 0) ? Infinity : e.tsw / 10;
+    },
+    move(e, dt) {
+      const f = e._f + (e.on ? dt : -dt) / e.tsw;
+      e._f = f > 1 - 1e-6 ? 1 : f < 1e-6 ? 0 : f;
+      set(e);
+    },
+    reset(e) {
+      delete e._f;
+    },
+    label(e) {
+      return `${value2(e, false)} / ${value2(e, true).replace(/^\D+ ?/, "")}`;
+    }
+  };
+  TYPES.valve3 = valve3;
+
+  // src/core/line-flow.ts
+  var NOISE = 1e-6;
+  function lineFlows(sim) {
+    const out = /* @__PURE__ */ new Map(), up = /* @__PURE__ */ new Map(), posts = /* @__PURE__ */ new Map(), rho = /* @__PURE__ */ new Map();
+    const find = (k) => {
+      while (up.has(k)) k = up.get(k);
+      return k;
+    };
+    const post = (k) => {
+      let p = posts.get(k);
+      if (!p) posts.set(k, p = { q: 0, sink: 0, V: 0, src: [], vessels: [] });
+      return p;
+    };
+    const ends = (e) => TYPES[e.t].n === 2 ? [e.x1 + "," + e.y1, e.x2 + "," + e.y2] : [e.x1 + "," + e.y1];
+    const parts = sim.elements.flatMap((e) => {
+      const p = postsOf(e);
+      return e._parts ? e._parts.map((x, i) => ({ ...x, x1: p[i].x, y1: p[i].y, x2: p[i + 1].x, y2: p[i + 1].y })) : [e];
+    });
+    const wires = parts.filter((e) => e.t === "wire");
+    for (const e of wires) {
+      const [a, b] = ends(e);
+      post(a);
+      post(b);
+      const ra = find(a), rb = find(b);
+      if (ra !== rb) up.set(ra, rb);
+    }
+    for (const e of parts) {
+      if (e.t === "wire" || e._off) continue;
+      const T = TYPES[e.t], k = ends(e), vessel = e.t === "chamber" || e.t === "receiver";
+      if (sim.two && e._n) k.forEach((x, i) => {
+        const s = sim._st[e._n[i]];
+        if (s) rho.set(find(x), s.rho);
+      });
+      if (e.t === "source") {
+        post(k[0]).src.push(e);
+        continue;
+      }
+      const V = sim.two ? k.map(() => T.vol ? T.vol(e) / k.length : 0) : sim.domain === "gas" && T.volume ? T.volume(e) : [];
+      k.forEach((x, i) => {
+        if (V[i]) post(x).V += V[i];
+      });
+      if (vessel) {
+        post(k[0]).vessels.push({ e, V: V[0] || 0 });
+        continue;
+      }
+      const q = (sim.two ? e._m : e._Q) || 0;
+      post(k[0]).q -= q;
+      if (k[1] != null) post(k[1]).q += q;
+    }
+    const nodes = /* @__PURE__ */ new Map();
+    const node = (k) => {
+      const r = find(k);
+      let n = nodes.get(r);
+      if (!n) nodes.set(r, n = { posts: [], ix: /* @__PURE__ */ new Map(), wires: [] });
+      return n;
+    };
+    for (const [k, p] of posts) {
+      const n = node(k);
+      n.ix.set(k, n.posts.length);
+      n.posts.push(p);
+    }
+    for (const e of wires) node(ends(e)[0]).wires.push(e);
+    for (const [root2, { posts: ps, ix, wires: ws }] of nodes) {
+      const scale = ps.reduce((m, p) => Math.max(m, Math.abs(p.q)), 0);
+      const rest = ps.reduce((s, p) => s + p.q, 0);
+      const share2 = (f) => {
+        const s = ps.reduce((a, p) => a + f(p), 0);
+        if (s > 0) for (const p of ps) p.sink = rest * f(p) / s;
+        return s > 0;
+      };
+      share2((p) => p.src.length) || share2((p) => p.V) || share2((p) => Math.abs(p.q));
+      const val = (q) => Math.abs(q) <= NOISE * scale ? 0 : sim.two ? q / (rho.get(root2) || 1e3) * 1e3 : q;
+      for (const p of ps) {
+        for (const e of p.src) out.set(e, val(p.sink / p.src.length));
+        for (const { e, V } of p.vessels) out.set(e, val(p.src.length || !p.V ? 0 : p.sink * V / p.V));
+      }
+      if (!ws.length) continue;
+      const n = ps.length - 1, A = Array.from({ length: n }, () => new Float64Array(n)), b = Float64Array.from({ length: n }, (_, i) => ps[i].q - ps[i].sink);
+      const lines = ws.map((e) => {
+        const [i, j] = ends(e).map((k) => ix.get(k));
+        return { e, i, j, g: i === j ? 0 : 1 / Math.hypot(e.x2 - e.x1, e.y2 - e.y1) };
+      });
+      for (const { i, j, g } of lines) {
+        if (i < n) A[i][i] += g;
+        if (j < n) A[j][j] += g;
+        if (i < n && j < n) {
+          A[i][j] -= g;
+          A[j][i] -= g;
+        }
+      }
+      const u2 = scale ? solveLinear(A, b) : b;
+      for (const { e, i, j, g } of lines) out.set(e, val(scale ? g * ((i < n ? u2[i] : 0) - (j < n ? u2[j] : 0)) : 0));
+    }
+    return out;
+  }
 
   // src/core/network.ts
   function postKeys(e) {
@@ -3199,103 +3395,6 @@
     })) };
   }
 
-  // src/core/three-way.ts
-  var GRID = 16;
-  function postsOf(e) {
-    const a = { x: e.x1, y: e.y1 }, b = { x: e.x2, y: e.y2 };
-    if (TYPES[e.t].n !== 2) return [a];
-    if (!TYPES[e.t].split) return [a, b];
-    const m = middle(e), s = e.mirror ? -1 : 1, dx = e.x2 - e.x1, dy = e.y2 - e.y1;
-    return [a, b, Math.abs(dx) >= Math.abs(dy) ? { x: m.x, y: m.y + 2 * GRID * s * (dx < 0 ? -1 : 1) } : { x: m.x - 2 * GRID * s * (dy < 0 ? -1 : 1), y: m.y }];
-  }
-  function middle(e) {
-    const g = (u2, v) => {
-      const m = (u2 + v) / 2;
-      return u2 === v ? m : Math.floor(m / GRID) * GRID;
-    };
-    return { x: g(e.x1, e.x2), y: g(e.y1, e.y2) };
-  }
-  var NORMAL = {
-    nc: { name: "Normally closed (NC)", desc: "At rest the supply (1) is closed and 2 is connected with 3. Switched on: 1 with 2." },
-    no: { name: "Normally open (NO)", desc: "At rest 1 is connected with 2. Switched on: the supply (1) is closed and 2 is connected with 3." }
-  };
-  var CROSS = {
-    open: { name: "Both paths open", desc: "Usual for directly operated poppet valves: for a moment all three ports are connected and some supply is lost through port 3." },
-    closed: { name: "Both paths closed", desc: "Usual for spool valves with overlap: one path closes before the other opens." }
-  };
-  function shares(e) {
-    const f = e._f ?? (e.on ? 1 : 0), x = e.no === "no" ? 1 - f : f;
-    return e.cross === "closed" ? [clamp(2 * x - 1, 0, 1), clamp(1 - 2 * x, 0, 1)] : [clamp(2 * x, 0, 1), clamp(2 - 2 * x, 0, 1)];
-  }
-  function set(e) {
-    e._parts.forEach((q, i) => {
-      const s = shares(e)[i];
-      q.open = s > 0;
-      q.pos = s * 100;
-    });
-  }
-  var value2 = (e, two) => e.spec === "kv" ? "Kv " + fmtNum(two ? e.Kv2 : e.Kv) : e.spec === "cv" ? "Cv " + fmtNum(two ? e.Cv2 : e.Cv) : e.spec === "dia" ? "⌀" + fmtNum(two ? e.deq2 : e.deq) : "C " + fmtNum(two ? e.C2 : e.C);
-  var data = (k, name, unit, def2) => [P(k, name + ", 1 → 2", unit, def2), P(`${k}2`, name + ", 2 → 3", unit, def2)];
-  var { iso: iso2, kv: kv2, cv: cv2, dia: dia2 } = SPECS;
-  var valve3 = {
-    name: "3/2 valve",
-    n: 2,
-    toggle: "on",
-    params: [
-      P("no", "At rest", "", "nc", { type: "enum", opts: NORMAL }),
-      P("on", "Switched on", "", false, { type: "bool" }),
-      P("spec", "Flow data", "", "iso", { type: "enum", opts: { iso: iso2, kv: kv2, cv: cv2, dia: dia2 } }),
-      ...data("C", "Sonic conductance C", "dm³/(s·bar)", 0.4),
-      ...data("b", "Critical pressure ratio b", "", 0.3),
-      ...data("Kv", "Flow coefficient Kv", "m³/h", 0.1),
-      ...data("Cv", "Flow coefficient Cv", "US gpm", 0.12),
-      ...data("deq", "Smallest diameter", "mm", 2),
-      P("tsw", "Switching time (0 = at once)", "s", 0.02),
-      P("cross", "While switching", "", "open", { type: "enum", opts: CROSS }),
-      P("mirror", "Port 3 on the other side", "", false, { type: "bool" })
-    ],
-    desc: "3/2-way valve: connects port 2 either with the supply (1) or with the exhaust (3). Each path has its own flow value from the datasheet and is calculated like a valve with that value, for gases and liquids. Port 1 is the start of the drawn line, 2 its end, 3 lies beside it. Click to switch.",
-    split(e) {
-      if (e._f == null || !(e.tsw > 0)) e._f = e.on ? 1 : 0;
-      const [a, b, c] = postsOf(e), at2 = (p, q, two) => ({
-        t: "cvalve",
-        id: e.id,
-        x1: p.x,
-        y1: p.y,
-        x2: q.x,
-        y2: q.y,
-        spec: e.spec,
-        C: two ? e.C2 : e.C,
-        b: two ? e.b2 : e.b,
-        Kv: two ? e.Kv2 : e.Kv,
-        Cv: two ? e.Cv2 : e.Cv,
-        deq: two ? e.deq2 : e.deq,
-        inlet: "round",
-        shape: "straight",
-        sw: true,
-        warn: ""
-      });
-      e._parts = [at2(a, b, false), at2(b, c, true)];
-      set(e);
-      return e._parts;
-    },
-    maxStep(e) {
-      return e._f === (e.on ? 1 : 0) ? Infinity : e.tsw / 10;
-    },
-    move(e, dt) {
-      const f = e._f + (e.on ? dt : -dt) / e.tsw;
-      e._f = f > 1 - 1e-6 ? 1 : f < 1e-6 ? 0 : f;
-      set(e);
-    },
-    reset(e) {
-      delete e._f;
-    },
-    label(e) {
-      return `${value2(e, false)} / ${value2(e, true).replace(/^\D+ ?/, "")}`;
-    }
-  };
-  TYPES.valve3 = valve3;
-
   // src/core/index.ts
   var phase = { massFlow, init, step, evaluate, check, charge, infoTwo, results, march, share, fmtG, kvM, tubeM };
   var VAC = {
@@ -3325,6 +3424,7 @@
     Sim,
     DOMAINS,
     modelOf,
+    lineFlows,
     solveLinear,
     expm,
     liquidThermal,

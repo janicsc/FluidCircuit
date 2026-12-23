@@ -223,6 +223,7 @@ node test/check-links.test.mjs   # no links to Claude conversations in files, co
 node test/open-pr.test.mjs       # when a workflow opens a pull request, and with which text
 node test/physics.test.js
 node test/drawing.test.js          # moving parts with their lines, inserting parts into tubes
+node test/line-flow.test.js        # flow through connections and leads, shown as moving dots
 node test/circuit-file.test.js     # files from outside: invalid or manipulated content
 node test/share-link.test.js     # links that were sent earlier still open
 node test/liquid.test.js
@@ -265,7 +266,7 @@ npm run typecheck
 ```
 
 GitHub runs the tests for every pull request (`.github/workflows/test.yml`). `.github/workflows/pages.yml`
-publishes `main` to GitHub Pages after every change. `.github/workflows/open-pr.yml` opens a pull request for
+publishes `main` to GitHub Pages after every change, as the one-file version, so that a browser cannot mix cached files of two versions. `.github/workflows/open-pr.yml` opens a pull request for
 a `claude/` branch when the message of its last commit has the line `Pull-Request: open`. Unfinished branches can be
 tested with Actions > Tests > "Run workflow": failed tests show in the jobs, but the run passes and sends no email.
 
