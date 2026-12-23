@@ -162,7 +162,7 @@ const KV = {
     const n0 = await p.evaluate(() => vacsim.sim.elements.length);
     await p.click('#tools [data-id=pipe]');
     const r = await p.$eval('#cv', c => { const b = c.getBoundingClientRect(); return [b.x, b.y]; });
-    const [ax, ay] = [r[0] + 64, r[1] + 64], [bx, by] = [r[0] + 192, r[1] + 64]; // empty corner of the load-lock example
+    const [ax, ay] = [r[0] + 64, r[1] + 64], [bx, by] = [r[0] + 192, r[1] + 64]; // empty corner of the vacuum chamber example
     await p.mouse.move(ax, ay); await p.mouse.down(); await p.mouse.move(bx, by, { steps: 4 }); await p.mouse.up();
     ok(await p.evaluate(() => vacsim.sim.elements.length) === n0 + 1, 'dragging on the grid places a pipe');
     await p.keyboard.press('Escape'); await p.keyboard.press('Control+z');
@@ -183,7 +183,7 @@ const KV = {
     await p.mouse.click(10, 300); await p.keyboard.press('Escape');
 
     // edit dialog with inline validation
-    const [cx, cy] = await toScreen(p, ...(await mid(p, 'Load lock')));
+    const [cx, cy] = await toScreen(p, ...(await mid(p, 'Test chamber')));
     await p.mouse.dblclick(cx, cy);
     ok(await p.$eval('#dlg', d => d.open), 'double-click opens the edit dialog');
     await p.fill('#f_V', 'abc');
@@ -192,7 +192,7 @@ const KV = {
     await p.fill('#f_V', '-3');
     ok((await p.textContent('#f_V-err')).includes('greater than 0'), 'negative volume is explained');
     await p.fill('#f_V', '12');
-    ok(await p.isHidden('#f_V-err') && await p.evaluate(() => vacsim.sim.elements.find(e => e.name === 'Load lock').V) === 12, 'valid input clears the error and is applied');
+    ok(await p.isHidden('#f_V-err') && await p.evaluate(() => vacsim.sim.elements.find(e => e.name === 'Test chamber').V) === 12, 'valid input clears the error and is applied');
 
     // save as my part (inline, no browser prompt)
     await p.click('#f-save');
@@ -238,18 +238,18 @@ const KV = {
       ok(near(q, ref, 0.005), `Kv ${Kv} at Δp 1 bar: ${q} l/min vs Kv·√(Δp/ρ) = ${ref.toFixed(2)} l/min`);
     }
     // live cycle in the editor = headless engine
-    await menuItem(p, 'Examples', 'load lock');
+    await menuItem(p, 'Examples', 'vacuum chamber');
     const ref = await p.evaluate(() => VAC.runCycle(JSON.parse(JSON.stringify({ elements: vacsim.sim.elements.map(e => { const o = {}; for (const k in e) if (k[0] !== '_') o[k] = e[k]; return o; }), cycle: vacsim.sim.cycle, sub: vacsim.sim.sub }))).total);
     await p.$eval('#speed', el => { el.value = 2; el.dispatchEvent(new Event('input')); });
     await p.click('#c-run');
     await p.waitForFunction(() => /Cycle time/.test(document.querySelector('#c-res').textContent), null, { timeout: 60000 });
     const live = await p.evaluate(() => { const t = document.querySelector('#c-res tr.tot td+td').textContent; return parseFloat(t) * (/min/.test(t) ? 60 : 1); });
-    ok(near(live, ref, 0.03), `load-lock cycle run live ${live} s vs headless ${ref.toFixed(1)} s (±3 %)`);
+    ok(near(live, ref, 0.03), `pump-down and vent cycle run live ${live} s vs headless ${ref.toFixed(1)} s (±3 %)`);
     // results report
     await menuItem(p, 'File', 'Results table');
     const [dl] = await Promise.all([p.waitForEvent('download'), p.click('#r-csv')]);
     const csv = require('fs').readFileSync(await dl.path(), 'utf8');
-    ok(/Load lock/.test(csv) && csv.split('\n').length > 20, `results CSV has the element rows (${csv.split('\n').length} lines)`);
+    ok(/Test chamber/.test(csv) && csv.split('\n').length > 20, `results CSV has the element rows (${csv.split('\n').length} lines)`);
     await p.click('#dlg menu button[value=ok]');
     ok(!p.errs.length, 'no console errors (references) ' + p.errs.join(' | '));
     await p.context().close();
@@ -494,7 +494,7 @@ const KV = {
     await menuItem(p, 'File', 'Projects');
     await p.click('#pj-s');
     ok(await p.isVisible('#pj-e'), 'saving a project without a name is explained');
-    await p.fill('#pj-n', 'Load lock A'); await p.click('#pj-s');
+    await p.fill('#pj-n', 'Chamber A'); await p.click('#pj-s');
     ok(await p.isVisible('#dlg [data-open]'), 'the project is listed');
     await p.click('#dlg menu button[value=ok]');
     await menuItem(p, 'File', 'New (empty)');
@@ -548,7 +548,7 @@ const KV = {
     const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'vacsim-pdf-'));
     const p = await fresh(browser);
     // datasheet valve: the inspector shows only the fields of the chosen datasheet value
-    await menuItem(p, 'Examples', 'Load lock');
+    await menuItem(p, 'Examples', 'Vacuum chamber');
     await p.evaluate(() => { const e = vacsim.sim.elements.find(x => x.name === 'Soft-pump valve'); vacsim.select(e); });
     await p.waitForTimeout(300);
     const vis = () => p.evaluate(() => ['C', 'b', 'Kv', 'Cv', 'deq', 'inlet', 'shape'].filter(k => { const f = document.querySelector('#i_' + k); return f && f.offsetParent; }).join(','));
@@ -571,7 +571,7 @@ const KV = {
     const dvis = await p.evaluate(() => ['C', 'b', 'Kv', 'Cv', 'deq', 'inlet', 'shape'].filter(k => { const f = document.querySelector('#f_' + k); return f && f.offsetParent; }).join(','));
     ok(dvis === 'Kv', 'edit dialog shows the same single field (' + dvis + ')');
     await p.keyboard.press('Escape');
-    await importCircuit(p, Object.assign({ notes: 'Load lock 100 l – report test', Tamb: 20 }, PUMPDOWN));
+    await importCircuit(p, Object.assign({ notes: 'Chamber 100 l – report test', Tamb: 20 }, PUMPDOWN));
     const before = await p.evaluate(() => JSON.stringify({ els: vacsim.sim.elements.map(e => Object.fromEntries(Object.entries(e).filter(([k]) => k[0] !== '_' && k !== 'warn' && k !== 'wait'))), cycle: vacsim.sim.cycle, notes: document.querySelector('#notes').textContent }));
     const expect = await p.evaluate(() => VAC.runCycle({ domain: 'gas', elements: vacsim.sim.elements, cycle: vacsim.sim.cycle, sub: vacsim.sim.sub }).total);
     await p.click('#menus .menu > button:text-is("File")');
@@ -585,7 +585,7 @@ const KV = {
     ok(rows.length > 5 && rows.every((o, i) => s.startsWith(`${i + 1} 0 obj`, o)), `cross-reference table matches all ${rows.length} objects`);
     // text drawn on the pages (hex strings of the content streams)
     const text = [...s.matchAll(/BT ([^]*?) ET/g)].map(m => [...m[1].matchAll(/<([0-9a-f]*)> Tj/g)].map(x => Buffer.from(x[1], 'hex').toString('latin1')).join('')).join('\n');
-    ok(/Design report/.test(text) && /Load lock 100 l/.test(text), 'report shows its title and the circuit notes');
+    ok(/Design report/.test(text) && /Chamber 100 l/.test(text), 'report shows its title and the circuit notes');
     const ct = /Cycle time\n*([\d.]+) s/.exec(text);
     ok(ct && near(+ct[1], expect, 0.01) && near(+ct[1], 100 / 10 * Math.log(1013), 0.03), `cycle time in the report ${ct && ct[1]} s = headless run ${expect.toFixed(1)} s ≈ V/S·ln(p0/p) ${(10 * Math.log(1013)).toFixed(1)} s`);
     ok(/Input data/.test(text) && /Pumping speed = 10 l\/s/.test(text), 'input data lists the part values (pumping speed 10 l/s)');
@@ -607,7 +607,7 @@ const KV = {
     if (!pt.error) ok(/Design report/.test(pt.stdout) && /Cycle time/.test(pt.stdout), 'pdftotext reads the report text');
     if (!pd.error) ok(/circuit\.json/.test(pd.stdout), 'pdfdetach lists the embedded circuit.json');
     // open it again after the circuit was changed
-    await menuItem(p, 'Examples', 'Load lock');
+    await menuItem(p, 'Examples', 'Vacuum chamber');
     const openPdf = async f => { await p.click('#menus .menu > button:text-is("File")'); const [fc] = await Promise.all([p.waitForEvent('filechooser'), p.click('#menus .items button:has(span:text-is("Open file…"))')]); await fc.setFiles(f); await p.waitForTimeout(400); };
     await openPdf(file);
     const after = await p.evaluate(() => JSON.stringify({ els: vacsim.sim.elements.map(e => Object.fromEntries(Object.entries(e).filter(([k]) => k[0] !== '_' && k !== 'warn' && k !== 'wait'))), cycle: vacsim.sim.cycle, notes: document.querySelector('#notes').textContent }));
@@ -617,7 +617,7 @@ const KV = {
     const m = /(\/Type \/EmbeddedFile [^]*?)\/Length (\d+) >>\nstream\n/.exec(s), a = m.index + m[0].length, raw = buf.subarray(a, a + +m[2]);
     const packed = Buffer.concat([buf.subarray(0, m.index), Buffer.from(m[1] + `/Filter /FlateDecode /Length ${zlib.deflateSync(raw).length} >>\nstream\n`, 'latin1'), zlib.deflateSync(raw), buf.subarray(a + +m[2])]);
     fs.writeFileSync(path.join(tmp, 'packed.pdf'), packed);
-    await menuItem(p, 'Examples', 'Load lock');
+    await menuItem(p, 'Examples', 'Vacuum chamber');
     await openPdf(path.join(tmp, 'packed.pdf'));
     ok(await p.evaluate(() => vacsim.sim.elements.length) === PUMPDOWN.elements.length, 'a PDF with a compressed attachment opens too');
     // a PDF without a circuit is refused with an explanation, the circuit stays
@@ -632,7 +632,7 @@ const KV = {
   // 10. Pumping-speed curve from the datasheet ------------------------------------------------------
   {
     const p = await fresh(browser);
-    await menuItem(p, 'Examples', 'Load lock');
+    await menuItem(p, 'Examples', 'Vacuum chamber');
     await p.evaluate(() => vacsim.select(vacsim.sim.elements.find(x => x.t === 'rotary')));
     await p.waitForTimeout(200);
     const f = p.locator('#i_curve');

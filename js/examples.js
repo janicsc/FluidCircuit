@@ -7,14 +7,14 @@
 
   const EXAMPLES = [
     {
-      id: 'loadlock', name: 'Load lock: pump-down and vent cycle',
-      notes: 'Wafer load lock (8 l). Pump line: soft-pump valve (⌀1.5 mm) parallel to a DN25 angle valve, 2 m DN25 hose, dry pump 10 l/s. ' +
+      id: 'cycle', name: 'Vacuum chamber: pump-down and vent cycle',
+      notes: 'Small vacuum chamber (8 l). Pump line: soft-pump valve (⌀1.5 mm) parallel to a DN25 angle valve, 2 m DN25 hose, dry pump 10 l/s. ' +
         'Vent line: N₂ at 1.5 bar(a) → 3 m tube 4 mm ID → push-in fittings → vent solenoid valve (ISO 6358 C/b). ' +
         'Cycle: (1) click “Soft-pump valve”, (2) below ~50 mbar click “Pump valve”, (3) close both, click “Vent valve”. ' +
         'The gauges stop their timers at 1 mbar and 1000 mbar; the timer starts with the first switching action (or “Restart cycle timer”). ' +
         'Replace C/b, Kv or tube sizes with your datasheet values.',
       els: [
-        E('chamber', 16, 10, 16, 5, { V: 8, name: 'Load lock' }),
+        E('chamber', 16, 10, 16, 5, { V: 8, name: 'Test chamber' }),
         E('wire', 16, 10, 22, 10), E('gauge', 22, 10, 22, 7, { kind: 'pirani', name: 'Pirani', target: 1, tdir: 'down' }),
         E('wire', 16, 10, 10, 10), E('gauge', 10, 10, 10, 7, { kind: 'cdg', fs: 2000, name: 'Diaphragm', target: 1000, tdir: 'up' }),
         // pump line
@@ -37,7 +37,7 @@
       cycle: [
         { name: 'Soft pump to 50 mbar', set: [['Vent valve', false], ['Pump valve', false], ['Soft-pump valve', true]], until: { kind: 'value', el: 'Diaphragm', op: '<', v: 50 } },
         { name: 'Pump to 1 mbar', set: [['Pump valve', true]], until: { kind: 'value', el: 'Pirani', op: '<', v: 1 } },
-        { name: 'Wafer transfer (vacuum)', set: [], until: { kind: 'time', s: 10 } },
+        { name: 'Hold under vacuum', set: [], until: { kind: 'time', s: 10 } },
         { name: 'Vent to 1000 mbar', set: [['Pump valve', false], ['Soft-pump valve', false], ['Vent valve', true]], until: { kind: 'value', el: 'Diaphragm', op: '>', v: 1000 } },
         { name: 'Close vent valve', set: [['Vent valve', false]], until: { kind: 'time', s: 0 } },
       ],
@@ -114,7 +114,7 @@
     },
     {
       id: 'diff', dx: 6, name: 'Differential pumping',
-      notes: 'Process gas (1 sccm) flows into chamber 1. A 2 mm aperture leads to chamber 2. Both are pumped by 250 l/s turbos on a shared backing pump. ' +
+      notes: 'Gas (1 sccm) flows into chamber 1. A 2 mm aperture leads to chamber 2. Both are pumped by 250 l/s turbos on a shared backing pump. ' +
         'Pressure ratio p₂/p₁ ≈ C/S = 0.36/250 ≈ 1.5·10⁻³ (molecular aperture C = 11.6·A). Try argon as the gas, or a larger aperture.',
       els: [
         E('chamber', 10, 10, 10, 5, { V: 10, A: 2000, name: 'Chamber 1' }),
@@ -182,8 +182,8 @@
     },
     {
       id: 'chiller', group: 'Liquids', sub: 'water', name: 'Chiller loop: two cooled parts in parallel',
-      notes: 'Chiller supply 2.5 bar(g), 18 °C → 5 m hose ⌀10 mm → quick coupling → manifold. Branch A cools the chuck (400 W, aluminium), ' +
-        'branch B the frame (150 W, stainless steel). Return via coupling and hose to 0.5 bar(g). ' +
+      notes: 'Chiller supply 2.5 bar(g), 18 °C → 5 m hose ⌀10 mm → quick coupling → manifold. Branch A cools a motor (400 W, aluminium), ' +
+        'branch B a frame (150 W, stainless steel). Return via coupling and hose to 0.5 bar(g). ' +
         'Double-click the throttle valve to change its opening and watch the flow split, the pressure drops and the part temperatures. ' +
         'Click a part or a flow meter to see Reynolds number, h, UA and the time constant. All velocities stay below 3 m/s; raise the supply pressure to see the design warnings.',
       els: [
@@ -193,7 +193,7 @@
         E('cvalve', 9, 8, 13, 8, { spec: 'kv', sw: false, Kv: 1.2, name: 'Coupling' }),
         E('wire', 13, 8, 13, 3), E('wire', 13, 8, 13, 13),
         E('lflow', 13, 3, 17, 3, { name: 'Flow A' }),
-        E('lpart', 17, 3, 25, 3, { P: 400, m: 3, mat: 'al', dch: 8, Lch: 1.5, K: 4, name: 'Chuck' }),
+        E('lpart', 17, 3, 25, 3, { P: 400, m: 3, mat: 'al', dch: 8, Lch: 1.5, K: 4, name: 'Motor' }),
         E('cvalve', 25, 3, 30, 3, { spec: 'kv', Kv: 1.5, pos: 100, name: 'Throttle A' }),
         E('lflow', 13, 13, 17, 13, { name: 'Flow B' }),
         E('lpart', 17, 13, 25, 13, { P: 150, m: 12, mat: 'ss', dch: 6, Lch: 2, K: 6, name: 'Frame' }),
@@ -204,7 +204,7 @@
         E('pipe', 34, 8, 41, 8, { dmm: 10, lm: 5, K: 1, ends: false }),
         E('source', 41, 8, 41, 5, { p: barg(0.5), T: 18, name: 'Chiller return' }),
       ],
-      scope: ['Chuck', 'Frame'],
+      scope: ['Motor', 'Frame'],
     },
     {
       id: 'pumpop', group: 'Liquids', sub: 'water', name: 'Pump operating point and throttling',

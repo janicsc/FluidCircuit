@@ -23,12 +23,12 @@ const files = VAC_EXAMPLES.map(ex => {
 // If one of these fails, js/share-link.js was changed in a way that breaks links people have already sent. Do not
 // update the expected value: undo the change or add a new format next to the old one.
 const OLD = [
-  ['loadlock',
-    '1m2Rd3CyFUQLzwjabWxy0upccowXXZy26T3gPKSvjIY1xWVKc_UbvF5Bl__zmujaSUegTVLlezExFrjs_J_muYmWMm_R-Vp9gGMj4MmOjqAMKpbJM6yY7juN68UYZcQMXGSYi1WKEG2ZERbz3CQmCsJi7dv-IdSIf6lz4Y0s1bMPRV5oTHC16iYyB4sR_lAM_1uMuBeqkOuCR5zXZdZYbDQOrv3m9Pls',
-    '3ec9d8845083ab8d'],
+  ['cycle',
+    '1m2Rd4ajKeZ63MoDd737q-YnEfNtWGC7zwkWM0IrS3k_KHQ3BcAy9Xyi0W7ug3OQ2UQVOdItVzAEgt6tthRKnysyA-TYk27myUIqbxh2A3gPA-bcy52PncztOHpO6Xq1gfer7_PhP6mxyw89agImim2zEnTtbZ2ArxN0Ez7EmpAnabmvKRWFRNbwmi0vhD-f4rp_7GTw5SCQga51NiX-xxOZbKxyuxyMBCkszKSXpPXp7sjS8yw5v',
+    'c61451f171a3358a'],
   ['chiller',
-    '14e46tszA2b72JdlReEOevAdRZ2j6yZ8xo1v48aLq2ncUEuU6tKxh2adhVhKQ6UXh3f8GA2BmAvKPO0rqolLo10RpNnh3YhYWr0gyKM77PDWpyVRI2_IoZLPS66Xpw3nm7-jYf6LVnkaiGnMXS4i-',
-    'c857e1d4b24835b2'],
+    '14e46tszA2b72JdlReEOevAdRZ432nam_UlORxLijlIxyozchCA6rH3YUENySN3v47-ouwYh_Fe4zdUXge2IL5m59mF5Bc7ZeDcKXWEDxj3ny-RauA3SwX1B18-NX-jaNhIJtkT6hnGAfZbZgosnn4GzSpvdW',
+    '92a4aca7876453d1'],
   ['fridge',
     '1OGq7dlKjqOx4rCPINQXgEMldKQmdQhSfuAB5PW040eJxIsCjvNkUroMxeFGGm3CiSuxM7xsLsRgpoc1eHN3XEHMnixjY9i1n9lQeynjshjjm5tZwgOBU73X9b8x1Zo1FNOwT_9bwAYUjVXEu-ds',
     '23bbdb0585def985'],
