@@ -18,7 +18,7 @@ The screen is ordered as the work flows, left to right and top to bottom, like a
 | 2 Set values | **Inspector, right**: the selected part's live values and parameters (labels above full-width fields), Show in scope, Delete, all options; with nothing selected: gas/coolant, ambient temperature, notes | stays on the selection; does not jump with the mouse (change blindness) |
 | 3 Simulate | **Top bar**: Run/Stop, Reset, time, speed | global commands, always visible, like a play bar |
 | 4 Observe | **Canvas, centre**, with a hover tooltip of live values and the colour scale; **scope** below | values next to the part being looked at (proximity) |
-| 5 Analyse | **Cycle & analysis, bottom right**: Run/Edit cycle, step times, Steady state, Compare variants | next to the scope, where the results are read |
+| 5 Analyse | **Cycle & analysis, bottom right**: Run/Edit cycle, step times, Steady state, Compare variants | next to the scope, where the results are read; folds away |
 | 6 Document | **File › Download PDF report**; the PDF carries the circuit, **File › Open file…** (Ctrl+O) or a drop on the circuit continues from it | one file for the review and for the next iteration; nothing to keep in sync |
 
 **Appearance: a control cabinet.** The grey surface (after RAL 7035, the usual cabinet colour) holds everything that is
@@ -29,7 +29,15 @@ selected part. So a glance tells input from result. The panel follows the light 
   Before, the numbers under the pressure colours ran in the wrong direction (red was labelled 10⁻¹⁰ mbar).
 - Typeface: Sofia Sans Semi Condensed, close to the DIN lettering of technical labels and narrow enough for long parameter
   names; IBM Plex Mono for readings on the screens.
-- From 1100 px window width the top bar fits without overlaps.
+- From 1100 px window width the top bar fits on one line, below that it takes two.
+
+**Room for the drawing: panels hide, resize and fold.** (`js/panels.js`)
+- Buttons at the top right of the circuit, Options and the keys 1 (parts), 2 (scope), 3 (properties) hide and show the panels; 0 shows the drawing only.
+- The borders are drag handles after the WAI-ARIA window splitter pattern: arrow keys move them, Home and End go to the limits, Enter hides the panel, a double-click restores the size. The arrangement is remembered in this browser.
+- In narrow windows, or with a large page zoom (WCAG 1.4.4), panels first get smaller and then fold: the parts first, then the properties. A panel opened by hand stays, and the chosen arrangement returns with the space.
+- The inspector uses the full height; "Cycle & analysis" below it folds with a click on its title.
+- A circuit that fills the view fills it again after a change of size. A view set by hand stays.
+- No free-floating panels: they cover the drawing and have to be tidied up.
 
 Checked by `test/e2e.test.js` (region order, palette, search, inspector, tooltip) and `test/guidelines.test.js` (eye-scanning).
 

@@ -32,15 +32,21 @@
 </header>
 <main id="work">
   <nav id="tools" aria-label="Parts"></nav>
+  <div class="split" id="sp-tools" role="separator" tabindex="0" aria-orientation="vertical" aria-controls="tools" aria-label="Width of the parts" title="Drag to resize, double-click to reset"></div>
   <section id="stage" aria-label="Circuit">
     <canvas id="cv" tabindex="0" aria-label="Circuit editor" aria-describedby="sr"></canvas>
     <div id="sr" class="sr" aria-live="polite"></div>
     <div id="hint"></div>
-    <div id="zoom"><button type="button" id="z-in" title="Zoom in" aria-label="Zoom in">+</button><button type="button" id="z-out" title="Zoom out" aria-label="Zoom out">−</button><button type="button" id="z-fit" title="Fit circuit to view" aria-label="Fit circuit to view">Fit</button></div>
+    <div id="zoom">
+      <div class="seg" role="group" aria-label="Panels"><button type="button" id="v-tools" aria-label="Parts"><svg viewBox="0 0 18 14" aria-hidden="true"><rect x=".75" y=".75" width="16.5" height="12.5" rx="1.5"/><path class="p" d="M1 1h4.5v12H1z"/></svg></button><button type="button" id="v-scope" aria-label="Scope"><svg viewBox="0 0 18 14" aria-hidden="true"><rect x=".75" y=".75" width="16.5" height="12.5" rx="1.5"/><path class="p" d="M1 8.5h16V13H1z"/></svg></button><button type="button" id="v-side" aria-label="Properties"><svg viewBox="0 0 18 14" aria-hidden="true"><rect x=".75" y=".75" width="16.5" height="12.5" rx="1.5"/><path class="p" d="M12.5 1H17v12h-4.5z"/></svg></button><button type="button" id="v-only" aria-label="Drawing only"><svg viewBox="0 0 18 14" aria-hidden="true"><path d="M1 5V1h5M12 1h5v4M17 9v4h-5M6 13H1V9"/></svg></button></div>
+      <div class="seg" role="group" aria-label="Zoom"><button type="button" id="z-in" title="Zoom in" aria-label="Zoom in">+</button><button type="button" id="z-out" title="Zoom out" aria-label="Zoom out">−</button><button type="button" id="z-fit" title="Fit circuit to view" aria-label="Fit circuit to view">Fit</button></div>
+    </div>
     <div id="legend" role="group" aria-label="Colour scale"><div class="unit"></div><div class="bar"></div><div class="ticks"></div><div class="ptr" aria-hidden="true"></div></div>
     <div id="tip" role="tooltip" hidden></div>
     <div id="empty" hidden><p><b>The circuit is empty.</b><br>Pick a part on the left and drag on the grid to place it – or start from an example.</p><div class="row"><button type="button" id="e-ex" class="primary">Load an example</button><button type="button" id="e-tour">Take the tour</button></div></div>
   </section>
+  <div class="split" id="sp-side" role="separator" tabindex="0" aria-orientation="vertical" aria-controls="right" aria-label="Width of the properties" title="Drag to resize, double-click to reset"></div>
+  <div id="right">
   <aside id="side" aria-label="Inspector" tabindex="-1">
     <div id="info"><div id="info-live"></div><div id="info-edit"></div></div>
     <div id="circ">
@@ -51,6 +57,17 @@
       <details id="notes-box" open><summary>About this circuit</summary><div id="notes"></div></details>
     </div>
   </aside>
+  <details id="cycle" open>
+    <summary><h2 id="c-h">Cycle &amp; analysis</h2></summary>
+    <div id="c-body">
+      <div class="row"><button type="button" id="c-run">Run cycle</button><button type="button" id="c-edit">Edit cycle…</button></div>
+      <div id="c-res"></div>
+      <div class="row"><button type="button" id="c-ss" title="Final pressures, flows and temperatures with everything switched as now">Steady state…</button><button type="button" id="c-cmp">Compare variants…</button></div>
+      <div class="row"><button type="button" id="c-ph" hidden title="Cycle in the pressure–enthalpy diagram">p–h diagram…</button></div>
+    </div>
+  </details>
+  </div>
+  <div class="split" id="sp-scope" role="separator" tabindex="0" aria-orientation="horizontal" aria-controls="scope" aria-label="Height of the scope" title="Drag to resize, double-click to reset"></div>
   <section id="scope" aria-label="Scope">
     <div class="shead">
       <span id="s-title">Scope – pressure, flow vs. time</span>
@@ -58,13 +75,6 @@
       <button type="button" id="s-keep" title="Keep the current curves as a dashed reference to compare the next run">Keep as reference</button><button type="button" id="s-ref" hidden>Remove reference</button><button type="button" id="s-clear">Clear</button>
     </div>
     <canvas id="sc" aria-label="Pressure over time"></canvas>
-  </section>
-  <section id="cycle" aria-labelledby="c-h">
-    <h2 id="c-h">Cycle &amp; analysis</h2>
-    <div class="row"><button type="button" id="c-run">Run cycle</button><button type="button" id="c-edit">Edit cycle…</button></div>
-    <div id="c-res"></div>
-    <div class="row"><button type="button" id="c-ss" title="Final pressures, flows and temperatures with everything switched as now">Steady state…</button><button type="button" id="c-cmp">Compare variants…</button></div>
-    <div class="row"><button type="button" id="c-ph" hidden title="Cycle in the pressure–enthalpy diagram">p–h diagram…</button></div>
   </section>
 </main>
 <div id="ctx" class="items" hidden></div>
@@ -79,6 +89,7 @@
 <script src="js/catalog.js"></script>
 <script src="js/examples.js"></script>
 <script src="js/report.js"></script>
+<script src="js/panels.js"></script>
 <script src="js/app.js"></script>
 </body>
 </html>

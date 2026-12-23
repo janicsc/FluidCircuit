@@ -95,6 +95,68 @@ const KV = {
     await p.context().close();
   }
 
+  // 1b. Panels: hide, resize, fold in narrow windows -----------------------------------------------
+  {
+    const p = await fresh(browser);
+    const size = s => p.$eval(s, e => { const r = e.getBoundingClientRect(); return { l: r.left, r: r.right, t: r.top, b: r.bottom, w: r.width, h: r.height }; });
+    const shown = async () => (await Promise.all(['#tools', '#scope', '#side'].map(s => p.isVisible(s)))).map(v => (v ? 1 : 0)).join('');
+    const key = async k => { await p.keyboard.press(k); await p.waitForTimeout(120); };
+    const drag = async (s, dx, dy) => { const b = await size(s), x = (b.l + b.r) / 2, y = (b.t + b.b) / 2; await p.mouse.move(x, y); await p.mouse.down(); await p.mouse.move(x + dx / 2, y + dy / 2); await p.mouse.move(x + dx, y + dy); await p.mouse.up(); await p.waitForTimeout(120); };
+    const w0 = await p.evaluate(() => innerWidth), stage0 = await size('#stage'), s0 = await p.evaluate(() => vacsim.view.s);
+    await p.focus('#cv');
+    const seen = []; for (const k of ['1', '2', '3']) { await key(k); seen.push(await shown()); await key(k); }
+    ok(seen.join() === '011,101,110' && await shown() === '111', `keys 1, 2, 3 hide and show parts, scope and properties (${seen})`);
+    await key('0');
+    ok(await shown() === '000' && (await size('#stage')).w > w0 - 20 && await p.evaluate(() => vacsim.view.s) > s0, 'key 0: drawing only, and the circuit fills the new space');
+    await key('0'); ok(await shown() === '111' && Math.abs((await size('#stage')).w - stage0.w) < 1, 'key 0 again brings the panels back');
+    await p.click('#v-side'); ok(await shown() === '110' && await p.getAttribute('#v-side', 'aria-pressed') === 'false', 'button hides the properties and says so');
+    await p.click('#menus .menu > button:text-is("Options")'); await p.click('#m-opt button:has-text("Show properties")'); ok(await shown() === '111', 'Options shows the properties again');
+    await p.click('#p-q'); await p.keyboard.type('1'); ok(await shown() === '111', 'digits typed into a field do not hide panels'); await p.fill('#p-q', '');
+
+    const [t0, r0, h0] = [(await size('#tools')).w, (await size('#side')).w, (await size('#scope')).h];
+    await p.evaluate(() => { vacsim.view.ox += 30; }); const v0 = await p.evaluate(() => vacsim.view.ox);
+    await drag('#sp-tools', 40, 0); await drag('#sp-side', -60, 0); await drag('#sp-scope', 0, -50);
+    const near = (a, b) => Math.abs(a - b) < 2;
+    ok(near((await size('#tools')).w, t0 + 40) && near((await size('#side')).w, r0 + 60) && near((await size('#scope')).h, h0 + 50), 'dragging the borders resizes parts, properties and scope');
+    ok(await p.evaluate(() => vacsim.view.ox) === v0, 'a view set by hand is kept when panels change');
+    await p.waitForTimeout(100); await p.reload(); await p.waitForTimeout(400);
+    ok(near((await size('#tools')).w, t0 + 40) && near((await size('#side')).w, r0 + 60) && near((await size('#scope')).h, h0 + 50), 'sizes are kept after a reload');
+    await p.dblclick('#sp-side'); ok(near((await size('#side')).w, r0), 'a double-click on a border restores the size');
+    await p.focus('#sp-side'); await key('ArrowLeft'); ok(near((await size('#side')).w, r0 + 16) && +(await p.getAttribute('#sp-side', 'aria-valuenow')) === Math.round((await size('#side')).w), 'arrow keys move a border');
+    await key('End'); ok((await size('#stage')).w >= 399, 'the drawing keeps a minimum width');
+    await key('Enter'); ok(await shown() === '110' && await p.evaluate(() => document.activeElement.id) === 'v-side', 'Enter on a border hides the panel, the focus goes to its button');
+    await p.reload(); await p.waitForTimeout(400); ok(await shown() === '110', 'a hidden panel stays hidden after a reload');
+    await p.click('#menus .menu > button:text-is("Help")'); await p.click('#m-help button:has-text("Quick tour")');
+    for (let i = 0; i < 4; i++) await p.click('#tour-next');
+    ok(await shown() === '110', 'tour: hidden panels stay hidden while not needed');
+    await p.click('#tour-back'); ok(await shown() === '111', 'the tour shows a hidden panel for its step');
+    await p.click('#tour-skip'); ok(await shown() === '110', 'and hides it again afterwards');
+    await p.click('#menus .menu > button:text-is("Options")'); await p.click('#m-opt button:has-text("Reset panels")');
+    ok(await shown() === '111' && near((await size('#tools')).w, t0) && near((await size('#side')).w, r0), 'Reset panels restores everything');
+    const sh = (await size('#side')).h; await p.click('#c-h'); await p.waitForTimeout(100);
+    ok(!(await p.isVisible('#c-run')) && (await size('#side')).h > sh + 100, 'folding Cycle & analysis gives its room to the properties'); await p.click('#c-h');
+
+    // narrow windows and page zoom: nothing is cut off, the arrangement returns with the space
+    const cut = () => p.evaluate(() => [...document.querySelectorAll('#bar button, #bar select, #bar input, #clock, #zoom button, #tools, #side, #scope, #cycle, .shead button')].filter(e => e.offsetParent && !e.closest('.items')).filter(e => { const r = e.getBoundingClientRect(); return r.left < -1 || r.right > innerWidth + 1 || r.top < -1 || r.bottom > innerHeight + 1; }).map(e => e.id || e.textContent));
+    const seenAt = [];
+    for (const [w, h] of [[1280, 633], [1100, 700], [960, 475], [800, 700], [683, 384], [560, 700]]) {
+      await p.setViewportSize({ width: w, height: h }); await p.waitForTimeout(150);
+      const c = await cut(), st = await size('#stage'); seenAt.push(`${w}: ${await shown()}`);
+      ok(!c.length && st.w >= 399 && st.h >= 159, `${w} × ${h}: nothing cut off, drawing ${Math.round(st.w)} × ${Math.round(st.h)}, panels ${await shown()}` + (c.length ? ' – ' + c : ''));
+    }
+    ok(await shown() === '010', 'very narrow: parts and properties are folded');
+    await p.click('#v-tools'); ok(await shown() === '110', 'a folded panel can still be opened'); await p.click('#v-tools');
+    await p.setViewportSize({ width: 1400, height: 900 }); await p.waitForTimeout(150);
+    ok(await shown() === '011', 'with enough room the chosen arrangement returns');
+    // hidden scope: still in the PDF report
+    await p.focus('#cv'); await key('0'); await p.evaluate(() => { vacsim.sim.cycle = { steps: [] }; });
+    const [dl] = await Promise.all([p.waitForEvent('download'), p.evaluate(() => [...document.querySelectorAll('#m-file button')].find(b => /PDF/.test(b.textContent)).click())]);
+    const pdf = require('fs').readFileSync(await dl.path(), 'latin1');
+    ok(/\/Width 1800/.test(pdf), 'the PDF report contains the scope although it is hidden');
+    ok(!p.errs.length, 'no page errors (panels)' + p.errs.join(' | '));
+    await p.context().close();
+  }
+
   // 2. Layout by workflow, parts palette, menus, keyboard -----------------------------------------
   {
     const p = await fresh(browser);
