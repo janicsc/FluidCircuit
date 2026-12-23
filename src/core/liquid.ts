@@ -4,6 +4,7 @@
  * temperature °C, power W.
  */
 import { SPECS, P, TYPES, cvalve, needle, opening, orifice, pipe, valve } from './elements.ts';
+import { flowCurve } from './curves.ts';
 import { clamp, fix, fmtBar, fmtNum, fmtSlm, fmtT, fmtW, timerText } from './format.ts';
 import { GASES, METER_C, fricF, kvQ, regimeOf, slmOf } from './gas-flow.ts';
 import { SUBSTANCES, psat, tsat } from './substances.ts';
@@ -159,26 +160,35 @@ for (const p of cvalve.params) {
 }
 
 const PUMPS = { centrifugal: { name: 'Centrifugal (head curve)' }, positive: { name: 'Positive displacement (gear)' } };
+// Curves are measured with water. A centrifugal pump reaches the same head with every liquid, so its pressure grows with the density
+const curveRho = (e: El, fl: { rho: number }) => (e.kind === 'positive' ? 1 : fl.rho / 1000);
+/** Warning when the pump works above the last point entered (rise in bar, density in kg/m³) */
+export function curveWarn(e: El, rise: number, rho: number) {
+  const c = e.on ? flowCurve(e) : null;
+  return c && c.last[1] > 0 && rise / curveRho(e, { rho }) > c.last[0] * 1.001 ? 'pressure above the last point of the pump curve – flow estimated' : '';
+}
 TYPES.lpump = {
   only: 'liquid',
   name: 'Pump (liquid)', n: 2, key: 'u', toggle: 'on', pump: true,
   params: [P('kind', 'Type', '', 'centrifugal', { type: 'enum', opts: PUMPS }),
+    P('curve', 'Pump curve from datasheet (optional)', '', '', { type: 'curve', curve: 'flow' }),
     P('H0', 'Shut-off head', 'm', 30), P('Qmax', 'Max. flow (zero head)', 'l/min', 40),
     P('Qset', 'Flow (positive displacement)', 'l/min', 10), P('prelief', 'Relief valve opens at Δp (positive displacement)', 'bar', 6),
     P('on', 'Running', '', true, { type: 'bool' })],
-  desc: 'Centrifugal pump: Δp = ρ·g·H₀·(1 − (Q/Q_max)²). Positive displacement: constant flow up to the relief pressure. Drawn from inlet to outlet; click to switch.',
+  desc: 'Centrifugal pump: Δp = ρ·g·H₀·(1 − (Q/Q_max)²). Positive displacement: constant flow up to the relief pressure. With a pump curve (points of flow over pressure from the datasheet) the flow follows the curve instead. Drawn from inlet to outlet; click to switch.',
   flow(e, pin, pout, ctx) {
-    const fl = fluidOf(ctx), rise = pout - pin;
+    const fl = fluidOf(ctx), rise = pout - pin, c = flowCurve(e);
+    if (c && (e.kind === 'positive' || (e.on && rise < c.end * curveRho(e, fl)))) return (e.on ? c.q(rise / curveRho(e, fl)) / 60 : 0) + 1e-7 * (pin - pout);
     if (e.kind === 'positive') {
       if (!e.on) return 1e-7 * (pin - pout);
       return e.Qset / 60 * clamp((1.1 * e.prelief - rise) / (0.1 * e.prelief), 0, 1) + 1e-7 * (pin - pout);
     }
-    const dp0 = fl.rho * 9.81 * e.H0 / 1e5, eps = 0.002;
+    const dp0 = c ? c.end * curveRho(e, fl) : fl.rho * 9.81 * e.H0 / 1e5, eps = 0.002;
     const r = e.on ? 1 - rise / dp0 : -rise / dp0;
     const q = r >= 0 ? (-eps + Math.sqrt(eps * eps + 4 * r)) / 2 : -(-eps + Math.sqrt(eps * eps - 4 * r)) / 2;
-    return q * e.Qmax / 60;
+    return q * (c ? c.max : e.Qmax) / 60 + (c ? 1e-7 * (pin - pout) : 0);
   },
-  label(e) { return e.kind === 'positive' ? `${fmtNum(e.Qset)} l/min` : `${fmtNum(e.H0)} m · ${fmtNum(e.Qmax)} l/min`; },
+  label(e) { const c = flowCurve(e); return c ? `Q(p) ≤ ${fmtNum(c.max)} l/min` : e.kind === 'positive' ? `${fmtNum(e.Qset)} l/min` : `${fmtNum(e.H0)} m · ${fmtNum(e.Qmax)} l/min`; },
   info(e, pin, pout, Q, ctx) {
     const fl = fluidOf(ctx), rise = pout - pin;
     return [['State', e.on ? 'running' : 'off'], ['Pressure rise', fmtBar(rise)], ['Head', fix(rise * 1e5 / (fl.rho * 9.81), 1) + ' m'],
@@ -284,6 +294,8 @@ export function liquidThermal(sim: SimState, dt: number) {
       w.push(!isFinite(pv) ? `above the critical temperature (${fmtNum(u.d!.Tc)} °C) there is no liquid – not calculated`
         : `would boil here: pressure ${fmtBar(Math.max(bara(bi), 0))} abs is below the vapour pressure ${fmtBar(pv)} abs at ${fmtT(T)}${isFinite(tb) ? ` (boils at ${fmtT(tb)})` : ''}; no evaporation is calculated for this substance or state setting`);
     } else if (e.t === 'lpump' && e.on && (bara(e._n[0]) - pvAt(e._n[0])) * 1e5 / (fl.rho * 9.81) < 2) w.push('NPSH available < 2 m – cavitation risk');
+    const cw = e.t === 'lpump' && curveWarn(e, nodes[e._n[1]].p - nodes[e._n[0]].p, fl.rho);
+    if (cw) w.push(cw);
     if (u.sat && e._n.some(i => nodes[i].T < u.d.Tt)) w.push(`below the freezing point (${fmtNum(u.d.Tt)} °C) – solid state is not calculated`);
     const D = e.t === 'pipe' ? e.dmm / 1000 : e.t === 'lpart' ? e.dch / 1000 : 0;
     if (D && e._Q) { const v = tubeState(e._Q, D, fl).v; if (v > 3) w.push(`velocity ${v.toFixed(1)} m/s > 3 m/s (erosion, noise, pressure surges)`); }

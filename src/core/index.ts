@@ -1,6 +1,7 @@
 /* Calculation core, built into js/core.js (npm run build). The interface and the tests use it as the global VAC;
  * js/substance-data.js has to be loaded before. */
-import { bendK, bendsOf, parseBends, GAUGES, MATERIALS, P, SPECS, TYPES, curveS, opening, parseCurve } from './elements.ts';
+import { bendK, bendsOf, parseBends, GAUGES, MATERIALS, P, SPECS, TYPES, opening } from './elements.ts';
+import { CURVES, curveS, curveText, flowCurve, parseCurve, readCurve } from './curves.ts';
 import { PATM, clamp, fmtBar, fmtBarG, fmtC, fmtG, fmtLmin, fmtNum, fmtP, fmtQ, fmtSlm, fmtT, fmtTime, fmtW, timerText } from './format.ts';
 import { GASES, colebrook, flowRegime, fricF, gFU, gasTube, isoQ, knudsenC, kvQ, massFlux, orificeC, rarefaction, regimeOf, slm, slmOf, tubeC } from './gas-flow.ts';
 import { solveLinear } from './linear.ts';
@@ -16,7 +17,7 @@ import { CUSTOM, FLUIDS, SUBSTANCES, canPhase, circuitPhase, docSubstance, gasAt
 const phase = { massFlow, init, step, evaluate, check, charge, infoTwo, results, march, share, fmtG, kvM, tubeM };
 const VAC = {
   // parts and parameters
-  TYPES, P, GAUGES, MATERIALS, SOLIDS, SPECS, opening, parseCurve, curveS, parseBends, bendK, bendsOf, liqKv,
+  TYPES, P, GAUGES, MATERIALS, SOLIDS, SPECS, opening, CURVES, readCurve, parseCurve, curveText, curveS, flowCurve, parseBends, bendK, bendsOf, liqKv,
   // connection points, 3/2 valve
   postsOf, middle, shares,
   // simulation

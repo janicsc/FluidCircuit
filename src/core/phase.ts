@@ -7,7 +7,7 @@ import { P, TYPES, cvalve, needle, opening, orifice, pipe, valve } from './eleme
 import { clamp, fix, fmtBar, fmtNum, fmtT, fmtW } from './format.ts';
 import { fricF } from './gas-flow.ts';
 import { solveLinear } from './linear.ts';
-import { SOLIDS, channelHA, liqKv, tubeQ } from './liquid.ts';
+import { SOLIDS, channelHA, curveWarn, liqKv, tubeQ } from './liquid.ts';
 import { entropyPh, hPT, hPs, phCount, satPh, statePh } from './properties.ts';
 import { SUBSTANCES, gasAt, liquidAt, psat, satProp } from './substances.ts';
 import type { Ctx, El, Group, Hyd, NodeState, OnePort, PartType, PhState, Rows, Separation, SimState, TwoCtx, TwoPort, TwoResult } from './types.ts';
@@ -251,7 +251,7 @@ TYPES.lpump.two = (e, a, b, c) => { // vapour in the inlet reduces the delivery;
   const m = q * 1e-3 * a.rho * (c.fwd ? 1 : -1);
   return { m: Math.max(m, 0), h: a.h + Math.max(b.p - a.p, 0) * 100 / a.rho };
 };
-TYPES.lpump.check = (e, a) => (e.on && a.vol > 0.01 ? 'vapour in the pump inlet – cavitation, delivery reduced' : '');
+TYPES.lpump.check = (e, a, _, b) => (e.on && a.vol > 0.01 ? 'vapour in the pump inlet – cavitation, delivery reduced' : curveWarn(e, b.p - a.p, a.rho));
 TYPES.lpart.vol = e => Math.PI * (e.dch / 1000) ** 2 / 4 * e.Lch;
 TYPES.lpart.two = (e, a, b, c) => {
   const m = tubeM(c.key, a, b.p, e.dch / 1000, e.Lch, e.K, e.eps / 1000, e._hm != null ? (a.h + e._hm) / 2 : a.h), p = (a.p + b.p) / 2;
