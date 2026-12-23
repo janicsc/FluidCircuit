@@ -10,7 +10,7 @@
   const text = (v, max) => (typeof v === 'string' ? v.slice(0, max) : undefined);
   const LEGACY_T = ['lpipe', 'lfit', 'lvalve', 'lsrc', 'lgauge']; // part types of the two-mode version, see migrateEl
   const MAX_PARTS = 2000, MAX_STEPS = 500, MAX_POS = 1e6;
-  const MAX_ID = 1e9, UNITS = ['mbar', 'bar', '°C', 'l/min', 'g/s'];
+  const MAX_ID = 1e9, UNITS = ['mbar', 'bar', '°C', 'l/min', 'g/s', 'sl/min'];
 
   // Sizes the solver can work with [min, max]; 0 is allowed unless the parameter is in NOT_ZERO.
   // Wide on purpose: they only keep out values that stall the calculation, not unusual designs.

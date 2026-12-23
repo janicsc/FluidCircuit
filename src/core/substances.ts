@@ -142,7 +142,7 @@ export const migrateEl = (e: El) => (LEGACY[e.t] ? Object.assign(e, LEGACY[e.t](
 export function docSubstance(o: Doc | null | undefined, elements?: El[]): { sub: string; sel: string; custom: CustomLiquid } {
   if (o && o.sub && SUBSTANCES[o.sub]) return { sub: o.sub, sel: ['gas', 'liquid'].includes(o.sel!) ? o.sel! : 'auto', custom: o.custom || null };
   const els = elements || (o && o.elements) || [];
-  if ((o && o.domain === 'liquid') || (!(o && o.domain) && els.some(e => LEGACY[e.t] || (TYPES[e.t] && TYPES[e.t].only === 'liquid')))) {
+  if ((o && o.domain === 'liquid') || (!(o && o.domain) && els.some(e => LEGACY[e.t] || e.t === 'lflow' || (TYPES[e.t] && TYPES[e.t].only === 'liquid')))) {
     const f = o && (o.fluid || o.fluidKey), sub = f && SUBSTANCES[f] ? f : 'water';
     const c = JSON.parse(JSON.stringify(els)).map(migrateEl);
     return { sub, sel: circuitPhase(sub, 'auto', c, def(o && o.Tamb, 20)).phase === 'liquid' ? 'auto' : 'liquid', custom: null };

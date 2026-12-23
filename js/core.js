@@ -25,6 +25,11 @@
   }
   var fmtC = (c) => fmtNum(c) + " l/s";
   var fmtQ = (q) => fmtNum(q) + " mbar·l/s";
+  var fmtSlm = (v, T = 293.15) => {
+    const a = Math.abs(v);
+    if (a > 0 && a < 0.01) return fmtQ(v * 1013 / 60 * T / 293.15);
+    return (a === 0 || a >= 1e3 ? fmtNum(v) : v.toFixed(a >= 10 ? 1 : a >= 0.1 ? 2 : 3)) + " sl/min";
+  };
   function fmtTime(t) {
     if (t < 60) return t.toFixed(t < 10 ? 1 : 0) + " s";
     if (t < 3600) return Math.floor(t / 60) + " min " + Math.floor(t % 60) + " s";
@@ -218,7 +223,9 @@
     }
     return QN * 1013 * (T / 273.15) / 3.6;
   }
-  var slm = (Q, ctx) => Math.abs(Q) * 60 / 1013 * T0 / (ctx && ctx.gas && ctx.gas.T || T0);
+  var slm = (Q, ctx) => Math.abs(slmOf(Q, ctx));
+  var slmOf = (Q, ctx) => Q * 60 / 1013 * T0 / (ctx && ctx.gas && ctx.gas.T || T0);
+  var METER_C = 1e7;
 
   // src/core/elements.ts
   var MATERIALS = {
@@ -1077,7 +1084,7 @@
   function docSubstance(o, elements) {
     if (o && o.sub && SUBSTANCES[o.sub]) return { sub: o.sub, sel: ["gas", "liquid"].includes(o.sel) ? o.sel : "auto", custom: o.custom || null };
     const els = elements || o && o.elements || [];
-    if (o && o.domain === "liquid" || !(o && o.domain) && els.some((e) => LEGACY[e.t] || TYPES[e.t] && TYPES[e.t].only === "liquid")) {
+    if (o && o.domain === "liquid" || !(o && o.domain) && els.some((e) => LEGACY[e.t] || e.t === "lflow" || TYPES[e.t] && TYPES[e.t].only === "liquid")) {
       const f = o && (o.fluid || o.fluidKey), sub = f && SUBSTANCES[f] ? f : "water";
       const c = JSON.parse(JSON.stringify(els)).map(migrateEl);
       return { sub, sel: circuitPhase(sub, "auto", c, def(o && o.Tamb, 20)).phase === "liquid" ? "auto" : "liquid", custom: null };
@@ -1276,21 +1283,27 @@
     }
   };
   TYPES.lflow = {
-    only: "liquid",
     name: "Flow meter",
     n: 2,
     key: "q",
     params: [],
-    desc: "Measures the volume flow (negligible pressure drop).",
+    desc: "Measures the flow in both directions with a negligible pressure drop. Gases: standard flow in sl/min (20 °C, 1013 mbar), very small flows in mbar·l/s. Liquids: volume flow in l/min.",
+    // gas: conductance far above that of any part; differences within the rounding of the pressures are no flow
     flow(e, pa, pb) {
-      return (pa - pb) * 1e3;
+      const d = pa - pb;
+      return Math.abs(d) <= 1e-15 * Math.max(pa, pb) ? 0 : d * METER_C;
     },
     label() {
       return "";
     },
-    info() {
+    info(e, pa, pb, Q, ctx) {
+      return [["Flow", fmtSlm(slmOf(Q, ctx), ctx.gas.T)]];
+    },
+    liq: { flow(e, pa, pb) {
+      return (pa - pb) * 1e3;
+    }, info() {
       return [];
-    }
+    } }
   };
   TYPES.ltemp = {
     only: "liquid",
@@ -1505,7 +1518,7 @@
       const n = nodes[e._n[0]];
       if (n.p == null) n.p = e.p0;
     }
-    const passive = (e) => e.t === "pipe" || e.t === "orifice" || e.t === "valve" && e.open || e.t === "needle" && e.open > 0;
+    const passive = (e) => e.t === "pipe" || e.t === "orifice" || e.t === "lflow" || e.t === "valve" && e.open || e.t === "needle" && e.open > 0;
     for (let changed = !dom.liq, guard = 0; changed && guard < nodes.length; guard++) {
       changed = false;
       for (const e of elements) {
@@ -2709,6 +2722,7 @@
         return e.med === "fixed" ? null : { unit: "°C", get: (sim2) => evaporator.T(e, sim2) };
       case "lflow":
       case "lpump":
+        if (sim.domain === "gas") return { unit: "sl/min", get: (sim2) => slmOf(e._Q || 0, sim2.ctx), noise: (sim2) => slmOf(1e-15 * METER_C * sim2.nodeP(e), sim2.ctx) };
         if (massFlow(sim)) return { unit: "g/s", get: () => (e._m || 0) * 1e3 };
         return { unit: "l/min", get: () => (e._Q || 0) * 60 };
       default:
@@ -2853,7 +2867,7 @@
     while (sim.t < tMax) {
       sim.step(dt);
       const v = read();
-      const ch = Math.max(0, ...v.map((x, i) => Math.abs(x - prev[i]) / (Math.abs(x) + Math.abs(prev[i]) + 1e-12) / dt));
+      const ch = Math.max(0, ...v.map((x, i) => Math.max(0, Math.abs(x - prev[i]) - (sens[i].s.noise ? sens[i].s.noise(sim) : 0)) / (Math.abs(x) + Math.abs(prev[i]) + 1e-12) / dt));
       prev = v;
       if (ch < 1e-6) {
         if (++calm > 30) {
@@ -2920,6 +2934,7 @@
     gFU,
     rarefaction,
     slm,
+    slmOf,
     fricF,
     colebrook,
     regimeOf,
@@ -2963,6 +2978,7 @@
     fmtBar,
     fmtBarG,
     fmtLmin,
+    fmtSlm,
     fmtT,
     fmtW,
     fmtG

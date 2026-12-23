@@ -44,7 +44,7 @@ export function buildNet(elements: El[], prev: PressureMap | null, dom?: DomainS
     if (n.p == null) n.p = e.p0;
   }
   // Spread chamber initial pressures through passive open connections
-  const passive = (e: El) => e.t === 'pipe' || e.t === 'orifice' || (e.t === 'valve' && e.open) || (e.t === 'needle' && (e.open as number) > 0);
+  const passive = (e: El) => e.t === 'pipe' || e.t === 'orifice' || e.t === 'lflow' || (e.t === 'valve' && e.open) || (e.t === 'needle' && (e.open as number) > 0);
   for (let changed = !dom.liq, guard = 0; changed && guard < nodes.length; guard++) {
     changed = false;
     for (const e of elements) {

@@ -722,17 +722,18 @@
   const traceCol = tr => C.traces[COLORS.indexOf(tr.color)] || tr.color;
   const scope = { traces: [], refs: [], logT: false, last: -1, hx: null };
   const byMass = () => VAC.phase.massFlow(sim); // two-phase circuits: flow in g/s
-  const flowText = e => (byMass() ? VAC.fmtG(e._m || 0) : fmtLmin(e._Q || 0));
+  const flowText = e => (byMass() ? VAC.fmtG(e._m || 0) : isLiq() ? fmtLmin(e._Q || 0) : gasFlow(VAC.slmOf(e._Q || 0, sim.ctx)));
+  const gasFlow = v => VAC.fmtSlm(v, sim.ctx.gas && sim.ctx.gas.T);
   function traceUnit(e) {
     if (sim.two && TYPES[e.t].only === 'phase') return e.t === 'evaporator' ? '°C' : e.t === 'receiver' ? 'bar' : 'g/s';
-    if (!isLiq()) return e.t === 'lpart' || e.t === 'ltemp' || e.t === 'lflow' || e.t === 'lpump' ? '' : 'mbar';
+    if (!isLiq()) return e.t === 'lflow' ? 'sl/min' : e.t === 'lpart' || e.t === 'ltemp' || e.t === 'lpump' ? '' : 'mbar';
     return e.t === 'lpart' || e.t === 'ltemp' ? '°C' : e.t === 'lflow' || e.t === 'lpump' ? (byMass() ? 'g/s' : 'l/min') : 'bar';
   }
   function traceValue(e) {
     if (e._off) return NaN; // not calculated in the present state
     const p = pOf(e, 0);
     if (e.t === 'gauge') { const r = TYPES.gauge.read(e, p, sim.ctx); return r.under ? NaN : r.v; }
-    if (!isLiq()) return p;
+    if (!isLiq()) return e.t === 'lflow' ? VAC.slmOf(e._Q || 0, sim.ctx) : p;
     if (e.t === 'lpart') return e.T;
     if (e.t === 'ltemp') return tOf(e);
     if (e.t === 'evaporator') return TYPES.evaporator.T(e, sim);
@@ -740,7 +741,7 @@
     if (e.t === 'lflow' || e.t === 'lpump') return (e._Q || 0) * 60;
     return p;
   }
-  const fmtUnit = (v, u) => (u === '' ? '—' : (!isFinite(v) ? '—' : u === 'mbar' ? fmtP(v) : u === 'bar' ? fmtBarG(v) : u === '°C' ? fmtT(v) : u === 'W' ? VAC.fmtW(v) : (Math.abs(v) < 0.005 ? 0 : v).toFixed(Math.abs(v) >= 10 ? 1 : 2) + ' ' + u));
+  const fmtUnit = (v, u) => (u === '' ? '—' : (!isFinite(v) ? '—' : u === 'mbar' ? fmtP(v) : u === 'bar' ? fmtBarG(v) : u === '°C' ? fmtT(v) : u === 'W' ? VAC.fmtW(v) : u === 'sl/min' ? gasFlow(v) : (Math.abs(v) < 0.005 ? 0 : v).toFixed(Math.abs(v) >= 10 ? 1 : 2) + ' ' + u));
   function toggleTrace(e) {
     const i = scope.traces.findIndex(t => t.id === e.id);
     if (i >= 0) scope.traces.splice(i, 1);
@@ -777,7 +778,8 @@
       return { log: true, lo: y0, hi: y1, f: v => Math.log10(v) };
     }
     if (!isFinite(lo)) { lo = 0; hi = 1; }
-    if (hi - lo < 1e-6) { lo -= 0.5; hi += 0.5; }
+    const top = Math.max(Math.abs(lo), Math.abs(hi)), small = unit === 'sl/min' && top > 0; // gas flows may be tiny
+    if (hi - lo < (small ? 1e-6 * top : 1e-6)) { const d = small ? top / 2 : 0.5; lo -= d; hi += d; }
     const st = niceStep(hi - lo, 4);
     return { log: false, lo: Math.floor(lo / st) * st, hi: Math.ceil(hi / st) * st, st, f: v => v };
   }
@@ -1512,7 +1514,7 @@
     const a = document.createElement('a');
     a.href = URL.createObjectURL(new Blob([text], { type: type || 'application/json' }));
     a.download = name; document.body.appendChild(a); a.click(); a.remove();
-    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+    setTimeout(() => URL.revokeObjectURL(a.href), 60000); // Safari fetches the file only after its question about downloads is answered
   }
   function partParams(e) {
     const p = {};
@@ -1616,7 +1618,7 @@
     scope.traces = [];
     const tr = o.traces || sim.elements.filter(e => (isLiq() ? ['lpart', 'ltemp'] : ['gauge']).includes(e.t)).map(e => e.id);
     for (const id of tr) { const e = sim.elements.find(x => x.id === id); if (e) toggleTrace(e); }
-    sim.reset(); clearScope(); fit();
+    sim.reset(); clearScope(); syncMedium(); fit();
     return fixed;
   }
   const showFixed = fixed => { if (fixed.length) showText('Circuit opened with changes', fixedHtml(fixed)); };
@@ -1633,7 +1635,9 @@
   function openFile() {
     const inp = document.createElement('input');
     inp.type = 'file'; inp.accept = '.pdf,.json,.txt,application/pdf,application/json';
-    inp.onchange = () => { const f = inp.files[0]; if (f) loadFile(f); };
+    inp.hidden = true; document.body.appendChild(inp); // outside the page Safari may drop it while the file is being chosen
+    inp.onchange = () => { const f = inp.files[0]; inp.remove(); if (f) loadFile(f); };
+    inp.oncancel = () => inp.remove();
     inp.click();
   }
   function loadFile(f) {
@@ -1885,7 +1889,7 @@
     $('#custom').hidden = !u.custom;
     if (u.custom) for (const [k, , , f] of CUSTOM_F) $('#cu_' + k).value = +(Object.assign({}, CUSTOM, sim.custom)[k] * f).toPrecision(6);
     optMenu();
-    $('#s-title').textContent = liq ? 'Scope – temperature, flow, pressure vs. time' : 'Scope – pressure vs. time';
+    $('#s-title').textContent = liq ? 'Scope – temperature, flow, pressure vs. time' : 'Scope – pressure, flow vs. time';
     $('#sc').setAttribute('aria-label', liq ? 'Temperature, flow and pressure over time' : 'Pressure over time');
     updateLegend(true); updateState();
   }
@@ -2643,7 +2647,7 @@
     const draw = () => {
       const list = projects.map((x, i) => `<div class="it"><button type="button" data-open="${i}"><span>${esc(x.name)}</span><small>saved ${esc(new Date(x.at).toLocaleString())}</small></button><button type="button" class="del" data-del="${i}" aria-label="Delete ${esc(x.name)}" title="Delete">×</button></div>`).join('');
       dlg.innerHTML = `<form method="dialog"><h3>Projects</h3>
-        <p class="desc">A project keeps the circuit with its substance, cycle and scope settings. Stored in this browser – use File › Save / load as text to move one to another computer.</p>
+        <p class="desc">A project keeps the circuit with its substance, cycle and scope settings. Stored in this browser – use File › Save / load as text to move one to another computer.${/^Apple/.test(navigator.vendor) ? ' Safari deletes this data after 7 days of use without a visit to this page, so keep important circuits as a file, too.' : ''}</p>
         <label class="lab" for="pj-n">Save the current circuit as</label>
         <div class="pn"><input type="text" id="pj-n" value="${esc(curProject)}" placeholder="e.g. Chamber v2 – 6 mm vent line"><button type="button" id="pj-s" class="primary">Save</button></div>
         <small class="err" id="pj-e" role="alert" hidden></small>

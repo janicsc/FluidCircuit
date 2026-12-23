@@ -5,12 +5,13 @@
  */
 import { TYPES } from './elements.ts';
 import { PATM } from './format.ts';
+import { METER_C, slmOf } from './gas-flow.ts';
 import * as phase from './phase.ts';
 import { Sim } from './sim.ts';
 import { docSubstance } from './substances.ts';
 import type { Cycle, CycleStep, Doc, El, SimState, Until } from './types.ts';
 
-export interface Sensor { unit: string; /** plotted and interpolated logarithmically */ log?: boolean; get(sim: SimState): number | null }
+export interface Sensor { unit: string; /** plotted and interpolated logarithmically */ log?: boolean; get(sim: SimState): number | null; /** rounding error of the value */ noise?(sim: SimState): number }
 
 // Measured value of an element and its unit (null if it has none in the present state of the substance)
 export function sensorOf(e: El, sim: SimState): Sensor | null {
@@ -20,7 +21,9 @@ export function sensorOf(e: El, sim: SimState): Sensor | null {
     case 'ltemp': return { unit: '°C', get: sim => sim.nodeT(e) };
     case 'lpart': return { unit: '°C', get: () => e.T };
     case 'evaporator': return e.med === 'fixed' ? null : { unit: '°C', get: sim => phase.evaporator.T(e, sim) };
-    case 'lflow': case 'lpump': if (phase.massFlow(sim)) return { unit: 'g/s', get: () => (e._m || 0) * 1000 }; return { unit: 'l/min', get: () => (e._Q || 0) * 60 };
+    case 'lflow': case 'lpump':
+      if (sim.domain === 'gas') return { unit: 'sl/min', get: sim => slmOf(e._Q || 0, sim.ctx), noise: sim => slmOf(1e-15 * METER_C * sim.nodeP(e), sim.ctx) };
+      if (phase.massFlow(sim)) return { unit: 'g/s', get: () => (e._m || 0) * 1000 }; return { unit: 'l/min', get: () => (e._Q || 0) * 60 };
     default: return null;
   }
 }
@@ -120,7 +123,7 @@ export function steadyState(doc: Doc, opts?: { outgasT?: number; dt?: number; tM
   while (sim.t < tMax) {
     sim.step(dt);
     const v = read();
-    const ch = Math.max(0, ...v.map((x, i) => Math.abs(x - prev[i]) / (Math.abs(x) + Math.abs(prev[i]) + 1e-12) / dt));
+    const ch = Math.max(0, ...v.map((x, i) => Math.max(0, Math.abs(x - prev[i]) - (sens[i].s.noise ? sens[i].s.noise!(sim) : 0)) / (Math.abs(x) + Math.abs(prev[i]) + 1e-12) / dt));
     prev = v;
     if (ch < 1e-6) { if (++calm > 30) { settled = true; break; } } else calm = 0;
     dt = Math.min(dt * (sim.two ? 1.15 : 1.05), opts.dtMax || (sim.two ? 300 : 5));

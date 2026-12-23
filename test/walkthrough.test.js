@@ -12,7 +12,7 @@
 // 4. Task efficiency: the core tasks are done through the UI, the actions are counted and the
 //    expert time is estimated with the keystroke-level model (Card, Moran & Newell 1980).
 const path = require('path');
-const { chromium } = require('playwright');
+const { browserType, name: engine } = require('./browser.js');
 const URL = process.env.E2E_URL || 'file://' + path.resolve(__dirname, '..', 'index.html');
 const MONKEY = +process.env.MONKEY_STEPS || 500;
 
@@ -293,7 +293,7 @@ async function tasks(browser) {
 }
 
 (async () => {
-  const browser = await chromium.launch();
+  const browser = await browserType.launch();
   try {
     // PART=walk | monkey | rest runs one part, e.g. all three at the same time
     const part = process.env.PART || (process.env.ONLY_MONKEY ? 'monkey' : ''), run = x => !part || part === x;

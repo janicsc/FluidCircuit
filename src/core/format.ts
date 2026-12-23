@@ -26,6 +26,12 @@ export function fmtP(p: number) {
 }
 export const fmtC = (c: number) => fmtNum(c) + ' l/s';
 export const fmtQ = (q: number) => fmtNum(q) + ' mbar·l/s';
+// gas flow given in sl/min (20 °C, 1013 mbar); below 0.01 sl/min as throughput in mbar·l/s at the gas temperature T [K]
+export const fmtSlm = (v: number, T = 293.15) => {
+  const a = Math.abs(v);
+  if (a > 0 && a < 0.01) return fmtQ(v * 1013 / 60 * T / 293.15);
+  return (a === 0 || a >= 1000 ? fmtNum(v) : v.toFixed(a >= 10 ? 1 : a >= 0.1 ? 2 : 3)) + ' sl/min';
+};
 export function fmtTime(t: number) {
   if (t < 60) return t.toFixed(t < 10 ? 1 : 0) + ' s';
   if (t < 3600) return Math.floor(t / 60) + ' min ' + Math.floor(t % 60) + ' s';
