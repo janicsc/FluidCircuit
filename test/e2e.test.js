@@ -348,7 +348,6 @@ const KV = {
     ok(/Flow\s*2\.00 sl\/min/.test(await p.textContent('#dlg')), 'gas flow meter: listed in the steady state');
     await p.click('#dlg menu button[value=ok]');
     ok(await p.evaluate(() => vacsim.sim.cycle.steps[0].until.unit) === 'sl/min', 'a cycle step that waits for a gas flow keeps its unit');
-    if (process.env.SHOT) await p.screenshot({ path: process.env.SHOT });
     await p.evaluate(() => { vacsim.sim.elements[0].sccm = 1e-4; for (let i = 0; i < 200; i++) vacsim.sim.step(0.5); }); await p.waitForTimeout(400);
     ok(await flow() === '1.7·10⁻⁶ mbar·l/s', `gas flow meter: very small flows are shown as throughput (${await flow()})`);
     await p.selectOption('#sub', 'eg30'); await p.waitForTimeout(300);
@@ -394,7 +393,6 @@ const KV = {
     await p.waitForTimeout(3000);
     const own = await p.evaluate(() => { const g = t => vacsim.sim.elements.find(e => e.t === t); return [vacsim.sim.elements.length, vacsim.sim.net.nodes.length, vacsim.sim.t, g('evaporator') && g('evaporator')._r.q, g('compressor') && g('compressor')._m]; });
     ok(own[0] === 5 && own[1] === 4 && own[3] > 0 && own[4] > 0, 'five parts drawn with the mouse make a working refrigerator: ' + own.map(x => typeof x === 'number' ? +x.toPrecision(3) : x).join(', '));
-    if (process.env.SHOT) await p.screenshot({ path: process.env.SHOT });
     ok(!p.errs.length, 'no console errors (refrigerator) ' + p.errs.join(' | '));
     await p.context().close();
   }
