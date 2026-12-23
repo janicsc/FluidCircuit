@@ -1069,6 +1069,24 @@ const KV = {
     const st = p.locator('#dlg .step').last();
     ok(/^(1|99)$/.test(await st.locator('.u-v').inputValue()) && await st.locator('.u-el option:checked').textContent() === 'Cylinder' && !/Shop air/.test(await st.textContent()), 'cycle: a new sensor step starts with the end of the cylinder stroke');
     await p.click('#dlg [data-a=cancel]');
+    // supplies: "7 bar" in a field in mbar absolute is asked back, the consumption is listed
+    await menuItem(p, 'File', 'New'); await p.waitForTimeout(300);
+    const put = async (id, x1, y1, x2, y2) => { await p.click(`#tools [data-id="${id}"]`); const c = await p.evaluate(l => { const v = vacsim.view, r = document.querySelector('#cv').getBoundingClientRect(); return l.map(([x, y]) => [r.x + v.ox + x * 16 * v.s, r.y + v.oy + y * 16 * v.s]); }, [[x1, y1], [x2, y2]]);
+      await p.mouse.move(...c[0]); await p.mouse.down(); await p.mouse.move(...c[1], { steps: 4 }); await p.mouse.up(); await p.keyboard.press('Escape'); };
+    await put('bottle', 8, 10, 8, 6); await put('orifice', 8, 10, 14, 10); await put('atm', 14, 10, 18, 10);
+    await p.evaluate(() => { vacsim.sim.elements.find(e => e.t === 'orifice').dia = 2; });
+    await info('source'); await p.fill('#i_p', '7 bar'); await p.press('#i_p', 'Enter'); await p.waitForTimeout(400);
+    ok(/taken as absolute/.test(await p.textContent('#toast')) && await p.evaluate(() => vacsim.sim.elements[0].p) === 7000, 'a pressure without (g) is taken as absolute, and this is said');
+    await p.click('#toast-a'); await p.waitForTimeout(300);
+    ok(await p.evaluate(() => vacsim.sim.elements[0].p) === 8013 && /Gas supply/.test(await p.textContent('#info')) && /Supplied flow\s*2\d\d/.test(await p.textContent('#info')), 'one click makes it 7 bar(g); the supply shows its flow');
+    await p.click('#c-ss'); await p.waitForFunction(() => /supplied flow/.test(document.querySelector('#dlg').textContent), null, { timeout: 10000 }).catch(() => {});
+    ok(/Gas supply.*supplied flow\s*2\d\d/.test(await p.textContent('#dlg')), 'steady state lists the air consumption'); await p.keyboard.press('Escape');
+    // hydraulic oil: usual pressures of new parts; New shows the grid at its normal size again
+    await p.selectOption('#sub', 'oil46'); await p.click('#z-in').catch(() => {}); await menuItem(p, 'File', 'New'); await p.waitForTimeout(300);
+    ok(await p.evaluate(() => vacsim.view.s) === 1, 'New resets the zoom');
+    await put('lgear', 8, 14, 8, 8); await put('relief', 12, 8, 12, 14);
+    ok(await p.evaluate(() => vacsim.sim.elements.find(e => e.t === 'lpump').prelief) === 200 && await p.evaluate(() => vacsim.sim.elements.find(e => e.t === 'relief').pset) === 101013, 'oil: gear pump and relief valve start with hydraulic pressures');
+    await p.selectOption('#sub', 'air'); await menuItem(p, 'Examples', 'Vacuum gripper'); await p.waitForTimeout(300);
     // colour scale for red-green colour blindness, kept after a reload
     const bar = () => p.$eval('#legend .bar', b => b.style.background), rainbow = await bar();
     await menuItem(p, 'Options', 'Colours for red-green'); const cvd = await bar();

@@ -198,7 +198,7 @@
 
   // ---- Element helpers -----------------------------------------------------
   // usual sizes for liquids and compressed air; the standard values of the parts are those of vacuum lines
-  const usual = t => (isLiq() ? { pipe: { dmm: 10 }, cyl: { dbore: 40, drod: 25, stroke: 300, load: 500, mass: 50 }, valve4: { Kv: 3 } } : VAC.pressUnit() === 'Pa(g)' ? { pipe: { dmm: 100, lm: 2 }, valve: { dmm: 100, lmm: 100 }, orifice: { dia: 50 }, chamber: { V: 200 } } : gaugeUnit() ? { pipe: { dmm: 6 }, valve: { dmm: 6, lmm: 20 }, chamber: { V: 2 }, leak: { QL: 0.1 } } : {})[t];
+  const usual = t => (isLiq() && /^oil/.test(sim.sub) ? { pipe: { dmm: 10 }, cyl: { dbore: 40, drod: 25, stroke: 300, load: 5000, mass: 50 }, valve4: { Kv: 3 }, lpump: { prelief: 200 }, relief: { pset: 1e5 + 1013 }, regulator: { pset: 5e4 + 1013 } } : isLiq() ? { pipe: { dmm: 10 }, cyl: { dbore: 40, drod: 25, stroke: 300, load: 500, mass: 50 }, valve4: { Kv: 3 } } : VAC.pressUnit() === 'Pa(g)' ? { pipe: { dmm: 100, lm: 2 }, valve: { dmm: 100, lmm: 100 }, orifice: { dia: 50 }, chamber: { V: 200 } } : gaugeUnit() ? { pipe: { dmm: 6 }, valve: { dmm: 6, lmm: 20 }, chamber: { V: 2 }, leak: { QL: 0.1 } } : {})[t];
   function newElement(preset, x1, y1, x2, y2) {
     const T = TYPES[preset.t];
     const e = { id: nextId++, t: preset.t, x1, y1, x2, y2 };
@@ -213,7 +213,7 @@
     if (ny < -0.01 || (Math.abs(ny) < 0.01 && nx < 0)) { nx = -nx; ny = -ny; }
     return { dx, dy, L, ux, uy, nx, ny, mx: (e.x1 + e.x2) / 2, my: (e.y1 + e.y2) / 2 };
   }
-  const typeName = e => (VAC.isValve(e) ? (e.sw === false ? 'Fitting' : 'Valve') : e.t === 'lpump' ? (e.kind === 'positive' ? 'Gear pump' : 'Centrifugal pump') : TYPES[e.t].name);
+  const typeName = e => (VAC.isValve(e) ? (e.sw === false ? 'Fitting' : 'Valve') : e.t === 'lpump' ? (e.kind === 'positive' ? 'Gear pump' : 'Centrifugal pump') : e.t === 'source' && e.p != null ? (Math.abs(e.p - VAC.PATM) < 1 ? (isLiq() ? 'Return / open tank' : 'Atmosphere') : isLiq() ? 'Supply' : 'Gas supply') : TYPES[e.t].name);
   const elName = e => e.name || typeName(e);
   const pOf = (e, i = 0) => (sim.net && e._n ? sim.net.nodes[e._n[i]].p : (isLiq() ? 0 : 1013));
   const labelOf = e => TYPES[e.t].label(e, isLiq());
@@ -1125,6 +1125,16 @@
   let infoTimer = 0;
   // compressed air: standard litres as on a flow meter, vacuum: throughput
   const gasFlowRow = (name, q) => (gaugeUnit() ? ['Flow', gasFlow(VAC.slmOf(q, sim.ctx))] : [name, fmtQ(q)]);
+  // flow out of a supply: l/s or mbar·l/s, kg/s while a substance evaporates
+  function netFlow(S, e) {
+    let net = 0; const ni = e._n[0];
+    for (const x of S.parts) if (x._n) {
+      const T = TYPES[x.t], q = (S.two ? x._m : x._Q) || 0;
+      if (T.n === 2) { if (T.store) { if (x._n[0] === ni) net += q; if (x._n[1] === ni) net -= x._Q2 || 0; } else if (T.flow) { if (x._n[0] === ni) net += q; if (x._n[1] === ni) net -= q; } }
+      else if (T.flow && x._n[0] === ni) net += q;
+    }
+    return net;
+  }
   function infoRows(e) {
     const T = TYPES[e.t];
     const pa = pOf(e, 0), pb = T.n === 2 ? pOf(e, 1) : null;
@@ -1159,8 +1169,7 @@
         rows.push(['Pressure', fmtBarG(pa)], ['Temperature', fmtT(tOf(e))]);
         if (e.t === 'gauge') rows.push(['Reading', T.read(e, pa, sim.ctx).txt]);
         if (e.t === 'source' && sim.net) {
-          let net = 0; const ni = e._n[0];
-          for (const x of sim.parts) if (TYPES[x.t].n === 2 && TYPES[x.t].flow && x._n) { const q = (sim.two ? x._m : x._Q) || 0; if (x._n[0] === ni) net += q; if (x._n[1] === ni) net -= q; }
+          const net = netFlow(sim, e);
           rows.push([net >= 0 ? 'Supplied flow' : 'Returned flow', sim.two ? VAC.fmtG(Math.abs(net)) : fmtLmin(Math.abs(net))]);
         }
         const tm = T.timer && sim.hasTimer(e) ? T.timer(e, sim.ctx) : '';
@@ -1173,6 +1182,7 @@
       if (T.flow) rows.push(gasFlowRow('Throughput', Math.abs(Q) < 1e-13 * Math.max(pa, pb) ? 0 : Q)) /* rounding */;
     } else {
       rows.push(['Pressure', fmtP(pa)]);
+      if (e.t === 'source' && sim.net) { const net = netFlow(sim, e); rows.push(gasFlowRow(net >= 0 ? 'Supplied flow' : 'Returned flow', Math.abs(net))); if (gaugeUnit()) rows[rows.length - 1][0] = net >= 0 ? 'Supplied flow' : 'Returned flow'; }
       if (e.t === 'gauge') { rows.push(['Reading', T.read(e, pa, sim.ctx).txt]); const tm = T.timer(e, sim.ctx); if (tm) rows.push(['Cycle timer', tm.slice(2)]); }
       else if (T.flow && e.t !== 'chamber') rows.push(gasFlowRow(T.pump ? 'Pumped' : 'Gas flow', Math.abs(Q)));
     }
@@ -1315,12 +1325,13 @@
     const unitNow = () => sim.domain + VAC.pressUnit(), bound = unitNow(); // state for whose unit the field was drawn
     inp.addEventListener(ev, () => {
       if (p.press && unitNow() !== bound) return; // Enter fires twice; after gas ↔ liquid the text is still in the old unit
-      let v;
+      let v, typedText = '';
       if (p.type === 'bool') v = inp.checked;
       else if (p.type === 'enum') v = inp.value;
       else {
         const empty = p.type === 'optnum' && !inp.value.trim();
         const typed = parseField(inp.value, unitOf(p));
+        typedText = inp.value.trim();
         v = typed.v;
         const msg = empty ? '' : typed.err || numError(p, v);
         inp.setAttribute('aria-invalid', msg ? 'true' : 'false');
@@ -1338,6 +1349,9 @@
       if (VAC.isValve(e) && p.k === 'spec') VAC.setFlowData(e, v, isLiq());
       else if (VAC.isValve(e) && p.k === 'sw') VAC.setSwitchable(e, v, isLiq());
       else e[p.k] = v;
+      if (p.press && !isLiq() && !gaugeUnit() && v > 1500 && /^[\d.,]+\s*(bar|psi|kpa|mpa)$/i.test(typedText)) { // after the message about another unit
+        setTimeout(() => toast(`${typedText} is taken as absolute (vacuum = 0): ${fmtNum((v - VAC.PATM) / 1000)} bar above the atmosphere`, [`Use ${typedText}(g)`, () => { snapshot(); e[p.k] = v + VAC.PATM; editFor = null; changed(); updateInfo(); }]), 60);
+      }
       if (e.t !== t || p.k === 'sw') { // other fields
         changed();
         if (commit) { editFor = null; inp.blur(); buildPanelEdit(e); } else openEdit(e, true);
@@ -1448,7 +1462,7 @@
   const remedies = w => REMEDIES.filter(([re]) => re.test(w)).map(r => r[1]);
   let tipAt = null; // last pointer position on the canvas, for the hover tooltip
   // readings for experts, folded away under the others
-  const EXPERT = new Set(['Reynolds', 'Heat transfer coefficient h', 'Heat transfer U·A', 'Time constant', 'State of substance', 'Mean free path']);
+  const EXPERT = new Set(['Reynolds', 'Heat transfer coefficient h', 'Heat transfer U·A', 'Time constant', 'State of substance', 'Mean free path', 'Head', 'Suction head available (NPSH)']);
   const expert = ([k]) => EXPERT.has(k) && !(k === 'State of substance' && sim.two);
   const rowsHtml = rows => '<table>' + rows.map(([k, v]) => `<tr><td>${esc(k)}</td><td>${esc(v)}</td></tr>`).join('') + '</table>';
   function liveHtml(e, rows) {
@@ -1884,7 +1898,7 @@
     if (!sim.elements.length) return;
     snapshot(true); load([]); sim.Tamb = 20; scope.traces = []; notes = ''; $('#notes').textContent = ''; curProject = '';
     sim.cycle = { steps: [] }; crun = null; renderCycle(); sim.reset(); clearScope(); syncMedium(); showPressUnit();
-    exampleSpeed();
+    exampleSpeed(); fit();
     toast('Circuit cleared', ['Undo', undo]);
   }
 
@@ -2429,7 +2443,7 @@
   // target of a cycle step in the unit its sensor has now
   const stepTarget = (u, e) => { const v = VAC.targetOf(u, sensorUnit(e)); return typeof v === 'number' ? +v.toPrecision(10) : v; };
   const elLabel = e => {
-    const T = TYPES[e.t], lb = !e.name && T.label ? labelOf(e) : '';
+    const T = TYPES[e.t], l = !e.name && T.label ? labelOf(e) : '', lb = l === 'atm' || l === elName(e) ? '' : l;
     const base = elName(e) + (lb ? ' ' + lb : '');
     return base + (sim.elements.filter(x => x !== e && x.t === e.t && (x.name || '') === (e.name || '') && (!lb || labelOf(x) === lb)).length ? ' #' + e.id : '');
   };
@@ -2686,7 +2700,8 @@
     const orig = e => sim.elements.find(x => x.id === e.id) || e;
     return {
       sens: r.vals.filter(v => v.e.t !== 'source').map(v => [elLabel(orig(v.e)) + (v.e.t === 'cyl' ? ', position' : ''), fmtUnit(v.v, v.unit)])
-        .concat(S.elements.filter(e => e.t === 'cyl' && !e._off).map(e => [elLabel(orig(e)) + ', force on the rod', fmtNum(VAC.pistonForce(e, pN(e, 0), pN(e, 1), liq)) + ' N'])).concat(S.elements.filter(e => e.t === 'cup' && e.on && !e._off).map(e => [elLabel(orig(e)) + ', holding force', fmtNum(VAC.holdingForce(e, pN(e, 0))) + ' N'])).concat(!S.two ? [] : S.elements.flatMap(e => VAC.phase.results(e, S).map(([l, v, u]) => [elLabel(orig(e)) + ', ' + l, u ? fmtUnit(v, u) : v]))),
+        .concat(S.elements.filter(e => e.t === 'cyl' && !e._off).map(e => [elLabel(orig(e)) + ', force on the rod', fmtNum(VAC.pistonForce(e, pN(e, 0), pN(e, 1), liq)) + ' N'])).concat(S.elements.filter(e => e.t === 'cup' && e.on && !e._off).map(e => [elLabel(orig(e)) + ', holding force', fmtNum(VAC.holdingForce(e, pN(e, 0))) + ' N'])).concat(!S.two ? [] : S.elements.flatMap(e => VAC.phase.results(e, S).map(([l, v, u]) => [elLabel(orig(e)) + ', ' + l, u ? fmtUnit(v, u) : v])))
+        .concat(S.two ? [] : S.elements.filter(e => e.t === 'source' && e._n && netFlow(S, e) > 0 && (liq || gaugeUnit())).map(e => [elLabel(orig(e)) + ', supplied flow', liq ? fmtLmin(netFlow(S, e)) : gasFlow(VAC.slmOf(netFlow(S, e), S.ctx))])),
       pumps: S.elements.filter(e => TYPES[e.t].pump && TYPES[e.t].n === 2 && e._n && !e._off).map(e => [elLabel(orig(e)), fp(pN(e, 0)), fp(pN(e, 1)), VAC.phase.massFlow(S) ? VAC.fmtG(e._m || 0) : liq ? fmtLmin(e._Q || 0) : gaugeUnit() ? gasFlow(VAC.slmOf(e._Q || 0, S.ctx)) : fmtQ(e._Q || 0)]),
       warns: S.elements.filter(e => warnOf(e)).map(e => [elLabel(orig(e)), warnOf(e), remedies(warnOf(e))]),
     };
@@ -2809,7 +2824,11 @@
             if (!r.failed) m['Cycle time [s]'] = r.total; else err = r.failed + (r.res.length ? ' in step ' + r.res.length : '');
           } else {
             const r = VAC.steadyState(doc);
-            for (const v of r.vals) m[`${elLabel(v.e)} [${shownUnit(v.unit)}]`] = shown(v.v, v.unit);
+            const S = r.sim, by = x => sim.elements.find(q => q.id === x.id) || x;
+            for (const v of r.vals) if (v.e.t !== 'source') m[`${elLabel(by(v.e))} [${shownUnit(v.unit)}]`] = shown(v.v, v.unit);
+            if (!S.two && (S.domain === 'liquid' || gaugeUnit())) for (const e of S.elements) if (e.t === 'source' && e._n) { // consumption
+              const q = netFlow(S, e); if (q > 0) m[`${elLabel(by(e))}, supplied flow [${S.domain === 'liquid' ? 'l/min' : 'sl/min'}]`] = S.domain === 'liquid' ? q * 60 : VAC.slmOf(q, S.ctx);
+            }
             if (!r.settled) err = 'not settled after ' + fmtTime(r.t);
           }
         } catch (ex) { err = ex.message; }
