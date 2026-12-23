@@ -500,6 +500,7 @@
     iso: { name: "ISO 6358: C, b", desc: "Sonic conductance C and critical pressure ratio b from the datasheet (most accurate for gases)." },
     kv: { name: "Kv (m³/h)", desc: "Flow coefficient Kv from the datasheet (VDI/VDE 2173 gas formulas)." },
     cv: { name: "Cv (US gal/min)", desc: "Flow coefficient Cv from the datasheet (converted to Kv = 0.865·Cv)." },
+    dp: { name: "Pressure drop at a flow", desc: "One point from the datasheet, as usual for filters, coolers, dryers and silencers: this pressure drop at this flow (air, standard litres). Other flows follow with the square root of the pressure drop." },
     K: { name: "Loss coefficient K", desc: "Pressure loss K·ρv²/2 at the bore d, from a handbook. Typical K: 90° elbow 0.9, tee branch 1.8, sharp entry 0.5, exit 1." },
     dia: { name: "Smallest diameter (no datasheet)", desc: "No flow data available: enter the narrowest diameter of the flow path (from a drawing, the CAD model or measured). The flow is estimated from that area, the inlet edge and the shape below. Expect about ±10–15 % (worse below 1 mm, where bore tolerances matter); prefer C, b from a datasheet when one exists." }
   };
@@ -513,6 +514,10 @@
   };
   var diaCd = (e) => (INLETS[e.inlet] || INLETS.round).cd * (SHAPES[e.shape] || SHAPES.straight).f;
   var opening = (e) => e.sw === false || e.pos == null ? 1 : clamp(e.pos, 0, 100) / 100;
+  var dpKv = (e) => {
+    const p1 = e.pdp || 7013;
+    return (e.qdp || 0) * 1013 / 60 / kvQ(1, p1, Math.max(p1 - (e.dpn || 0), 0), GASES.air);
+  };
   var cvalve = {
     name: "Valve / fitting",
     n: 2,
@@ -527,6 +532,9 @@
       P("K", "Loss coefficient K", "", 0.9),
       P("d", "Bore d (for K)", "mm", 8),
       P("deq", "Smallest diameter", "mm", 2, { hint: "Narrowest diameter anywhere in the flow path, in mm." }),
+      P("dpn", "Pressure drop from the datasheet", "mbar", void 0, { type: "optnum", need: true, hint: "Other units can be typed, e.g. “0.2 bar” or “50 Pa”." }),
+      P("qdp", "at this flow", "l/min", void 0, { type: "optnum", need: true }),
+      P("pdp", "and this inlet pressure", "mbar", void 0, { type: "optnum", need: true, press: true }),
       P("inlet", "Edge at the smallest diameter", "", "round", { type: "enum", opts: INLETS }),
       P("shape", "Flow path", "", "straight", { type: "enum", opts: SHAPES }),
       P("pos", "Opening (linear characteristic)", "%", 100),
@@ -536,6 +544,8 @@
     desc: "Valve, push-in fitting, quick coupling, filter… entered with its datasheet flow value, for gases and liquids. Liquid: Δp = ρ/1000·(Q/Kv)² (Q in m³/h, Δp in bar); if only C, b is known, the Kv for liquid is estimated from it. Gas: ISO 6358: q = C·p₁·√(1−((p₂/p₁−b)/(1−b))²), choked below b. Kv/Cv: VDI/VDE 2173 gas formulas. Without a datasheet: the smallest diameter of the flow path, estimated as a nozzle of that area × Cd (rounded 1.0, sharp-edged 0.85) × shape (straight 1.0, 90° elbow 0.85), choked below p₂/p₁ ≈ 0.53 (C ≈ 0.2·Cd·shape·A[mm²] dm³/(s·bar), b ≈ 0.5). At low pressure it acts as an aperture of the equivalent area (11.6·A l/s).",
     viscous(e, p1, p2, gas) {
       switch (e.spec) {
+        case "dp":
+          return kvQ(dpKv(e), p1, p2, gas);
         case "kv":
           return kvQ(e.Kv, p1, p2, gas);
         case "cv":
@@ -565,8 +575,8 @@
       const f = opening(e);
       return pa >= pb ? f * this.fwd(e, pa, pb, ctx.gas) : -f * this.fwd(e, pb, pa, ctx.gas);
     },
-    label(e) {
-      const v = e.spec === "kv" ? `Kv ${fmtNum(e.Kv)}` : e.spec === "K" ? `K ${fmtNum(e.K)} ⌀${fmtNum(e.d)}` : e.spec === "cv" ? `Cv ${fmtNum(e.Cv)}` : e.spec === "dia" ? `⌀${fmtNum(e.deq)} mm${e.inlet === "sharp" ? " sharp" : ""}${e.shape === "elbow" ? " 90°" : ""}` : `C ${fmtNum(e.C)} b ${fmtNum(e.b)}`;
+    label(e, liq) {
+      const v = e.spec === "dp" ? `${liq ? fmtBar((e.dpn || 0) / 1e3) : fmtGasDp(e.dpn || 0)} at ${!liq && pressUnit() === "Pa(g)" ? fmtNum((e.qdp || 0) * 0.06) + " m³/h" : fmtNum(e.qdp || 0) + " l/min"}` : e.spec === "kv" ? `Kv ${fmtNum(e.Kv)}` : e.spec === "K" ? `K ${fmtNum(e.K)} ⌀${fmtNum(e.d)}` : e.spec === "cv" ? `Cv ${fmtNum(e.Cv)}` : e.spec === "dia" ? `⌀${fmtNum(e.deq)} mm${e.inlet === "sharp" ? " sharp" : ""}${e.shape === "elbow" ? " 90°" : ""}` : `C ${fmtNum(e.C)} b ${fmtNum(e.b)}`;
       return (!e.open ? "closed · " : opening(e) < 1 ? fmtNum(e.pos) + " % · " : "") + v;
     },
     info(e, pa, pb, Q, ctx) {
@@ -1397,6 +1407,7 @@
     iso: { name: "ISO 6358: C, b (gas data)", desc: "Only the gas values are known: the Kv for liquid is estimated from the sonic conductance C with the gas formula of VDI/VDE 2173. Rough estimate – a datasheet Kv is always better." },
     kv: { name: "Kv (m³/h)", desc: "Flow coefficient Kv from the datasheet (most accurate)." },
     cv: SPECS.cv,
+    dp: { name: "Pressure drop at a flow", desc: "One point from the datasheet, as usual for filters, cold plates, heat exchangers and couplings: this pressure drop at this flow of water. Other flows follow with the square root of the pressure drop. Oils: a filter or cooler with laminar flow loses more than calculated here." },
     K: { name: "Loss coefficient K at bore d", desc: "Loss coefficient K from a table or datasheet, with the bore it refers to: Δp = K·ρv²/2. Also the right choice for a fitting that is no narrower than the hose (90° elbow K ≈ 0.9)." },
     dia: { name: "Smallest diameter (no datasheet)", desc: "No flow data available: enter the narrowest diameter of the flow path (from a drawing, the CAD model or measured). The pressure drop is estimated with textbook loss coefficients for the choices below. Rough estimate, not checked against measured fittings; prefer Kv from a datasheet when one exists." }
   };
@@ -1410,7 +1421,7 @@
   };
   var diaK = (e) => (FINLETS[e.inlet] || FINLETS.round).K + (FSHAPES[e.shape] || FSHAPES.straight).K;
   var KV_PER_C = 1e3 / kvQ(1, 1e3, 0, GASES.air);
-  var kvOf = (e) => e.spec === "cv" ? 0.865 * e.Cv : e.spec === "kv" ? e.Kv : e.C * KV_PER_C;
+  var kvOf = (e) => e.spec === "dp" ? 0.06 * (e.qdp || 0) / Math.sqrt((e.dpn || 200) / 1e3) : e.spec === "cv" ? 0.865 * e.Cv : e.spec === "kv" ? e.Kv : e.C * KV_PER_C;
   var kvD = (d, K) => 3600 * Math.PI * d * d / 4e6 * Math.sqrt(200 / K);
   var liqKv = (e) => e.spec === "K" ? kvD(e.d, e.K) : e.spec === "dia" ? kvD(e.deq, diaK(e)) : kvOf(e);
   cvalve.liq = {
@@ -1422,7 +1433,7 @@
     info(e, pa, pb) {
       const K = diaK(e), kv3 = (x) => +x.toPrecision(3) + " m³/h";
       return [["State", e.open ? "open" : "closed"], ["Δp", fmtBar(Math.abs(pa - pb))]].concat(
-        e.spec === "dia" ? [["Loss coefficient K", K.toFixed(2)], ["Estimated Kv", kv3(kvD(e.deq, K))]] : e.spec === "iso" ? [["Estimated Kv", kv3(kvOf(e)) + " (from C)"]] : []
+        e.spec === "dia" ? [["Loss coefficient K", K.toFixed(2)], ["Estimated Kv", kv3(kvD(e.deq, K))]] : e.spec === "dp" ? [["Kv", kv3(kvOf(e))]] : e.spec === "iso" ? [["Estimated Kv", kv3(kvOf(e)) + " (from C)"]] : []
       );
     }
   };
@@ -1525,6 +1536,12 @@
       return "";
     }
   };
+  var sheet = (e) => e.cool === "sheet";
+  var sheetKv = (e) => 0.06 * (e.qdp || 0) / Math.sqrt((e.dpn || 200) / 1e3);
+  function sheetUA(e) {
+    const mcp = (e.qdp || 0) / 6e4 * 998 * 4182, x = 1 / (e.Rth * mcp);
+    return x < 0.98 ? -Math.log(1 - x) * mcp : 1 / e.Rth;
+  }
   TYPES.lpart = {
     only: "liquid",
     name: "Cooled part",
@@ -1534,6 +1551,13 @@
       P("P", "Heat load", "W", 300),
       P("m", "Mass", "kg", 5),
       P("mat", "Material", "", "al", { type: "enum", opts: SOLIDS }),
+      P("cool", "Cooling data", "", "channel", { type: "enum", opts: {
+        channel: { name: "Channel (diameter and length)", desc: "Pressure drop and heat transfer are calculated from the size of the cooling channel." },
+        sheet: { name: "Datasheet (thermal resistance)", desc: "For cold plates and liquid-cooled devices: one point from the datasheet, measured with water. At other flows the pressure drop follows the square of the flow; the heat transfer is kept, so stay near the given flow." }
+      } }),
+      P("Rth", "Thermal resistance to the coolant inlet", "K/W", void 0, { type: "optnum", need: true, hint: "Temperature of the part above the coolant that enters, divided by the heat load. Example: 10 K at 500 W → 0.02 K/W." }),
+      P("qdp", "at this flow", "l/min", void 0, { type: "optnum", need: true }),
+      P("dpn", "Pressure drop at this flow", "mbar", void 0, { type: "optnum", need: true, hint: "Other units can be typed, e.g. “0.2 bar”." }),
       P("dch", "Cooling channel diameter", "mm", 6),
       P("Lch", "Cooling channel length", "m", 1),
       P("K", "Channel loss coefficient K (bends)", "", 3),
@@ -1550,7 +1574,7 @@
       e.T = e.T0;
     },
     flow(e, pa, pb, ctx) {
-      return tubeFlow(pa, pb, e.dch / 1e3, e.Lch, e.K, e.eps / 1e3, fluidOf(ctx));
+      return sheet(e) ? kvFlow(pa, pb, sheetKv(e), fluidOf(ctx)) : tubeFlow(pa, pb, e.dch / 1e3, e.Lch, e.K, e.eps / 1e3, fluidOf(ctx));
     },
     timerVal(e) {
       return e.T;
@@ -1567,11 +1591,11 @@
         ["Part temperature", fmtT(e.T)],
         ["Heat to coolant", fmtW(e._Qh || 0)],
         ["Coolant in → out", fmtT(e._Tin) + " → " + fmtT(e._Tout)],
-        ["Heat transfer coefficient h", fmtNum(ht.h) + " W/(m²·K)"],
+        ...sheet(e) ? [] : [["Heat transfer coefficient h", fmtNum(ht.h) + " W/(m²·K)"]],
         ["Heat transfer U·A", fmtNum(e._UA || 0) + " W/K"],
-        ["Thermal resistance to coolant", e._UA ? +(1 / e._UA).toPrecision(2) + " K/W" : "—"],
+        sheet(e) ? ["Thermal resistance to the coolant inlet", e._md * e._eps > 0 ? +(1 / (e._md * fl.cp * e._eps)).toPrecision(2) + " K/W" : "—"] : ["Thermal resistance to coolant", e._UA ? +(1 / e._UA).toPrecision(2) + " K/W" : "—"],
         ["Time constant", e._UA ? fmtNum(e.m * (SOLIDS[e.mat] || SOLIDS.al).c / e._UA) + " s" : "—"]
-      ].concat(tubeInfo2(Q, pa, pb, e.dch / 1e3, fl));
+      ].concat(sheet(e) ? [["Δp", fmtBar(Math.abs(pa - pb))]] : tubeInfo2(Q, pa, pb, e.dch / 1e3, fl));
     }
   };
   function temperatures(sim, dt) {
@@ -1642,7 +1666,7 @@
         continue;
       }
       if (e.T == null) e.T = e.T0;
-      const UA = 1 / (1 / channelHA(e.dch / 1e3, e.Lch, e._Q || 0, fl).hA + Math.max(e.Rc, 0));
+      const UA = sheet(e) ? sheetUA(e) : 1 / (1 / channelHA(e.dch / 1e3, e.Lch, e._Q || 0, fl).hA + Math.max(e.Rc, 0));
       e._UA = UA;
       e._eps = md > 0 ? 1 - Math.exp(-UA / (md * fl.cp)) : 0;
     }
@@ -1660,12 +1684,17 @@
       } else if (e.t === "lpump" && e.on && !free(e) && (bara(e._n[0]) - pvAt(e._n[0])) * 1e5 / (fl.rho * 9.81) < 2) w.push("NPSH available < 2 m – cavitation risk");
       if (e.t === "lpump" && e.on && e.kind !== "positive" && !free(e) && (e._Q || 0) < -1e-5) w.push("liquid flows back through the running pump: the pressure behind it is higher than the pump can reach");
       if (e.t === "pipe" && Math.abs(e.dz || 0) > e.lm * 1.0001) w.push(`the pipe is shorter (${fmtNum(e.lm)} m) than its difference in height (${fmtNum(Math.abs(e.dz))} m)`);
+      if (e.t === "lpart" && sheet(e)) {
+        const q = Math.abs(e._Q || 0) * 60, x = q / e.qdp;
+        if (x > 2) w.push(`${fmtNum(q)} l/min is far above the ${fmtNum(e.qdp)} l/min of the datasheet, so the values are only a guess`);
+        else if (q > 1e-5 && x < 0.5) w.push(`${fmtNum(q)} l/min is far below the ${fmtNum(e.qdp)} l/min of the datasheet; the part gets hotter in reality`);
+      }
       if (e.t === "lpart" && e.P > 0 && !(Math.abs(e._Q || 0) > 1e-7)) w.push("no flow through this part, so it keeps heating up");
       const cw = e.t === "lpump" && curveWarn(e, nodes[e._n[1]].p - nodes[e._n[0]].p, fl.rho);
       if (cw) w.push(cw);
       if (e.t === "lpump" && e.on && e.kind !== "positive" && nodes[e._n[0]].p - nodes[e._n[1]].p > 0.02) w.push("the pressure before the pump alone drives more than its max. flow: the pump slows the flow instead of raising the pressure");
       if (u2.sat && e._n.some((i) => nodes[i].T < u2.d.Tt)) w.push(`below the freezing point (${fmtNum(u2.d.Tt)} °C) – solid state is not calculated`);
-      const D = e.t === "pipe" || e.t === "radiator" ? e.dmm / 1e3 : e.t === "lpart" ? e.dch / 1e3 : 0;
+      const D = e.t === "pipe" || e.t === "radiator" ? e.dmm / 1e3 : e.t === "lpart" && !sheet(e) ? e.dch / 1e3 : 0;
       if (D && e._Q) {
         const v = tubeState(e._Q, D, fl).v;
         if (v > 3) w.push(`velocity ${v.toFixed(1)} m/s > 3 m/s (erosion, noise, pressure surges); ⌀${Math.ceil(D * 1e3 * Math.sqrt(v / 3))} mm would bring it below 3 m/s`);
@@ -2467,6 +2496,7 @@
       if (T.check) w.push(T.check(e, st[0], sim, st[1]));
       if (st.some((s) => s.p > ph.p1)) w.push(`close to the critical pressure (${fmtNum(d.pc)} bar) – not calculated above`);
       if (st.some((s) => s.p < ph.p0)) w.push(`at the triple point (${fmtNum(d.Tt)} °C) – ice is not calculated`);
+      if (e.t === "lpart" && e.cool === "sheet") w.push("the datasheet values hold for a liquid only; evaporation is calculated with the size of the channel");
       if (e.t === "pipe" && e.dz) w.push("the height difference is not counted while evaporation is calculated");
       if (e.t === "receiver" && 1 - st[0].vol > 0.95) w.push("vessel full – less filling or a larger volume");
       if (stuck.has(e)) w.push("the calculation did not converge in this step");
