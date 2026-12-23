@@ -245,7 +245,8 @@ npm run typecheck
 
 GitHub runs the tests for every pull request (`.github/workflows/test.yml`). `.github/workflows/pages.yml`
 publishes `main` to GitHub Pages after every change. `.github/workflows/open-pr.yml` opens a pull request for
-a `claude/` branch when the message of its last commit has the line `Pull-Request: open`.
+a `claude/` branch when the message of its last commit has the line `Pull-Request: open`. Unfinished branches can be
+tested with Actions > Tests > "Run workflow": failed tests show in the jobs, but the run passes and sends no email.
 
 ## Sources and accuracy
 
