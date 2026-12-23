@@ -4,7 +4,7 @@
  */
 (function (G) {
   'use strict';
-  const { TYPES, SUBSTANCES, migrateEl, parseCurve } = G.VAC;
+  const { TYPES, SUBSTANCES, migrateEl, parseCurve, parseBends } = G.VAC;
   const own = (o, k) => (typeof k === 'string' || typeof k === 'number') && Object.prototype.hasOwnProperty.call(o, k);
   const isObj = o => !!o && typeof o === 'object' && !Array.isArray(o);
   const text = (v, max) => (typeof v === 'string' ? v.slice(0, max) : undefined);
@@ -37,6 +37,7 @@
       case 'bool': return typeof v === 'boolean';
       case 'enum': return own(p.opts, v) || (!!p.optsL && own(p.optsL, v));
       case 'curve': return curveOk(v);
+      case 'bends': return typeof v === 'string' && v.length <= 1000 && !!parseBends(v);
       case 'optnum': return v === null || numOk(p.k, v);
       default: return numOk(p.k, v);
     }

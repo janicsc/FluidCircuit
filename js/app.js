@@ -980,7 +980,7 @@
   }
   // datasheet parts carry all alternative flow values; only the chosen one is used
   const SPEC_KEYS = { cvalve: { iso: ['C', 'b'], kv: ['Kv'], cv: ['Cv'], K: ['K', 'd'], dia: ['deq', 'inlet', 'shape'] } };
-  const usedParam = (e, p) => { if (e.t === 'evaporator' && ['T0', 'C', 'UAi', 'load'].includes(p.k)) return e.med !== 'fixed'; if (e.t === 'evaporator' && p.k === 'Tm') return e.med === 'fixed'; if (e.sw === false && (p.k === 'pos' || (p.k === 'open' && e.open))) return false; if (e.t === 'gauge' && isLiq() && (p.k === 'target' || p.k === 'tdir')) return false; if (isLiq() && ((e.t === 'orifice' && p.k === 'cd') || (e.t === 'pipe' && p.k === 'bend'))) return false; const m = SPEC_KEYS[e.t]; if (!m || !m[e.spec]) return true; const all = [].concat(...Object.values(m)); return !all.includes(p.k) || m[e.spec].includes(p.k); };
+  const usedParam = (e, p) => { if (e.t === 'evaporator' && ['T0', 'C', 'UAi', 'load'].includes(p.k)) return e.med !== 'fixed'; if (e.t === 'evaporator' && p.k === 'Tm') return e.med === 'fixed'; if (e.sw === false && (p.k === 'pos' || (p.k === 'open' && e.open))) return false; if (e.t === 'gauge' && isLiq() && (p.k === 'target' || p.k === 'tdir')) return false; if (isLiq() && ((e.t === 'orifice' && p.k === 'cd') || (e.t === 'pipe' && p.k === 'bend'))) return false; if (e.t === 'pipe' && p.k === 'bend' && !e.bend) return false; const m = SPEC_KEYS[e.t]; if (!m || !m[e.spec]) return true; const all = [].concat(...Object.values(m)); return !all.includes(p.k) || m[e.spec].includes(p.k); };
   // valves and fittings: whether it can be switched and the kind of flow data come first. The bore is one more kind of flow
   // data here, although it is a part type of its own in files (js/valve.js); only switchable parts have it
   const BORE = { bore: { name: 'Bore and body', desc: 'Nominal bore, body length and loss coefficient K. Valid from high vacuum to several bar; the usual choice for vacuum valves.' } };
@@ -1004,6 +1004,7 @@
     let inp;
     if (p.type === 'bool') inp = `<input type="checkbox" id="${id}" ${valueOf(e, p) ? 'checked' : ''}>`;
     else if (p.type === 'enum') inp = `<select id="${id}">${Object.entries(optsOf(p)).map(([k, o]) => `<option value="${k}" ${valueOf(e, p) === k ? 'selected' : ''}>${esc(o.name)}</option>`).join('')}</select>`;
+    else if (p.type === 'bends') inp = `<div class="bends" id="${id}" role="group" aria-label="Bends"></div>`;
     else if (p.type === 'curve') inp = `<input type="text" id="${id}" value="${esc(e[p.k] || '')}" placeholder="e.g. 1000:15, 100:17, 2:19, 0.1:14" spellcheck="false">`;
     else inp = `<input type="text" inputmode="decimal" id="${id}" value="${esc(toUi(p, e[p.k]) ?? '')}"${p.type === 'optnum' ? ' placeholder="as the circuit"' : ''}>`;
     const hint = hintText(e, p);
@@ -1022,7 +1023,52 @@
       : v < 0 && !NEG_OK.includes(p.k) ? 'Must not be negative' : '';
   }
   // commit: true = own undo step per change (side panel), false = the dialog took one snapshot when it opened
+  // list of bends: number, angle and radius of each kind of bend
+  function bindBends(e, p, root, pre, commit) {
+    const box = root.querySelector('#' + pre + p.k), er = root.querySelector('#' + pre + p.k + '-err');
+    const F = [['n', 'Number', ''], ['a', 'Angle', '°'], ['r', 'Radius', 'mm']];
+    const draw = () => {
+      const l = VAC.parseBends(e.bends) || [];
+      box.innerHTML = l.map((b, i) => `<div class="bd">${F.map(([k, name, u]) => `<label><span>${name}${u ? ` <span class="u">${u}</span>` : ''}</span><input type="text" inputmode="decimal" data-i="${i}" data-k="${k}" value="${b[k]}"></label>`).join('')}<button type="button" data-del="${i}" aria-label="Remove bend ${i + 1}" title="Remove">×</button></div>`).join('') +
+        '<button type="button" data-add>+ Add bend</button>' +
+        '<small class="hint"></small>';
+      sums();
+    };
+    const sums = () => { // changes with the length and bore of the pipe as well
+      const s = VAC.bendsOf(e);
+      box.lastElementChild.textContent = s.a ? `Together ${fmtNum(s.a)}°, K ${s.K.toFixed(2)}, ${fmtNum(s.l * 1000)} mm of the length.${s.l > e.lm ? ' ⚠ Longer than the pipe.' : ''} Radius of the centre line.` : '';
+    };
+    const apply = l => {
+      if (commit) snapshot();
+      if (e.part && !e.part.endsWith('(modified)')) e.part += ' (modified)';
+      e.bends = l.map(b => `${b.n}x${b.a}R${b.r}`).join(';') || undefined;
+      changed();
+    };
+    const fail = (inp, msg) => { inp.setAttribute('aria-invalid', msg ? 'true' : 'false'); er.textContent = msg; er.hidden = !msg; };
+    box._sums = sums;
+    box.addEventListener('change', ev => {
+      const inp = ev.target, i = +inp.dataset.i, k = inp.dataset.k, v = parseNum(inp.value), l = VAC.parseBends(e.bends) || [];
+      if (!l[i] || l[i][k] === v) { if (l[i]) fail(inp, ''); return; }
+      const msg = v == null ? 'Enter a number' : k === 'n' ? (Number.isInteger(v) && v >= 1 && v <= 999 ? '' : 'Whole number from 1 to 999')
+        : k === 'a' ? (v > 0 && v <= 180 ? '' : 'More than 0 and at most 180°; enter a coil as several bends') : v >= e.dmm / 2 && v <= 1e6 ? '' : `At least half the diameter (${fmtNum(e.dmm / 2)} mm)`;
+      fail(inp, msg);
+      if (msg) return;
+      l[i][k] = v; apply(l);
+      sums();
+    });
+    box.addEventListener('keydown', ev => { if (ev.key === 'Enter' && ev.target.dataset.k) { ev.preventDefault(); ev.target.dispatchEvent(new Event('change', { bubbles: true })); } });
+    box.addEventListener('click', ev => {
+      const b = ev.target.closest('button'), l = VAC.parseBends(e.bends) || [];
+      if (!b) return;
+      if (b.dataset.del != null) l.splice(+b.dataset.del, 1); else l.push({ n: 1, a: 90, r: +(1.5 * e.dmm).toPrecision(3) });
+      er.hidden = true; apply(l); draw();
+      const f = box.querySelector(b.dataset.del != null ? '[data-add]' : `[data-i="${l.length - 1}"][data-k="n"]`);
+      f.focus(); if (f.select) f.select();
+    });
+    draw();
+  }
   function bindField(e, p, root, pre, commit) {
+    if (p.type === 'bends') { bindBends(e, p, root, pre, commit); return; }
     const inp = root.querySelector('#' + pre + p.k), er = root.querySelector('#' + pre + p.k + '-err');
     const ev = (p.type && p.type !== 'optnum') || commit || p.press ? 'change' : 'input';
     const bound = sim.domain; // state for whose unit the field was drawn
@@ -1066,6 +1112,8 @@
         return;
       }
       if (p.k === 'spec' || p.k === 'med') syncSpec(e, root, pre);
+      const bd = e.t === 'pipe' && root.querySelector('#' + pre + 'bends');
+      if (bd) bd._sums();
       const h = root.querySelector('#' + pre + p.k + '-hint');
       if (h) h.textContent = hintText(e, p);
       changed();
@@ -2411,6 +2459,7 @@
     if (p.type === 'bool') return p.label + ': ' + (v ? 'yes' : 'no');
     if (p.type === 'enum') return p.label + ': ' + ((optsOf(p)[v] || {}).name || v);
     if (p.type === 'curve') return v ? p.label.replace(' (optional)', '') + ' [' + p.unit + ']: ' + v : '';
+    if (p.type === 'bends') { const s = VAC.bendsOf(e); return v ? `${p.label}: ${VAC.parseBends(v).map(b => `${b.n} × ${b.a}° R ${b.r} mm`).join(', ')} (K ${s.K.toFixed(2)})` : ''; }
     if (v == null) return ''; // supply at the temperature of the circuit
     return p.label + ' = ' + toUi(p, v) + (unitOf(p) ? ' ' + unitOf(p) : '');
   }

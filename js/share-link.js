@@ -201,7 +201,7 @@
       if (part) e.part = part;
       if (w) {
         const known = new Set(['id', 't', 'x1', 'y1', 'x2', 'y2', 'name', 'part', 'warn', 'wait', ...params.map(p => p[0]), ...Object.keys((G.VAC.TYPES[src.t] || {}).state || {})]);
-        for (const k in src) if (!known.has(k) && k[0] !== '_') more[k] = src[k];
+        for (const k in src) if (!known.has(k) && k[0] !== '_' && src[k] !== undefined) more[k] = src[k];
         if (Object.keys(more).length) extra[i] = more;
       } else els.push(e);
     }
