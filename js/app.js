@@ -32,7 +32,7 @@
   // ---- Presets (toolbar + Draw menu) ---------------------------------------
   // ph: offered only while the substance is gaseous / liquid; parts whose type fits one state only follow from TYPES[t].only
   // find: other names, for the search field and the tooltip
-  const VF = 'valve, angle or gate valve, ball valve, shut-off valve, datasheet valve, fitting, coupling, connector, elbow, bend, filter, silencer, muffler, throttle, switch, resistor, bypass, dryer';
+  const VF = 'valve, angle or gate valve, ball valve, shut-off valve, datasheet valve, fitting, coupling, connector, elbow, bend, filter, silencer, muffler, throttle, switch, resistor, bypass, dryer, tap, faucet, stopcock, butterfly valve, flap, damper, diaphragm valve';
   const ALL_PRESETS = [
     { id: 'select', label: 'Select', key: 'Escape' },
     { id: 'lib', label: 'Parts library…', key: 'y' },
@@ -46,16 +46,16 @@
     { id: 'valve4', t: 'valve4', label: '4/2, 5/2 valve', find: 'directional valve, four-way valve, five-way valve, spool valve, solenoid valve, cylinder valve, manifold' },
     { id: 'check', t: 'check', label: 'Check valve', find: 'non-return valve, one-way valve, diode' },
     { id: 'regulator', t: 'regulator', label: 'Pressure regulator', find: 'reducing valve, pressure reducer, controller' },
-    { id: 'relief', t: 'relief', label: 'Relief valve', find: 'safety valve, overpressure valve, overflow valve' },
+    { id: 'relief', t: 'relief', label: 'Relief valve', find: 'safety valve, overpressure valve, overflow valve, pressure limiter, fuse, circuit breaker' },
     { id: 'needle', t: 'needle', label: 'Needle valve', key: 'n', find: 'variable leak valve, dosing valve, throttle, flow control valve, proportional valve, servo valve, control valve, variable resistor, potentiometer, bypass' },
-    { id: 'orifice', t: 'orifice', label: 'Orifice', key: 'o', find: 'aperture, nozzle, restrictor, throttle, resistor, air gun, blow-off, spray nozzle, leak hole' },
+    { id: 'orifice', t: 'orifice', label: 'Orifice', key: 'o', find: 'aperture, nozzle, restrictor, throttle, resistor, air gun, blow-off, spray nozzle, leak hole, sprinkler, injector, jet' },
     { g: 'Volumes & supplies' },
     { id: 'chamber', t: 'chamber', label: 'Chamber', key: 'k', find: 'vessel, tank, volume, reservoir, receiver, accumulator, buffer, capacitor, expansion vessel, air spring, dryer' },
-    { id: 'atm', t: 'source', label: 'Atmosphere', key: 'a', ph: 'gas', find: 'ambient air, exhaust, outlet, open end, ground, earth, vent, silencer, muffler' },
+    { id: 'atm', t: 'source', label: 'Atmosphere', key: 'a', ph: 'gas', find: 'ambient air, exhaust, outlet, open end, ground, earth, vent, silencer, muffler, drain' },
     { id: 'bottle', t: 'source', label: 'Gas supply', ph: 'gas', find: 'compressed air, compressor, shop air, bottle, cylinder, constant pressure, voltage source, battery', p: { p: 1500, name: 'Gas supply' } },
     { id: 'supply', t: 'source', label: 'Supply', key: 'a', ph: 'liquid', find: 'tap water, cooling water, chiller, constant pressure, voltage source, battery, water mains', p: { p: 5013, name: 'Supply' } },
     { id: 'return', t: 'source', label: 'Return / open tank', ph: 'liquid', find: 'reservoir, expansion tank, drain, outlet, ground, expansion vessel, accumulator, pressure of a closed loop', p: { name: 'Return' } },
-    { id: 'leak', t: 'leak', label: 'Leak', key: 'l' },
+    { id: 'leak', t: 'leak', label: 'Leak', key: 'l', find: 'leakage, leak test, tightness, seal, pressure loss over time' },
     { id: 'mfc', t: 'mfc', label: 'Gas inlet (MFC)', key: 'm', find: 'current source, constant flow, dosing, mass flow controller' },
     { g: 'Pumps' },
     { id: 'rotary', t: 'rotary', label: 'Backing pump', key: 'r', find: 'vacuum pump, roughing pump, fore pump, rotary vane, scroll, diaphragm or screw pump, suction' },
@@ -74,10 +74,10 @@
     { id: 'radiator', t: 'radiator', label: 'Radiator', find: 'heat exchanger, cooler, chiller, fan, blower, thermal resistance' },
     { g: 'Drives' },
     { id: 'speed', t: 'needle', label: 'Speed controller', find: 'one-way flow control valve, throttle check valve, exhaust throttle, meter-out', p: { back: true, amax: 5, open: 20, name: 'Speed controller' } },
-    { id: 'cyl', t: 'cyl', label: 'Cylinder', find: 'actuator, piston, ram, jack, linear drive, press, clamp, pneumatic, hydraulic, motor, lift, gas spring' },
-    { id: 'cup', t: 'cup', label: 'Suction cup', find: 'vacuum gripper, suction pad, vacuum cup, handling, pick and place, lifting, clamping, holding force' },
+    { id: 'cyl', t: 'cyl', label: 'Cylinder', find: 'actuator, piston, ram, jack, linear drive, press, clamp, pneumatic, hydraulic, motor, lift, gas spring, force, weight' },
+    { id: 'cup', t: 'cup', label: 'Suction cup', find: 'vacuum gripper, suction pad, vacuum cup, handling, pick and place, lifting, clamping, holding force, weight' },
     { g: 'Refrigeration' },
-    { id: 'compressor', t: 'compressor', label: 'Compressor' },
+    { id: 'compressor', t: 'compressor', label: 'Compressor', find: 'refrigerator, heat pump, air conditioner, chiller' },
     { id: 'condenser', t: 'condenser', label: 'Condenser' },
     { id: 'txv', t: 'txv', label: 'Expansion valve' },
     { id: 'evaporator', t: 'evaporator', label: 'Evaporator' },
@@ -2262,9 +2262,9 @@
       }
       flush();
       $('#tools').classList.toggle('searching', !!q); // hits in folded groups show as well
-      const none = $('#tools .none'), miss = [...new Set(ALL_PRESETS.filter(p => p.t && !PRESETS.includes(p) && !PRESETS.some(x => x.id === p.id) && searchText(p.label + ' ' + (p.find || '')).includes(searchText(q))).map(p => p.label))].slice(0, 3);
+      const none = $('#tools .none'), miss = [...new Set(ALL_PRESETS.filter(p => p.t && !PRESETS.includes(p) && !PRESETS.some(x => x.id === p.id) && searchText(p.label + ' ' + (p.find || '')).includes(searchText(q))))].filter((p, i, l) => l.findIndex(x => x.label === p.label) === i && (TYPES[p.t].only === 'phase') === (TYPES[l[0].t].only === 'phase')).slice(0, 3);
       none.hidden = any || lib.length || !q;
-      none.textContent = !miss.length ? 'No part matches.' : `${miss.join(', ')}: only for ${isLiq() ? 'gases, choose e.g. Air' : 'liquids, choose e.g. Water'} under Substance at the top.`;
+      none.textContent = !miss.length ? 'No part matches.' : `${miss.map(p => p.label).join(', ')}: only for ${TYPES[miss[0].t].only === 'phase' ? 'refrigerants, choose e.g. Propane' : isLiq() ? 'gases, choose e.g. Air' : 'liquids, choose e.g. Water'} under Substance at the top.`;
     });
     $('#p-q').addEventListener('keydown', ev => { if (ev.key === 'Enter') { const b = [...$('#tools').querySelectorAll('button')].find(x => !x.hidden && x.dataset.id && x.dataset.id !== 'select' && x.dataset.id !== 'lib'); if (b) b.click(); } });
     setMode(presetById(mode) ? mode : 'select'); // a part that does not fit the state is not offered
@@ -2447,6 +2447,8 @@
     const base = elName(e) + (lb ? ' ' + lb : '');
     return base + (sim.elements.filter(x => x !== e && x.t === e.t && (x.name || '') === (e.name || '') && (!lb || labelOf(x) === lb)).length ? ' #' + e.id : '');
   };
+  // why a step of a cycle was stopped, with the value its sensor had then
+  const failText = r => r.fail + (r.at ? ` (${fmtUnit(r.at.v, r.at.unit)} at the end)` : '');
   const fmtDur = s => (s < 120 ? s.toFixed(s < 10 ? 2 : 1) + ' s' : fmtTime(s));
   function startCycle() {
     if (!sim.cycle || !sim.cycle.steps || !sim.cycle.steps.length) { openCycle(); return; }
@@ -2465,7 +2467,7 @@
     const rows = steps.map((st, i) => {
       const r = crun && crun.res[i];
       let v = '';
-      if (r) { cum += r.dur; v = (r.fail ? '⚠ ' + r.fail + ' ' : '') + fmtDur(r.dur); }
+      if (r) { cum += r.dur; v = (r.fail ? '⚠ ' + failText(r) + ', ' : '') + fmtDur(r.dur); }
       else if (crun && !crun.done && crun.i === i) v = '… ' + fmtDur(sim.t - crun.tStart);
       return `<tr class="${crun && crun.i === i && !crun.done ? 'cur' : ''}"><td>${i + 1}. ${esc(st.name || 'Step')}</td><td>${v}</td></tr>`;
     });
@@ -2820,8 +2822,8 @@
         try {
           if (st.mode === 'cycle') {
             const r = VAC.runCycle(doc);
-            r.res.forEach((s, j) => { m[`${j + 1}. ${s.name || 'Step'} [s]`] = s.dur; });
-            if (!r.failed) m['Cycle time [s]'] = r.total; else err = r.failed + (r.res.length ? ' in step ' + r.res.length : '');
+            r.res.forEach((s, j) => { if (!s.fail) m[`${j + 1}. ${s.name || 'Step'} [s]`] = s.dur; });
+            if (!r.failed) m['Cycle time [s]'] = r.total; else { const f = r.res.at(-1); err = (f ? `${r.res.length}. ${f.name || 'Step'}: ` : '') + (f && f.fail ? failText(f) : r.failed); }
           } else {
             const r = VAC.steadyState(doc);
             const S = r.sim, by = x => sim.elements.find(q => q.id === x.id) || x;
@@ -2862,7 +2864,7 @@
     dlg.innerHTML = `<form method="dialog"><h3>Results</h3>
       <p class="desc">${esc(subName())}, calculated as a ${isLiq() ? 'liquid' : 'gas'} · simulated time ${esc(fmtTime(sim.t))} · ${esc(when.toLocaleString())}</p>
       <img src="${img}" alt="Circuit diagram" class="rimg">
-      ${cyc ? `<h4>Cycle</h4><table class="rt"><tr><th>Step</th><th>Duration</th></tr>${cyc.map((r, i) => `<tr><td>${i + 1}. ${esc(r.name || 'Step')}${r.fail ? ' ⚠ ' + esc(r.fail) : ''}</td><td>${fmtDur(r.dur)}</td></tr>`).join('')}<tr><td><b>Total</b></td><td><b>${fmtDur(crun.total)}</b></td></tr></table>` : ''}
+      ${cyc ? `<h4>Cycle</h4><table class="rt"><tr><th>Step</th><th>Duration</th></tr>${cyc.map((r, i) => `<tr><td>${i + 1}. ${esc(r.name || 'Step')}${r.fail ? ' ⚠ ' + esc(failText(r)) : ''}</td><td>${fmtDur(r.dur)}</td></tr>`).join('')}<tr><td><b>Total</b></td><td><b>${fmtDur(crun.total)}</b></td></tr></table>` : ''}
       <h4>Elements</h4>
       <div class="vt"><table class="rt"><tr><th>Element</th><th>Type</th><th>Values</th></tr>
       ${data.map(d => `<tr${d.warn ? ' class="warn"' : ''}><td>${esc(d.name)}</td><td>${esc(d.type)}</td><td>${d.rows.map(([k, v]) => `<span>${esc(k)}: <b>${esc(v)}</b></span>`).join(' ')}${d.warn ? `<div class="w">⚠ ${esc(d.warn)}</div>` : ''}</td></tr>`).join('')}</table></div>
@@ -2995,7 +2997,7 @@
       R.para('Calculated from the reset circuit (start values of all parts), independent of the live simulation.', { size: 8.5, color: '#5b6573' });
       if (r) {
         const rows = sim.cycle.steps.map((st, i) => { const res = r.res[i], [sw, w] = stepText(st);
-          return { cells: [`${i + 1}. ${st.name || 'Step'}`, sw, w, res ? (res.fail ? '(!) ' + res.fail + ' after ' : '') + fmtDur(res.dur) : 'not reached'], color: res && res.fail ? '#b3261e' : undefined }; });
+          return { cells: [`${i + 1}. ${st.name || 'Step'}`, sw, w, res ? (res.fail ? '(!) ' + failText(res) + ' after ' : '') + fmtDur(res.dur) : 'not reached'], color: res && res.fail ? '#b3261e' : undefined }; });
         rows.push({ cells: [r.failed ? 'Stopped' : 'Cycle time', '', '', fmtDur(r.total)], bold: true, color: r.failed ? '#b3261e' : undefined });
         R.table([{ label: 'Step', w: 0.2 }, { label: 'Switches', w: 0.33 }, { label: 'Waits for', w: 0.31 }, { label: 'Duration', w: 0.16, align: 'right' }], rows);
         const img = rec.s && rec.s.length && rec.t.length > 1 ? cycleChart(rec, r.res) : null;

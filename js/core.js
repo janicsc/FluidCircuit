@@ -3669,7 +3669,11 @@
         this.next();
         return;
       }
-      if (u2.kind === "value" && t - this.tStart > (st.max || 3600)) this.fail("timeout");
+      if (u2.kind === "value" && t - this.tStart > (st.max || 3600)) {
+        this.fail("target not reached");
+        const v = this.value(st), r = this.res.at(-1);
+        if (v != null) r.at = { v, unit: sensorOf(this.byId(u2.id), this.sim).unit };
+      }
     }
     fail(why) {
       this.res.push({ name: this.steps[this.i].name, start: this.tStart, dur: this.sim.t - this.tStart, fail: why });

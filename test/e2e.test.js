@@ -994,6 +994,8 @@ const KV = {
     await menuItem(p, 'File', 'New'); await p.waitForTimeout(200);
     const find = async q => { await p.fill('#p-q', q); return p.evaluate(() => ({ l: [...document.querySelectorAll('#tools button[data-id]')].filter(b => !b.hidden && !['select', 'lib'].includes(b.dataset.id)).map(b => b.dataset.id), none: document.querySelector('#tools .none').hidden ? '' : document.querySelector('#tools .none').textContent })); };
     const has = async (q, id) => (await find(q)).l.includes(id);
+    await p.fill('#p-q', 'heat pump'); await p.waitForTimeout(50); const refr = await p.textContent('#tools .none'); await p.fill('#p-q', ''); // for a circuit with water or air
+    ok(/^Compressor: only for refrigerants, choose e\.g\. Propane/.test(refr), 'search: a part for refrigerants names a substance that fits');
     ok(await has('vacuum generator', 'ejector') && await has('gripper', 'cup'), 'ejector and suction cup are found by other names');
     ok(await has('safety', 'relief') && await has('non-return', 'check') && await has('reducing', 'regulator') && await has('vacuum pump', 'rotary') && await has('capacitance', 'pirani') && await has('compressed air', 'bottle'), 'search finds parts by everyday names');
     ok((await find('DN25')).l.length > 0, 'search finds KF25 parts as DN25');

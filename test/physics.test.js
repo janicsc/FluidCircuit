@@ -263,5 +263,7 @@ function station(backing) {
 { // the timeout belongs to a sensor condition: a step that only waits lasts as long as entered
   const r = VAC.runCycle({ sub: 'air', elements: [{ id: 1, t: 'chamber', x1: 0, y1: 0, x2: 0, y2: 32, V: 1 }], cycle: { steps: [{ name: 'Wait', max: 2, set: [], until: { kind: 'time', s: 5 } }] } });
   ok(!r.failed && Math.abs(r.total - 5) < 1e-6, `a step of 5 s is not stopped by a timeout of 2 s (${r.failed || r.total + ' s'})`);
+  const q = VAC.runCycle({ sub: 'air', elements: [{ id: 1, t: 'chamber', x1: 0, y1: 0, x2: 0, y2: 32, V: 1 }], cycle: { steps: [{ name: 'Never', max: 2, set: [], until: { kind: 'value', id: 1, op: '<', v: 1 } }] } });
+  ok(q.failed === 'target not reached' && Math.abs(q.res[0].at.v - 1013) < 1 && q.res[0].at.unit === 'mbar', `a target that is never reached: given up after ${q.res[0].dur.toFixed(1)} s, with the last value`);
 }
 process.exit(fails ? 1 : 0);
