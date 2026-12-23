@@ -208,6 +208,7 @@ dialog .vt{max-height:26vh;overflow:auto;margin-top:6px}
 dialog .vt table{border-collapse:collapse;width:100%;font-size:14px}
 dialog .vt th,dialog .vt td{padding:3px 6px;border-bottom:1px solid var(--rule);text-align:right;white-space:nowrap}
 dialog .vt th{color:var(--dim);font-weight:600;position:sticky;top:0;background:var(--sheet)}
+dialog .vt.use td:last-child{position:sticky;right:0;background:var(--sheet)} /* “Use” stays visible with many result columns */
 dialog .sm{min-height:26px;padding:1px 8px;font-size:14px;margin-left:6px}
 dialog.report .vt{max-height:40vh}
 .rt{border-collapse:collapse;width:100%;font-size:14px}

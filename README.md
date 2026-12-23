@@ -150,7 +150,7 @@ tools and published cases: see `docs/VALIDATION.md`.
 ## Controls
 
 Pick a component (parts list on the left, the Parts library or its key), drag on the grid. Click valves/pumps to switch,
-double-click to edit, right-click for more (scope, reverse, duplicate). Ctrl+Z/Y,
+double-click to edit, right-click for more (scope, reverse, duplicate). Ctrl+S = save as project, Ctrl+Z/Y,
 Ctrl+C/V, Del, Space = run/stop, wheel = zoom, Alt/middle-drag = pan.
 
 ## Design report (PDF)

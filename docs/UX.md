@@ -168,6 +168,17 @@ The tasks: first visit, an empty circuit, placing parts from a group menu, the p
 | Settings summary "Air · 10×" was cryptic | Nielsen 6 recognition | "Air · speed 10×" | G: recognition |
 | Fit placed the circuit under the zoom buttons (seen on small windows) | Fitts, legibility | Fit leaves the button strip and hint line free | W: no part under the zoom buttons, every example |
 
+## Workflow test
+
+Common tasks were done in the browser from start to end, and the detours were counted. Fixed (checks in `test/e2e.test.js`, section 2b):
+- A part just placed was not selected; setting its values took Escape and Shift-click first. Now its values are in the inspector at once.
+- Undo after opening an example or a file brought the parts back but not the cycle, notes and scope curves.
+- Ctrl+Z right after Enter in a field changed the text in the field, but not the circuit. In lists and switches it did nothing.
+- Ctrl+S opened the browser's “Save page” dialog. Now it saves as a project.
+- Compare variants forgot its choices, and with many cycle steps the total time and “Use” were out of view.
+
+Still open: lines do not follow a part that is moved; a part dropped on a tube does not split it; several parts cannot be changed at once.
+
 ## Limits
 
 Short parameter labels ("Kv", "Cv" without unit) were found by the guideline test and spelled out ("Flow coefficient Kv", Cv in US gpm). Undo messages no longer vanish while the pointer is on them (WCAG 2.2.1).

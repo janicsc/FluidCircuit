@@ -219,6 +219,69 @@ const KV = {
     await p.context().close();
   }
 
+  // 2b. Common workflows without detours ---------------------------------------------------------
+  {
+    const p = await fresh(browser);
+    const S = () => p.evaluate(() => vacsim.sim.elements.find(e => e.name === 'Dry pump').S);
+    const state = () => p.evaluate(() => JSON.stringify([vacsim.sim.sub, vacsim.sim.elements.length, vacsim.sim.cycle, document.querySelector('#notes').textContent, vacsim.scope.traces.map(t => t.id)]));
+    // a placed part is selected: its values can be typed at once
+    await p.click('#tools [data-id=pipe]');
+    const r = await p.$eval('#cv', c => { const b = c.getBoundingClientRect(); return [b.x, b.y]; });
+    await p.mouse.move(r[0] + 64, r[1] + 64); await p.mouse.down(); await p.mouse.move(r[0] + 192, r[1] + 64, { steps: 4 }); await p.mouse.up();
+    await p.waitForSelector('#i_lm');
+    await p.fill('#i_lm', '7'); await p.keyboard.press('Enter');
+    ok(await p.evaluate(() => vacsim.sim.elements[vacsim.sim.elements.length - 1].lm === 7), 'the values of a part just placed can be typed at once');
+    await p.focus('#cv'); await p.keyboard.press('Escape'); await p.waitForTimeout(200);
+    ok(await p.$eval('#tools .on', b => b.dataset.id) === 'select' && await p.isVisible('#i_lm'), 'the first Escape stops placing and keeps the part selected');
+    await p.keyboard.press('Escape'); await p.waitForTimeout(200);
+    ok(!(await p.$('#i_lm')), 'the second Escape deselects');
+    await p.keyboard.press('Control+z'); await p.keyboard.press('Control+z');
+
+    // Ctrl+Z with the focus in a field: applied value → circuit, half-typed value → text
+    const m = await toScreen(p, ...await mid(p, 'Dry pump'));
+    await p.keyboard.down('Shift'); await p.mouse.click(...m); await p.keyboard.up('Shift');
+    await p.waitForSelector('#i_S');
+    const s0 = await S();
+    await p.fill('#i_S', '20'); await p.keyboard.press('Enter'); const s1 = await S();
+    await p.keyboard.press('Control+z'); await p.waitForTimeout(200);
+    ok(s1 === 20 && await S() === s0 && +(await p.inputValue('#i_S')) === s0, 'Ctrl+Z after Enter in a field undoes the value, field and circuit agree');
+    await p.focus('#i_S'); await p.keyboard.press('End'); await p.keyboard.type('5'); await p.keyboard.press('Control+z'); await p.waitForTimeout(100);
+    ok(await S() === s0 && await p.evaluate(() => document.activeElement.id) === 'i_S', 'Ctrl+Z while typing stays in the field');
+    await p.focus('#cv'); await p.keyboard.press('Escape');
+    await p.selectOption('#sub', 'Ar'); await p.focus('#sub'); await p.keyboard.press('Control+z');
+    ok(await p.evaluate(() => vacsim.sim.sub) === 'air', 'Ctrl+Z with the focus in a list undoes the choice');
+
+    // Ctrl+S saves as a project; an example does not take over its name
+    await p.focus('#cv'); await p.keyboard.press('Control+s');
+    await p.waitForSelector('#pj-n'); await p.keyboard.type('Quick'); await p.keyboard.press('Enter'); await p.waitForTimeout(100);
+    ok(!(await p.$eval('#dlg', d => d.open)) && await p.evaluate(() => JSON.parse(localStorage.getItem('vacsim.projects')).some(x => x.name === 'Quick')), 'Ctrl+S, name, Enter saves a project');
+    const before = await state();
+    await menuItem(p, 'Examples', 'Chiller loop');
+    await p.keyboard.press('Control+s'); await p.waitForSelector('#pj-n');
+    ok(await p.inputValue('#pj-n') === '', 'after opening an example Ctrl+S does not offer the name of the last project');
+    await p.keyboard.press('Escape'); await p.waitForTimeout(100);
+
+    // undo of a replaced circuit brings back everything, redo too
+    const chiller = await state();
+    await p.focus('#cv'); await p.keyboard.press('Control+z'); await p.waitForTimeout(100);
+    ok(await state() === before, 'Ctrl+Z after opening an example restores circuit, cycle, notes and scope curves');
+    await p.keyboard.press('Control+y'); await p.waitForTimeout(100);
+    ok(await state() === chiller, 'Ctrl+Y opens the example again');
+    await p.keyboard.press('Control+z');
+
+    // compare variants: total time first, “Use” in view, choices kept
+    const rows = await sweep(p, 'Dry pump', 'S', '5, 20', 'cycle');
+    ok(rows[0][1] === 'Cycle time [s]', 'the total cycle time is the first result column');
+    await p.click('#c-cmp');
+    ok(await p.$eval('#v-el', s => s.selectedOptions[0].textContent) === 'Dry pump' && await p.inputValue('#v-vals') === '5, 20', 'Compare variants offers the last choices again');
+    await p.click('#v-run'); await p.waitForSelector('[data-use="1"]');
+    ok(await p.evaluate(() => { const b = document.querySelector('[data-use="0"]').getBoundingClientRect(), v = document.querySelector('.vt').getBoundingClientRect(); return b.right <= v.right + 1 && b.left >= v.left; }), '“Use” is visible without scrolling sideways');
+    await p.waitForFunction(() => document.querySelector('#v-run').textContent === 'Run');
+    await p.keyboard.press('Escape');
+    ok(!p.errs.length, 'no console errors (workflows) ' + p.errs.join(' | '));
+    await p.context().close();
+  }
+
   // 3. Known results through the UI -----------------------------------------------------------
   {
     const p = await fresh(browser);
