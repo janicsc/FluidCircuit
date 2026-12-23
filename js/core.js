@@ -306,7 +306,7 @@
       P("angle", "Angle valve (+90° elbow, K + 1.5)", "", false, { type: "bool" }),
       P("open", "Open", "", true, { type: "bool" })
     ],
-    desc: "Gate/angle valve. Open: a short tube of its bore with loss coefficient K, valid in all flow regimes. Click to open/close. For small pneumatic valves with datasheet values use “Valve/connector (datasheet)”.",
+    desc: "Gate/angle valve. Open: a short tube of its bore with loss coefficient K, valid in all flow regimes. Click to open/close. For a valve with a datasheet value choose C and b, Kv or Cv under “Flow data”.",
     migrate(e) {
       if (e.d != null && e.dmm == null) {
         e.dmm = e.d * 10;
@@ -351,7 +351,7 @@
   var diaCd = (e) => (INLETS[e.inlet] || INLETS.round).cd * (SHAPES[e.shape] || SHAPES.straight).f;
   var opening = (e) => e.sw === false || e.pos == null ? 1 : clamp(e.pos, 0, 100) / 100;
   var cvalve = {
-    name: "Valve / connector (datasheet)",
+    name: "Valve / fitting",
     n: 2,
     key: "x",
     toggle: "open",
@@ -368,7 +368,7 @@
       P("shape", "Flow path", "", "straight", { type: "enum", opts: SHAPES }),
       P("pos", "Opening (linear characteristic)", "%", 100),
       P("open", "Open", "", true, { type: "bool" }),
-      P("sw", "Switchable by click (valve)", "", true, { type: "bool" })
+      P("sw", "Can be switched (valve)", "", true, { type: "bool" })
     ],
     desc: "Valve, push-in fitting, quick coupling, filter… entered with its datasheet flow value, for gases and liquids. Liquid: Δp = ρ/1000·(Q/Kv)² (Q in m³/h, Δp in bar); if only C, b is known, the Kv for liquid is estimated from it. Gas: ISO 6358: q = C·p₁·√(1−((p₂/p₁−b)/(1−b))²), choked below b. Kv/Cv: VDI/VDE 2173 gas formulas. Without a datasheet: the smallest diameter of the flow path, estimated as a nozzle of that area × Cd (rounded 1.0, sharp-edged 0.85) × shape (straight 1.0, 90° elbow 0.85), choked below p₂/p₁ ≈ 0.53 (C ≈ 0.2·Cd·shape·A[mm²] dm³/(s·bar), b ≈ 0.5). At low pressure it acts as an aperture of the equivalent area (11.6·A l/s).",
     viscous(e, p1, p2, gas) {
@@ -417,11 +417,11 @@
   };
   TYPES.cvalve = cvalve;
   var needle = {
-    name: "Variable leak valve",
+    name: "Needle valve",
     n: 2,
     key: "n",
     params: [P("amax", "Max. orifice area", "mm²", 1), P("open", "Opening", "%", 10)],
-    desc: "Dosing/needle valve: an orifice of adjustable area. Viscous flow chokes at p₂/p₁ < 0.528 (1.29).",
+    desc: "Dosing or variable leak valve: an orifice of adjustable area. Viscous flow chokes at p₂/p₁ < 0.528 (1.29).",
     C(e, pa, pb, ctx) {
       const A = Math.max(e.amax * clamp(e.open, 0, 100) / 100, 0) / 100;
       return A > 0 ? orificeC(A, Math.sqrt(4 * A / Math.PI), pa, pb, ctx.gas, { fu: true }) : 0;
@@ -499,7 +499,7 @@
   }
   TYPES.rotary = {
     only: "gas",
-    name: "Rotary vane pump",
+    name: "Backing pump",
     n: 2,
     key: "r",
     toggle: "on",

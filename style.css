@@ -78,6 +78,7 @@ kbd{color:var(--dim);font:inherit;font-size:13px}
 #tools button.on{background:var(--acc);color:#fff}
 #tools button.on kbd{color:#fff}
 #tools .sym{flex:none;width:30px;height:20px;background:currentColor;mask:center/contain no-repeat}
+#p-lib button span{overflow:hidden;text-overflow:ellipsis}
 #tools .none{color:var(--dim);font-size:14px;margin:0;padding:4px 6px}
 
 /* ---- Screens ---- */

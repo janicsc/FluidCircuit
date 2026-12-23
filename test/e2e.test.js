@@ -103,12 +103,12 @@ const KV = {
     ok(tools.r <= stage.l + 1 && stage.r <= side.l + 1 && scope.t >= stage.b - 1 && cyc.t >= side.b - 1 && run.b <= stage.t + 1,
       'layout follows the workflow: parts left · circuit centre · inspector right · scope and cycle/analysis below · run controls in the top bar');
     const vis = await p.$$eval('#tools button[data-id]', bs => bs.filter(b => { const r = b.getBoundingClientRect(); return r.height > 0; }).length);
-    ok(vis >= 27, `all ${vis} gas parts are listed in the palette without opening a menu`);
+    ok(vis >= 21, `all ${vis} gas parts are listed in the palette without opening a menu`);
     await p.fill('#p-q', 'scroll');
     const shown = await p.$$eval('#tools button[data-id]', bs => bs.filter(b => !b.hidden && b.dataset.id !== 'select' && b.dataset.id !== 'lib').map(b => b.dataset.id));
-    ok(shown.length === 1 && shown[0] === 'scroll', `typing in "Find a part" filters the palette (${shown})`);
+    ok(shown[0] === 'rotary' && shown.length === 4 && shown.slice(1).every(x => x.startsWith('lib:')), `"Find a part" finds the backing pump by its other name, and the scroll pumps of the library (${shown})`);
     await p.press('#p-q', 'Enter');
-    ok(await p.$eval('#tools [data-id=scroll]', b => b.classList.contains('on')), 'Enter in the search field picks the part found');
+    ok(await p.$eval('#tools [data-id=rotary]', b => b.classList.contains('on')), 'Enter in the search field picks the part found');
     await p.fill('#p-q', 'xyz');
     ok(await p.isVisible('#tools .none'), 'no match says so and points to the parts library');
     await p.fill('#p-q', '');
@@ -380,7 +380,7 @@ const KV = {
     ok(gasIds.includes('turbo') && gasIds.includes('chamber') && !gasIds.includes('lpump'), 'gas: vacuum pumps and chamber offered, liquid pumps not');
     await p.selectOption('#sub', 'water'); await p.waitForTimeout(200);
     const liqIds = await ids();
-    ok(await p.textContent('#state') === 'liquid' && liqIds.includes('lpump') && !liqIds.includes('turbo') && ['pipe', 'valve', 'cvalve', 'fitting', 'gauge'].every(x => gasIds.includes(x) && liqIds.includes(x)), 'water is recognised as liquid; tubes, valves, fittings and gauges are offered for both, pumps change');
+    ok(await p.textContent('#state') === 'liquid' && liqIds.includes('lpump') && !liqIds.includes('turbo') && ['pipe', 'valve', 'orifice', 'gauge'].every(x => gasIds.includes(x) && liqIds.includes(x)), 'water is recognised as liquid; tubes, valves, fittings and gauges are offered for both, pumps change');
     ok(await off() === 'chamber,gauge,rotary', 'parts that only work with gases stay in the circuit but are left out (' + await off() + ')');
     ok(/3 parts that only work with a gas/.test(await p.textContent('#toast-m')), 'a message says so and offers Undo');
     await p.click('#toast-a'); await p.waitForTimeout(200);
@@ -649,6 +649,41 @@ const KV = {
     await menuItem(p, 'Draw', 'Parts library');
     bad = await check();
     ok(!bad.length, 'text contrast ≥ 4.5:1 (parts library, ' + colorScheme + ')' + (bad.length ? ' – ' + bad.slice(0, 6).join(', ') : ''));
+    await p.context().close();
+  }
+
+  // 8b. Valve / fitting is one block: flow data and switch are chosen in the inspector ---------------------
+  {
+    const p = await fresh(browser);
+    await menuItem(p, 'File', 'New'); await p.waitForTimeout(200);
+    if (await p.$eval('#dlg', d => d.open)) await p.keyboard.press('Escape');
+    await p.focus('#cv'); await p.keyboard.press('v');
+    const box = await p.$eval('#cv', c => { const r = c.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; });
+    await p.mouse.move(...box); await p.mouse.down(); await p.mouse.move(box[0] + 96, box[1], { steps: 4 }); await p.mouse.up(); await p.waitForTimeout(200);
+    const el = () => p.evaluate(() => { const e = vacsim.sim.elements[0]; return { t: e.t, id: e.id, spec: e.spec, C: e.C, sw: e.sw, open: e.open, dmm: e.dmm, d: e.d }; });
+    const seen = () => p.$$eval('#info-edit .f', fs => fs.filter(f => f.offsetParent).map(f => f.querySelector('input,select').id.slice(2)).join());
+    const first = await el();
+    ok(first.t === 'valve' && await p.inputValue('#i_spec') === 'bore' && await seen() === 'sw,spec,dmm,lmm,K,angle,open', 'key V places a valve described by its bore (' + await seen() + ')');
+    await p.selectOption('#i_spec', 'iso'); await p.waitForTimeout(200);
+    const iso = await el();
+    ok(iso.t === 'cvalve' && iso.id === first.id && iso.C > 50 && await seen() === 'sw,spec,C,b,pos,open', `choosing C, b keeps the valve and starts from its size (C ${iso.C}; ${await seen()})`);
+    await p.keyboard.press('Escape'); await p.focus('#cv'); await p.keyboard.press('Control+z'); await p.waitForTimeout(200);
+    ok((await el()).t === 'valve' && (await el()).dmm === 40, 'one Ctrl+Z brings the bore back');
+    await p.evaluate(() => vacsim.select(vacsim.sim.elements[0])); await p.waitForTimeout(200);
+    await p.uncheck('#i_sw'); await p.waitForTimeout(200);
+    const fit = await el();
+    ok(fit.sw === false && fit.open && fit.d === 40 && await seen() === 'sw,spec,K,d' && /Fitting/.test(await p.textContent('#info')), 'without “Can be switched” it is a fitting with the same bore (' + await seen() + ')');
+    ok(!(await p.$$eval('#i_spec option', os => os.map(o => o.value))).includes('bore'), 'a fitting offers its own flow data only');
+    await p.evaluate(() => vacsim.edit(vacsim.sim.elements[0])); await p.waitForTimeout(200);
+    await p.check('#f_sw'); await p.selectOption('#f_spec', 'bore'); await p.waitForTimeout(200);
+    ok(await p.$eval('#dlg', d => d.open) && await p.inputValue('#f_dmm') === '40' && (await el()).t === 'valve', 'the same choices work in the edit dialog');
+    await p.click('#f-lib'); await p.fill('#lib-q', 'quick coupling dn5'); await p.click('#lib-list .it button'); await p.waitForTimeout(200);
+    ok((await el()).t === 'cvalve' && (await el()).sw === false, 'the library offers fittings for a valve as well');
+    await p.keyboard.press('Escape');
+    await p.waitForTimeout(300);
+    ok(await p.inputValue('#i_Kv') === '0.5' && await seen() === 'sw,spec,Kv', 'closing the dialog updates the inspector (' + await seen() + ')');
+    if (process.env.SHOT_VALVE) await p.screenshot({ path: process.env.SHOT_VALVE });
+    ok(!p.errs.length, 'no console errors (valve / fitting) ' + p.errs.join(' | '));
     await p.context().close();
   }
 

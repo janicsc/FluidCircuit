@@ -63,7 +63,7 @@ export const valve: TwoPort & {
   params: [P('dmm', 'Nominal bore', 'mm', 40), P('lmm', 'Body length', 'mm', 80),
     P('K', 'Loss coefficient K (open)', '', 0.5), P('angle', 'Angle valve (+90° elbow, K + 1.5)', '', false, { type: 'bool' }),
     P('open', 'Open', '', true, { type: 'bool' })],
-  desc: 'Gate/angle valve. Open: a short tube of its bore with loss coefficient K, valid in all flow regimes. Click to open/close. For small pneumatic valves with datasheet values use “Valve/connector (datasheet)”.',
+  desc: 'Gate/angle valve. Open: a short tube of its bore with loss coefficient K, valid in all flow regimes. Click to open/close. For a valve with a datasheet value choose C and b, Kv or Cv under “Flow data”.',
   migrate(e) { if (e.d != null && e.dmm == null) { e.dmm = e.d * 10; if (e.l != null) e.lmm = e.l * 10; delete e.d; delete e.l; } },
   calc(e, pa, pb, ctx) { return gasTube(e.dmm / 10, e.lmm / 10, e.K + (e.angle ? 1.5 : 0), pa, pb, ctx.gas, e.angle ? 90 : 0); },
   flow(e, pa, pb, ctx) { return e.open ? this.calc(e, pa, pb, ctx).Q : 0; },
@@ -99,13 +99,13 @@ export const cvalve: TwoPort & {
   /** equivalent area cm² */ Aeq(e: El): number;
   fwd(e: El, p1: number, p2: number, gas: Gas): number;
 } = {
-  name: 'Valve / connector (datasheet)', n: 2, key: 'x', toggle: 'open',
+  name: 'Valve / fitting', n: 2, key: 'x', toggle: 'open',
   params: [P('spec', 'Flow data', '', 'iso', { type: 'enum', opts: SPECS }),
     P('C', 'Sonic conductance C', 'dm³/(s·bar)', 0.5), P('b', 'Critical pressure ratio b', '', 0.3),
     P('Kv', 'Flow coefficient Kv', 'm³/h', 0.1), P('Cv', 'Flow coefficient Cv', 'US gpm', 0.12), P('K', 'Loss coefficient K', '', 0.9), P('d', 'Bore d (for K)', 'mm', 8), P('deq', 'Smallest diameter', 'mm', 2, { hint: 'Narrowest diameter anywhere in the flow path, in mm.' }),
     P('inlet', 'Edge at the smallest diameter', '', 'round', { type: 'enum', opts: INLETS }),
     P('shape', 'Flow path', '', 'straight', { type: 'enum', opts: SHAPES }),
-    P('pos', 'Opening (linear characteristic)', '%', 100), P('open', 'Open', '', true, { type: 'bool' }), P('sw', 'Switchable by click (valve)', '', true, { type: 'bool' })],
+    P('pos', 'Opening (linear characteristic)', '%', 100), P('open', 'Open', '', true, { type: 'bool' }), P('sw', 'Can be switched (valve)', '', true, { type: 'bool' })],
   desc: 'Valve, push-in fitting, quick coupling, filter… entered with its datasheet flow value, for gases and liquids. Liquid: Δp = ρ/1000·(Q/Kv)² (Q in m³/h, Δp in bar); if only C, b is known, the Kv for liquid is estimated from it. Gas: ISO 6358: q = C·p₁·√(1−((p₂/p₁−b)/(1−b))²), choked below b. Kv/Cv: VDI/VDE 2173 gas formulas. Without a datasheet: the smallest diameter of the flow path, estimated as a nozzle of that area × Cd (rounded 1.0, sharp-edged 0.85) × shape (straight 1.0, 90° elbow 0.85), choked below p₂/p₁ ≈ 0.53 (C ≈ 0.2·Cd·shape·A[mm²] dm³/(s·bar), b ≈ 0.5). At low pressure it acts as an aperture of the equivalent area (11.6·A l/s).',
   viscous(e, p1, p2, gas) {
     switch (e.spec) {
@@ -145,9 +145,9 @@ TYPES.cvalve = cvalve;
 export const needle: TwoPort & {
   /** conductance l/s */ C(e: El, pa: number, pb: number, ctx: Ctx): number;
 } = {
-  name: 'Variable leak valve', n: 2, key: 'n',
+  name: 'Needle valve', n: 2, key: 'n',
   params: [P('amax', 'Max. orifice area', 'mm²', 1), P('open', 'Opening', '%', 10)],
-  desc: 'Dosing/needle valve: an orifice of adjustable area. Viscous flow chokes at p₂/p₁ < 0.528 (1.29).',
+  desc: 'Dosing or variable leak valve: an orifice of adjustable area. Viscous flow chokes at p₂/p₁ < 0.528 (1.29).',
   C(e, pa, pb, ctx) {
     const A = Math.max(e.amax * clamp(e.open as number, 0, 100) / 100, 0) / 100;
     return A > 0 ? orificeC(A, Math.sqrt(4 * A / Math.PI), pa, pb, ctx.gas, { fu: true }) : 0;
@@ -205,7 +205,7 @@ export function curveS(e: El, p: number) {
 }
 
 TYPES.rotary = {
-  only: 'gas', name: 'Rotary vane pump', n: 2, key: 'r', toggle: 'on', pump: true,
+  only: 'gas', name: 'Backing pump', n: 2, key: 'r', toggle: 'on', pump: true,
   params: [P('S', 'Pumping speed', 'l/s', 10), P('curve', 'Speed curve from datasheet (optional)', 'mbar:l/s', '', { type: 'curve' }),
     P('pult', 'Ultimate pressure', 'mbar', 2e-3), P('on', 'Running', '', true, { type: 'bool' })],
   desc: 'Backing pump (rotary vane, scroll, screw, diaphragm). Q = S·(p_in − p_out/K₀) with K₀ = 1013 mbar/p_ult, so the speed falls off near the ultimate pressure. With a speed curve (pairs p:S from the datasheet, e.g. 1000:15, 100:17, 2:19, 0.1:14; with decimal commas separate the pairs by semicolons) S follows the curve instead of the constant value – dry pumps reach their nominal speed only between about 1 and 10 mbar. Inlet → outlet in drawing direction.',
