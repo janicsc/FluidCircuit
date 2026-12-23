@@ -27,6 +27,8 @@
     sol(1), sol(1.6), sol(2.5), sol(4),
     ['Fittings & couplings', 'Soft-pump orifice ⌀0.5 mm', 'orifice', { dia: 0.5 }, ''],
     ['Fittings & couplings', 'Soft-pump orifice ⌀1 mm', 'orifice', { dia: 1 }, ''],
+    ['Valves', '3/2 solenoid valve, normally closed, orifice 1.6 mm', 'valve3', { no: 'nc', spec: 'iso', C: 0.26, b: 0.3, C2: 0.26, b2: 0.3, tsw: 0.015, cross: 'open', name: '3/2 valve' }, est],
+    ['Valves', '3/2 solenoid valve, normally open, orifice 1.6 mm', 'valve3', { no: 'no', spec: 'iso', C: 0.26, b: 0.3, C2: 0.26, b2: 0.3, tsw: 0.015, cross: 'open', name: '3/2 valve' }, est],
     ['Valves', 'Angle valve KF16', 'valve', { dmm: 16, lmm: 60, K: 0.5, angle: true, open: false }, typ],
     ['Valves', 'Angle valve KF25', 'valve', { dmm: 25, lmm: 80, K: 0.5, angle: true, open: false }, typ],
     ['Valves', 'Angle valve KF40', 'valve', { dmm: 40, lmm: 100, K: 0.5, angle: true, open: false }, typ],

@@ -3,12 +3,12 @@
  */
 (function (G) {
   'use strict';
-  const { TYPES } = G.VAC;
+  const { TYPES, postsOf, middle } = G.VAC;
   const MIN_PIPE = 32; // shortest drawn tube that still shows its symbol
   const key = (x, y) => x + ',' + y;
   const two = e => TYPES[e.t].n === 2;
-  const endsOf = e => (two(e) ? [1, 2] : [1]); // a one-terminal part is connected at (x1, y1)
-  const at = (e, k) => ({ x: e['x' + k], y: e['y' + k] });
+  const endsOf = e => postsOf(e).map((_, i) => i + 1); // a one-terminal part is connected at (x1, y1)
+  const at = (e, k) => (k === 3 ? postsOf(e)[2] : { x: e['x' + k], y: e['y' + k] }); // 3: third port of a 3/2 valve
   const put = (e, k, p) => { e['x' + k] = p.x; e['y' + k] = p.y; };
   const same = (a, b) => a.x === b.x && a.y === b.y;
   const length = e => Math.hypot(e.x2 - e.x1, e.y2 - e.y1);
@@ -17,7 +17,7 @@
   function shorted(els) {
     const up = new Map(), find = k => { while (up.has(k)) k = up.get(k); return k; };
     for (const e of els) if (e.t === 'wire') { const a = find(key(e.x1, e.y1)), b = find(key(e.x2, e.y2)); if (a !== b) up.set(a, b); }
-    return els.filter(e => two(e) && e.t !== 'wire' && find(key(e.x1, e.y1)) === find(key(e.x2, e.y2)));
+    return els.filter(e => two(e) && e.t !== 'wire' && new Set(postsOf(e).map(p => find(key(p.x, p.y)))).size < postsOf(e).length);
   }
 
   /* Moves the parts of `group`; everything connected to them stays connected.
@@ -29,14 +29,14 @@
       this.orig = new Map(elements.map(e => [e, [e.x1, e.y1, e.x2, e.y2]]));
       const moving = new Set(group), pts = new Map();
       for (const e of group) for (const k of endsOf(e)) {
-        const p = at(e, k), o = at(e, 3 - k);
+        const p = at(e, k), o = k === 3 ? middle(e) : at(e, 3 - k);
         if (!pts.has(key(p.x, p.y))) pts.set(key(p.x, p.y), { p, out: { x: p.x - o.x, y: p.y - o.y } });
       }
       if (!detach) for (const e of elements) if (e.t === 'wire' && pts.has(key(e.x1, e.y1)) && pts.has(key(e.x2, e.y2))) moving.add(e);
       this.moving = moving; this.pts = [...pts.values()];
       this.outer = new Map(); // grid point → ends of the parts that stay
       for (const e of elements) if (!moving.has(e)) for (const k of endsOf(e)) {
-        const p = key(e['x' + k], e['y' + k]);
+        const { x, y } = at(e, k), p = key(x, y);
         if (!this.outer.has(p)) this.outer.set(p, []);
         this.outer.get(p).push({ e, k });
       }
@@ -99,7 +99,7 @@
     // the only line at the moved point p follows to n; right angles stay right angles
     stretch({ e, k }, p, n) {
       if (e.t === 'source') { put(e, 2, { x: e.x2 + n.x - p.x, y: e.y2 + n.y - p.y }); put(e, 1, n); return true; } // e.g. the exhaust of a pump
-      if (!two(e)) return false;
+      if (!two(e) || k === 3) return false;
       const o = at(e, 3 - k), hor = o.y === p.y, ver = o.x === p.x;
       if (hor === ver) { // slanted (or a point)
         if (e.t !== 'wire' || this.used.has(e) || hor) return false;
