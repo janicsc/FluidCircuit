@@ -640,6 +640,73 @@ const KV = {
     await p.context().close();
   }
 
+  // 7b. Results and inputs that were wrong without a message ---------------------------------------
+  {
+    const p = await fresh(browser);
+    // steady state: the first result after the click equals the one for the chosen pumping time
+    await menuItem(p, 'Examples', 'Turbo pumping station');
+    const chamber = () => p.evaluate(() => [...document.querySelectorAll('#dlg tr')].find(r => r.cells[0].textContent === 'Chamber').cells[1].textContent);
+    await p.click('#c-ss'); await p.waitForSelector('#dlg h4');
+    const first = await chamber();
+    const ref = await p.evaluate(() => { const v = vacsim.sim; return VAC.steadyState({ sub: v.sub, sel: v.sel, Tamb: v.Tamb, elements: v.elements.map(e => ({ ...e })) }, { outgasT: 3600 }).vals.find(x => x.e.name === 'Chamber').v; });
+    ok(ref < 1e-4 && first === await p.evaluate(v => VAC.fmtP(v), ref), `steady state with wall outgassing: ${first}`);
+    await p.keyboard.press('Escape');
+
+    // compare variants: lists with and without spaces, units, and values that are not understood
+    await importCircuit(p, PUMPDOWN);
+    for (const [typed, want] of [['5,10,20', '5,10,20'], ['5, 10, 20', '5,10,20'], ['5 10 20', '5,10,20'], ['7,5; 10', '7.5,10'], ['7.5,10', '7.5,10'], ['18 m³/h, 10 l/s', '5,10']]) {
+      const rows = await sweep(p, 'Pump', 'S', typed, 'cycle');
+      ok(rows.slice(1).map(r => r[0]).join() === want, `variants “${typed}” are ${rows.slice(1).map(r => r[0]).join(' | ')}`);
+    }
+    await p.click('#c-cmp'); await p.fill('#v-vals', '5, x, 20'); await p.click('#v-run');
+    ok(await p.isVisible('#v-err'), 'variants: a value that is not understood is reported, not left out');
+    await p.keyboard.press('Escape');
+
+    // units typed into a field
+    await p.evaluate(() => vacsim.select(vacsim.sim.elements.find(e => e.name === 'Atmosphere'))); await p.waitForTimeout(200);
+    const P = () => p.evaluate(() => vacsim.sim.elements.find(e => e.name === 'Atmosphere').p);
+    const type = async t => { await p.fill('#i_p', t); await p.press('#i_p', 'Enter'); await p.waitForTimeout(100); };
+    for (const [typed, want] of [['7 bar', 7000], ['700 kPa', 7000], ['900 mbar', 900], ['6 bar(g)', 7013.25], ['7,5', 7.5], ['2e3', 2000]]) {
+      await type(typed);
+      ok(Math.abs(await P() - want) < 0.3 && !(await p.isVisible('#i_p-err')) && !/[a-z]{2}/i.test(await p.inputValue('#i_p')), `“${typed}” in a field in mbar: ${await P()}, shown as ${await p.inputValue('#i_p')}`);
+    }
+    for (const typed of ['7,000', '7 mm', '7 xyz']) {
+      await type(typed);
+      ok(await P() === 2000 && await p.isVisible('#i_p-err'), `“${typed}” is refused: ${await p.textContent('#i_p-err')}`);
+    }
+    await type('1013.25');
+    await p.click('#c-edit');
+    await p.fill('.u-v', '0,002 bar'); await p.click('[data-a=save]');
+    ok(await p.evaluate(() => vacsim.sim.cycle.steps[0].until.v) === 2, 'cycle: a target of 0,002 bar is 2 mbar');
+    await p.click('#c-edit'); await p.fill('.u-v', '3 mm'); await p.click('[data-a=save]');
+    ok(await p.$eval('#dlg', d => d.open) && await p.getAttribute('.u-v', 'aria-invalid') === 'true', 'cycle: a unit that does not fit is marked and not saved');
+    await p.click('[data-a=cancel]');
+
+    // a number in a pump curve that can mean two things is refused, too
+    await p.evaluate(() => vacsim.edit(vacsim.sim.elements.find(e => e.name === 'Pump')));
+    const pt = p.locator('#f_curve input'); await pt.nth(0).fill('1,000'); await pt.nth(1).fill('15'); await p.focus('#f__name'); await p.waitForTimeout(100);
+    ok(await pt.nth(0).getAttribute('aria-invalid') === 'true' && !(await p.evaluate(() => vacsim.sim.elements.find(e => e.name === 'Pump').curve)), 'pump curve: 1,000 is refused');
+    await p.keyboard.press('Escape');
+
+    // the list of bends takes units as well
+    await menuItem(p, 'Examples', 'Rough pump-down');
+    await p.evaluate(() => vacsim.select(vacsim.sim.elements.find(e => e.t === 'pipe'))); await p.waitForTimeout(200);
+    await p.click('#info-edit [data-add]'); await p.fill('#info-edit [data-k=r]', '12 cm'); await p.press('#info-edit [data-k=r]', 'Enter'); await p.waitForTimeout(100);
+    ok(/R120$/.test(await p.evaluate(() => vacsim.sim.elements.find(e => e.t === 'pipe').bends)) && await p.inputValue('#info-edit [data-k=r]') === '120', 'bend radius: 12 cm is 120 mm');
+    await importCircuit(p, PUMPDOWN);
+
+    // saving under an existing name can be undone
+    const saved = () => p.evaluate(() => JSON.parse(localStorage.getItem('vacsim.projects')).map(x => x.name + ':' + x.state.doc.elements.length).join());
+    const save = async () => { await p.focus('#cv'); await p.keyboard.press('Control+s'); await p.waitForSelector('#pj-n'); await p.fill('#pj-n', 'Lesson 1'); await p.press('#pj-n', 'Enter'); await p.waitForTimeout(100); };
+    await save(); const s0 = await saved();
+    await menuItem(p, 'Examples', 'Rough pump-down'); await save();
+    ok(await saved() !== s0 && await p.isVisible('#toast-a'), 'saving under an existing name replaces the project and offers Undo');
+    await p.click('#toast-a');
+    ok(await saved() === s0, 'Undo brings the replaced project back');
+    ok(!p.errs.length, 'no console errors (inputs) ' + p.errs.join(' | '));
+    await p.context().close();
+  }
+
   // 8. Contrast of all visible text (WCAG 1.4.3 AA) as gas, as liquid and in dialogs -------------------------
   for (const colorScheme of ['light', 'dark']) {
     const p = await fresh(browser, { colorScheme });
@@ -1086,6 +1153,76 @@ const KV = {
     ok(![s, r, f].some(p => p.errs.length), 'no page errors (links)');
     for (const p of [s, r, f]) await p.context().close();
     srv.close();
+  }
+
+  // Moving dots on every line that carries flow, in every picture ----------------------------------------
+  for (const colorScheme of ['dark', 'light']) {
+    const p = await fresh(browser, { colorScheme });
+    // lines with flow but without a dot on the screen, collected over some pictures
+    const missing = () => p.evaluate(async () => {
+      const { sim, view } = vacsim, cv = document.querySelector('#cv'), out = new Set(); let lines = 0;
+      const rgb = matchMedia('(prefers-color-scheme: light)').matches ? [28, 37, 40] : [255, 210, 63];
+      const frame = () => new Promise(r => requestAnimationFrame(() => setTimeout(r)));
+      for (let k = 0; k < 8; k++) {
+        await frame();
+        const flows = VAC.lineFlows(sim), im = cv.getContext('2d').getImageData(0, 0, cv.width, cv.height), f = cv.width / cv.clientWidth * view.s;
+        for (const e of sim.elements) {
+          const q = Math.abs((flows.has(e) ? flows.get(e) : e._Q) || 0), L = Math.hypot(e.x2 - e.x1, e.y2 - e.y1);
+          if (e.t === 'gauge' || L < 48 || q < 1e-5) continue;
+          lines++;
+          let seen = false;
+          for (let s = 5; s <= L - 5 && !seen; s += 0.5) { // without the ends: connection points look like dots
+            const x = Math.round((e.x1 + (e.x2 - e.x1) * s / L) * f + view.ox * cv.width / cv.clientWidth), y = Math.round((e.y1 + (e.y2 - e.y1) * s / L) * f + view.oy * cv.height / cv.clientHeight), i = 4 * (y * im.width + x);
+            seen = rgb.every((c, j) => Math.abs(im.data[i + j] - c) < 3);
+          }
+          if (!seen) out.add(e.t + ' ' + (e.name || e.id));
+        }
+      }
+      return { lines, out: [...out] };
+    });
+    let lines = 0; const bad = [];
+    for (const [id, name] of await p.evaluate(() => VAC_EXAMPLES.map(e => [e.id, e.name]))) {
+      await menuItem(p, 'Examples', name);
+      await p.evaluate(() => { for (const e of vacsim.sim.elements) if (e.open === false) e.open = true; });
+      await p.waitForTimeout(250);
+      const m = await missing(); lines += m.lines; bad.push(...m.out.map(x => id + ': ' + x));
+    }
+    ok(lines > 500 && !bad.length, `${colorScheme}: dots on every line with flow in all examples${bad.length ? ' – missing: ' + bad.join(', ') : ''}`);
+    // the same while a part is dragged and after it is dropped
+    await importCircuit(p, KV); await p.waitForTimeout(200);
+    const [x, y] = await toScreen(p, ...await mid(p, 'Valve'));
+    await p.mouse.move(x, y); await p.mouse.down(); await p.mouse.move(x, y + 30); await p.mouse.move(x, y + 70);
+    const d1 = await missing(); await p.mouse.up(); const d2 = await missing();
+    ok(d1.lines > 0 && d2.lines > 0 && !d1.out.length && !d2.out.length && await p.evaluate(() => vacsim.sim.elements.some(e => e.t === 'wire')), `${colorScheme}: dots on the new connections while a part is moved and afterwards ${[...d1.out, ...d2.out].join(', ')}`);
+    // 3/2 valve: a dot on the leads of the two connected ports, none on the closed one
+    await importCircuit(p, { v: 3, sub: 'air', elements: [
+      { id: 1, t: 'source', x1: 0, y1: 160, x2: 0, y2: 96, p: 7000 }, { id: 2, t: 'wire', x1: 0, y1: 160, x2: 96, y2: 160 },
+      { id: 3, t: 'valve3', x1: 96, y1: 160, x2: 224, y2: 160, on: true, tsw: 0, name: '3/2' }, { id: 4, t: 'wire', x1: 224, y1: 160, x2: 320, y2: 160 },
+      { id: 5, t: 'source', x1: 320, y1: 160, x2: 320, y2: 96, p: 1013 }, { id: 6, t: 'source', x1: 160, y1: 192, x2: 160, y2: 256, p: 500 }] });
+    if (await p.textContent('#b-run') !== 'Stop') await p.click('#b-run');
+    const leads = () => p.evaluate(async () => {
+      const { sim, view } = vacsim, cv = document.querySelector('#cv'), e = sim.elements.find(x => x.t === 'valve3'), m = VAC.middle(e), n = [0, 0, 0];
+      const rgb = matchMedia('(prefers-color-scheme: light)').matches ? [28, 37, 40] : [255, 210, 63], k = cv.width / cv.clientWidth;
+      for (let t = 0; t < 8; t++) {
+        await new Promise(r => requestAnimationFrame(() => setTimeout(r)));
+        const im = cv.getContext('2d').getImageData(0, 0, cv.width, cv.height);
+        VAC.postsOf(e).forEach((q, i) => {
+          const L = Math.hypot(m.x - q.x, m.y - q.y);
+          for (let s = 5; s < L - 14; s += 0.5) {
+            const x = Math.round((q.x + (m.x - q.x) * s / L) * view.s * k + view.ox * k), y = Math.round((q.y + (m.y - q.y) * s / L) * view.s * k + view.oy * k), j = 4 * (y * im.width + x);
+            if (rgb.every((c, u) => Math.abs(im.data[j + u] - c) < 3)) { n[i]++; break; }
+          }
+        });
+      }
+      return n;
+    });
+    await p.waitForTimeout(300);
+    const l1 = await leads(), m1 = await missing();
+    await p.evaluate(() => { vacsim.sim.elements.find(x => x.t === 'valve3').on = false; vacsim.sim.rebuild(true); }); await p.waitForTimeout(300);
+    const l2 = await leads(), m2 = await missing();
+    ok(l1[0] === 8 && l1[1] === 8 && l1[2] === 0 && l2[0] === 0 && l2[1] === 8 && l2[2] === 8 && m1.lines > 0 && ![...m1.out, ...m2.out].some(x => !/^valve3/.test(x)), `${colorScheme}: 3/2 valve, dots on the two connected leads only (${l1} / ${l2}) ${[...m1.out, ...m2.out].join(', ')}`);
+    ok(!p.errs.length, 'no page errors (dots) ' + p.errs.join());
+    await p.context().close();
   }
 
   await browser.close();
