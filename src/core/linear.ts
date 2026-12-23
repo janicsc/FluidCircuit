@@ -24,3 +24,13 @@ export function solveLinear(A: Float64Array[], b: Float64Array) {
   }
   return x;
 }
+/** Matrix exponential by scaling and squaring of the Taylor series, for small matrices */
+export function expm(A: Float64Array[]): Float64Array[] {
+  const n = A.length, norm = Math.max(...A.map(r => r.reduce((a, x) => a + Math.abs(x), 0)));
+  const k = Math.max(0, Math.ceil(Math.log2(norm || 1)) + 1), f = 2 ** -k;
+  const mul = (X: Float64Array[], Y: Float64Array[], g: number) => X.map(r => { const o = new Float64Array(n); for (let i = 0; i < n; i++) if (r[i]) for (let j = 0; j < n; j++) o[j] += r[i] * Y[i][j] * g; return o; });
+  let term = A.map((_, i) => { const r = new Float64Array(n); r[i] = 1; return r; }), S = term.map(r => r.slice());
+  for (let i = 1; i <= 14; i++) { term = mul(term, A, f / i); S.forEach((r, a) => term[a].forEach((x, b) => { r[b] += x; })); }
+  for (let i = 0; i < k; i++) S = mul(S, S, 1);
+  return S;
+}

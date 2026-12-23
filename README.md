@@ -84,11 +84,11 @@ browser; circuits are stored there and in the files you save, nothing is sent to
 ## Components
 
 Pipes, valves and fittings (one part: bore, C/b, Kv, Cv, K or smallest diameter; switched
-or not), 3/2 valve, needle / leak valve, orifice, chamber (with wall
+or not), 3/2 valve, check valve, pressure regulator, relief / safety valve, needle / leak valve, orifice, chamber (with wall
 outgassing), atmosphere/gas supply, leak, mass-flow controller, backing pump (rotary
 vane, scroll, diaphragm; typical ones in the library), Roots pump, turbomolecular pump, diffusion pump,
 cryopump, sputter-ion pump, Pirani / ionization / capacitance / combination gauges,
-flow meter (sl/min at 20 °C and 1013 mbar, below 0.01 sl/min in mbar·l/s).
+radiator / heat exchanger for liquids, flow meter (sl/min at 20 °C and 1013 mbar, below 0.01 sl/min in mbar·l/s).
 
 ## Physics
 
@@ -139,6 +139,18 @@ Not covered: adiabatic cooling during fast pump-down, water hammer, heat conduct
 Pump curves are generic – enter datasheet values. Validation against reference
 tools and published cases: see `docs/VALIDATION.md`.
 
+## Parts that open by themselves
+
+Check valve, pressure regulator and relief valve are calculated like a valve with their flow data (C/b, Kv, Cv or
+smallest diameter), whose opening follows from the pressures in a straight line and which lets nothing flow back:
+
+- Check valve: starts to open at its opening pressure, fully open at three times that value.
+- Pressure regulator: closed at the set outlet pressure, fully open at the entered drop below it (droop). Not relieving.
+- Relief valve: starts to open at the set inlet pressure, fully open 10 % (gauge) above it.
+
+A running pump with an open end and a liquid circuit without a tank or supply are reported. A turbo pump keeps its speed
+up to its max. fore-vacuum pressure; above it the speed falls in a straight line and is zero at twice the limit.
+
 ## Physics of liquids
 
 - Tube: Darcy–Weisbach, laminar 64/Re, turbulent exact Colebrook–White with
@@ -160,7 +172,10 @@ tools and published cases: see `docs/VALIDATION.md`.
   is held; above the last one it goes on straight to zero (at most twice the pressure) with a warning. The points
   hold for water: the pressure of a centrifugal pump grows with the density.
 - Cooled part: lumped m·c, heat load, channel h from Nu (VDI Heat Atlas G1:
-  laminar with entrance effects, Gnielinski turbulent), ε-NTU coolant heating, exact exponential time step.
+  laminar with entrance effects, Gnielinski turbulent), ε-NTU coolant heating. The heat balances of all parts are solved together and
+  exactly over a time step, so closed circuits keep the energy balance as well.
+- Radiator / heat exchanger: ε-NTU against air or water of constant temperature with one U·A value.
+- The liquid itself stores no heat: a closed circuit warms up as fast as its parts do. Boiling is only reported there.
 - Coolant temperature is carried with the flow and mixed at junctions.
 - Fluids: water 20/40 °C, water–glycol 30 %, propylene glycol 30 %, Galden.
 
@@ -211,6 +226,7 @@ node test/drawing.test.js          # moving parts with their lines, inserting pa
 node test/circuit-file.test.js     # files from outside: invalid or manipulated content
 node test/share-link.test.js     # links that were sent earlier still open
 node test/liquid.test.js
+node test/control.test.js        # check valve, regulator, relief valve, radiator, closed cooling loops, open pump ends
 node test/substances.test.js      # state and change of state against published values, old files
 node test/refrigeration.test.js # evaporation, condensation, published refrigeration cycles
 node test/validation.test.js     # reference cases, see docs/VALIDATION.md

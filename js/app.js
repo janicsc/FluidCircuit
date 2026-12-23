@@ -30,38 +30,43 @@
   // ---- Presets (toolbar + Draw menu) ---------------------------------------
   // ph: offered only while the substance is gaseous / liquid; parts whose type fits one state only follow from TYPES[t].only
   // find: other names, for the search field and the tooltip
-  const VF = 'valve, angle or gate valve, datasheet valve, fitting, coupling, connector, elbow, filter';
+  const VF = 'valve, angle or gate valve, ball valve, shut-off valve, datasheet valve, fitting, coupling, connector, elbow, bend, filter, silencer, muffler, throttle';
   const ALL_PRESETS = [
     { id: 'select', label: 'Select', key: 'Escape' },
     { id: 'lib', label: 'Parts library…', key: 'y' },
     { g: 'Lines & valves' },
-    { id: 'wire', t: 'wire', label: 'Connection', key: 'w', q: 1 },
-    { id: 'pipe', t: 'pipe', label: 'Pipe / hose', key: 'p', q: 1 },
+    { id: 'wire', t: 'wire', label: 'Connection', key: 'w', q: 1, find: 'ideal line, wire, joint, tee' },
+    { id: 'pipe', t: 'pipe', label: 'Pipe / hose', key: 'p', q: 1, find: 'tube, tubing, line, bellows, duct' },
     // one block for everything that only resists the flow; the inspector offers bore or datasheet values and whether it can be switched
     { id: 'valve', t: 'valve', label: 'Valve / fitting', key: 'v', q: 1, ph: 'gas', find: VF },
     { id: 'valve', t: 'cvalve', label: 'Valve / fitting', key: 'v', q: 1, ph: 'liquid', find: VF, p: { spec: 'kv', Kv: 1.5 } },
     { id: 'valve3', t: 'valve3', label: '3/2 valve', key: 'x', find: 'three-way valve, changeover valve, solenoid valve, vent valve' },
-    { id: 'needle', t: 'needle', label: 'Needle valve', key: 'n', find: 'variable leak valve, dosing valve' },
-    { id: 'orifice', t: 'orifice', label: 'Orifice', key: 'o' },
+    { id: 'check', t: 'check', label: 'Check valve', find: 'non-return valve, one-way valve' },
+    { id: 'regulator', t: 'regulator', label: 'Pressure regulator', find: 'reducing valve, pressure reducer, controller' },
+    { id: 'relief', t: 'relief', label: 'Relief valve', find: 'safety valve, overpressure valve, overflow valve' },
+    { id: 'needle', t: 'needle', label: 'Needle valve', key: 'n', find: 'variable leak valve, dosing valve, throttle, flow control valve' },
+    { id: 'orifice', t: 'orifice', label: 'Orifice', key: 'o', find: 'aperture, nozzle, restrictor, throttle' },
     { g: 'Volumes & supplies' },
-    { id: 'chamber', t: 'chamber', label: 'Chamber', key: 'k' },
-    { id: 'atm', t: 'source', label: 'Atmosphere', key: 'a', ph: 'gas' },
-    { id: 'bottle', t: 'source', label: 'Gas supply', ph: 'gas', p: { p: 1500, name: 'Gas supply' } },
-    { id: 'supply', t: 'source', label: 'Supply', key: 'a', ph: 'liquid', p: { p: 5013, name: 'Supply' } },
-    { id: 'return', t: 'source', label: 'Return / open tank', ph: 'liquid', p: { name: 'Return' } },
+    { id: 'chamber', t: 'chamber', label: 'Chamber', key: 'k', find: 'vessel, tank, volume, reservoir, receiver, accumulator, cylinder, buffer' },
+    { id: 'atm', t: 'source', label: 'Atmosphere', key: 'a', ph: 'gas', find: 'ambient air, exhaust, outlet, open end' },
+    { id: 'bottle', t: 'source', label: 'Gas supply', ph: 'gas', find: 'compressed air, compressor, shop air, bottle, cylinder, constant pressure', p: { p: 1500, name: 'Gas supply' } },
+    { id: 'supply', t: 'source', label: 'Supply', key: 'a', ph: 'liquid', find: 'tap water, cooling water, chiller, constant pressure', p: { p: 5013, name: 'Supply' } },
+    { id: 'return', t: 'source', label: 'Return / open tank', ph: 'liquid', find: 'reservoir, expansion tank, drain, outlet', p: { name: 'Return' } },
     { id: 'leak', t: 'leak', label: 'Leak', key: 'l' },
     { id: 'mfc', t: 'mfc', label: 'Gas inlet (MFC)', key: 'm' },
     { g: 'Pumps' },
-    { id: 'rotary', t: 'rotary', label: 'Backing pump', key: 'r', find: 'rotary vane, scroll, diaphragm or screw pump' },
-    { id: 'roots', t: 'roots', label: 'Roots', key: 'b' },
-    { id: 'turbo', t: 'turbo', label: 'Turbo', key: 't' },
+    { id: 'rotary', t: 'rotary', label: 'Backing pump', key: 'r', find: 'vacuum pump, roughing pump, fore pump, rotary vane, scroll, diaphragm or screw pump, ejector, suction' },
+    { id: 'lpump', t: 'lpump', label: 'Centrifugal pump', key: 'u', find: 'circulation pump, water pump', p: { H0: 10, Qmax: 20 } },
+    { id: 'lgear', t: 'lpump', label: 'Gear pump', find: 'positive displacement pump, metering pump, piston pump', p: { kind: 'positive', name: 'Gear pump' } },
+    { g: 'High-vacuum pumps' },
+    { id: 'roots', t: 'roots', label: 'Roots', key: 'b', find: 'blower, booster' },
+    { id: 'turbo', t: 'turbo', label: 'Turbo', key: 't', find: 'turbomolecular pump' },
     { id: 'diffusion', t: 'diffusion', label: 'Diffusion', key: 'f' },
     { id: 'cryo', t: 'cryo', label: 'Cryo', key: 'c' },
     { id: 'ion', t: 'ion', label: 'Ion pump', key: 'i' },
-    { id: 'lpump', t: 'lpump', label: 'Centrifugal pump', key: 'u' },
-    { id: 'lgear', t: 'lpump', label: 'Gear pump', p: { kind: 'positive', name: 'Gear pump' } },
     { g: 'Cooling' },
-    { id: 'lpart', t: 'lpart', label: 'Cooled part', key: 'k', q: 1 },
+    { id: 'lpart', t: 'lpart', label: 'Cooled part', key: 'k', q: 1, find: 'heat sink, cold plate, heat load, heater, heat source', p: { dch: 8 } },
+    { id: 'radiator', t: 'radiator', label: 'Radiator', find: 'heat exchanger, cooler, chiller, fan' },
     { g: 'Refrigeration' },
     { id: 'compressor', t: 'compressor', label: 'Compressor' },
     { id: 'condenser', t: 'condenser', label: 'Condenser' },
@@ -69,13 +74,11 @@
     { id: 'evaporator', t: 'evaporator', label: 'Evaporator' },
     { id: 'receiver', t: 'receiver', label: 'Receiver / filling' },
     { g: 'Gauges & sensors' },
-    { id: 'gauge', t: 'gauge', label: 'Pressure gauge', key: 'g', p: { kind: 'mano' } },
-    { id: 'cdg', t: 'gauge', label: 'Diaphragm gauge', p: { kind: 'cdg' }, ph: 'gas' },
-    { id: 'pirani', t: 'gauge', label: 'Pirani', p: { kind: 'pirani' } },
-    { id: 'iongauge', t: 'gauge', label: 'Ion gauge', p: { kind: 'ion' } },
-    { id: 'combi', t: 'gauge', label: 'Combi gauge', p: { kind: 'combi' } },
-    { id: 'lflow', t: 'lflow', label: 'Flow meter', key: 'q' },
-    { id: 'ltemp', t: 'ltemp', label: 'Temperature sensor', key: 'h' },
+    { id: 'gauge', t: 'gauge', label: 'Pressure gauge', key: 'g', find: 'manometer, pressure sensor, transmitter', p: { kind: 'mano' } },
+    // one entry for the gauges with a limited range; the inspector offers the kinds
+    { id: 'pirani', t: 'gauge', label: 'Vacuum gauge', find: 'Pirani, capacitance diaphragm gauge, ion gauge, combi gauge, sensor', p: { kind: 'pirani' } },
+    { id: 'lflow', t: 'lflow', label: 'Flow meter', key: 'q', find: 'flow sensor' },
+    { id: 'ltemp', t: 'ltemp', label: 'Temperature sensor', key: 'h', find: 'thermometer, thermocouple' },
   ];
   const fits = (t, params) => !VAC.offReason(Object.assign({ t }, params), sim.domain, VAC.canPhase(sim.sub, sim.sel));
   function presetsNow() {
@@ -171,6 +174,7 @@
   const elName = e => e.name || typeName(e);
   const pOf = (e, i = 0) => (sim.net && e._n ? sim.net.nodes[e._n[i]].p : (isLiq() ? 0 : 1013));
   const labelOf = e => TYPES[e.t].label(e, isLiq());
+  const offText = e => (TYPES[e.t].pump && !e.on ? 'off · ' : ''); // valves say “closed” in their label
   // a part that is switched out (does not fit the state) or its design warning
   const warnOf = e => e._off || e.warn || '';
 
@@ -285,10 +289,12 @@
       case 'valve': case 'needle': case 'valve3': return 11;
       case 'cvalve': return e.sw === false ? 7 : 11;
       case 'orifice': return 4;
+      case 'check': return 8;
+      case 'regulator': case 'relief': return 12;
       case 'rotary': case 'roots': case 'turbo': case 'diffusion': case 'lpump': case 'compressor': return 17;
       case 'txv': return 11;
       case 'lflow': return 11;
-      case 'lpart': case 'condenser': case 'evaporator': return 30;
+      case 'lpart': case 'condenser': case 'evaporator': case 'radiator': return 30;
       default: return 0;
     }
   }
@@ -431,7 +437,7 @@
       // leads
       line(e.x1, e.y1, g.mx - g.ux * hb, g.my - g.uy * hb, ca, 3);
       line(g.mx + g.ux * hb, g.my + g.uy * hb, e.x2, e.y2, cb, 3);
-      const x = g.mx, y = g.my;
+      const x = g.mx, y = g.my, live = () => icon || (!e._off && Math.abs(e._Q || 0) > 0); // self-acting valve that is open now
       if (e.t === 'valve' || e.t === 'needle') {
         const a = 10, b = 8;
         const open = e.t === 'needle' ? e.open > 0 : e.open;
@@ -497,17 +503,31 @@
         line(x, y, x - g.nx * 13, y - g.ny * 13, C.ink, 1.5); // diaphragm of the sensing bulb
         cx.beginPath(); cx.arc(x - g.nx * 13, y - g.ny * 13, 6, 0, Math.PI * 2); cx.fillStyle = BG; cx.fill(); cx.stroke();
         labelOff = 14;
-      } else if (e.t === 'condenser' || e.t === 'evaporator') {
-        const w = 30, h = 20, tm = e.t === 'evaporator' ? T.T(e, sim) : e.Tm == null ? sim.Tamb : e.Tm, live = !e._off && e.t === 'evaporator' && e.med !== 'fixed';
+      } else if (e.t === 'check') { // ball on a seat, opens in drawing direction
+        const at = (u, v) => [x + g.ux * u + g.nx * v, y + g.uy * u + g.ny * v];
+        line(...at(1, -9), ...at(-8, 0), C.ink, 1.8); line(...at(1, 9), ...at(-8, 0), C.ink, 1.8);
+        circle(...at(1.5, 0), 5.5, live() ? BG : C.body, C.ink, 1.8);
+        labelOff = 14;
+      } else if (e.t === 'regulator' || e.t === 'relief') { // ISO 1219: square with an arrow, spring above, dashed control line from the side it reacts to
+        const at = (u, v) => [x + g.ux * u + g.nx * v, y + g.uy * u + g.ny * v], w = 12, reg = e.t === 'regulator', off = live() ? 0 : 5;
+        cx.beginPath(); for (const [u, v] of [[-w, -w], [w, -w], [w, w], [-w, w]]) cx.lineTo(...at(u, v)); cx.closePath();
+        cx.fillStyle = BG; cx.fill(); cx.strokeStyle = C.ink; cx.lineWidth = 1.8; cx.stroke();
+        line(...at(-w, off), ...at(w - 5, off), C.ink, 1.5); line(...at(w, off), ...at(w - 6, off - 3.5), C.ink, 1.5); line(...at(w, off), ...at(w - 6, off + 3.5), C.ink, 1.5);
+        cx.beginPath(); [[-4, -w], [4, -w - 3], [-4, -w - 6], [4, -w - 9], [-4, -w - 12]].forEach(([u, v]) => cx.lineTo(...at(u, v))); cx.lineWidth = 1.5; cx.stroke();
+        const s = reg ? 1 : -1;
+        cx.setLineDash([3, 2.5]); cx.beginPath(); for (const [u, v] of [[s * (w + 6), 0], [s * (w + 6), w + 6], [0, w + 6], [0, w]]) cx.lineTo(...at(u, v)); cx.lineWidth = 1.2; cx.stroke(); cx.setLineDash([]);
+        labelOff = 26;
+      } else if (e.t === 'condenser' || e.t === 'evaporator' || e.t === 'radiator') {
+        const w = 30, h = 20, tm = e.t === 'evaporator' ? T.T(e, sim) : e.Tm == null ? sim.Tamb : e.Tm, hot = !e._off && e.t === 'evaporator' && e.med !== 'fixed';
         cx.save(); cx.translate(x, y); cx.rotate(Math.atan2(g.uy, g.ux));
         cx.fillStyle = BG; cx.fillRect(-w, -h, 2 * w, 2 * h);
-        if (live) { cx.fillStyle = tcol(tm, 0.3); cx.fillRect(-w, -h, 2 * w, 2 * h); }
-        cx.strokeStyle = live ? tcol(tm) : C.body; cx.lineWidth = 2; cx.strokeRect(-w, -h, 2 * w, 2 * h);
+        if (hot) { cx.fillStyle = tcol(tm, 0.3); cx.fillRect(-w, -h, 2 * w, 2 * h); }
+        cx.strokeStyle = hot ? tcol(tm) : C.body; cx.lineWidth = 2; cx.strokeRect(-w, -h, 2 * w, 2 * h);
         const zg = cx.createLinearGradient(-w, 0, w, 0); zg.addColorStop(0, ca); zg.addColorStop(1, cb);
         cx.strokeStyle = zg; cx.lineWidth = 2.5; cx.beginPath(); cx.moveTo(-w, 0);
         for (let k = 0; k < 6; k++) cx.lineTo(-w + 7 + k * 9.2, k % 2 ? 14 : -14);
         cx.lineTo(w, 0); cx.stroke(); cx.restore();
-        if (live) {
+        if (hot) {
           cx.font = '600 12px "IBM Plex Mono", monospace';
           const tw = cx.measureText(fmtT(tm)).width + 8;
           cx.fillStyle = PLATE; cx.fillRect(x - tw / 2, y - 8, tw, 17);
@@ -613,7 +633,7 @@
       if (T.pump) {
         const col = e.warn ? C.warn : isOn(e) ? C.ink : C.off;
         drawPumpGlyph(e, x, y, 16, null, null, col, e._rot || 0);
-        if (opts.labels) text((e.name ? e.name + ' ' : '') + T.label(e), x, y + 26, e.warn ? C.warn : C.label);
+        if (opts.labels) text((e.name ? e.name + ' ' : '') + offText(e) + T.label(e), x, y + 26, e.warn ? C.warn : C.label);
         return;
       }
     }
@@ -625,7 +645,7 @@
       if (e.name) parts.push(e.name);
       else if (T.only === 'phase') parts.push(e.t === 'txv' ? 'Expansion valve' : T.name);
       else if (T.pump) parts.push({ rotary: 'Backing pump', roots: 'Roots', turbo: 'Turbo', diffusion: 'Diffusion', lpump: e.kind === 'positive' ? 'Gear pump' : 'Pump' }[e.t]);
-      parts.push(T.label(e));
+      parts.push(offText(e) + labelOf(e));
       const col = e.warn ? C.warn : C.label;
       if (side) parts.forEach((s, i) => text(s, lx, ly + (i - (parts.length - 1) / 2) * 13, col, 'left'));
       else parts.forEach((s, i) => text(s, lx, ly + 3 + i * 13, col, 'center'));
@@ -982,7 +1002,7 @@
     } else if (T.n === 2) {
       const pump = T.pump;
       rows.push([pump ? 'p inlet' : 'p₁', fmtP(pa)], [pump ? 'p outlet' : 'p₂', fmtP(pb)]);
-      if (T.flow) rows.push(['Throughput', fmtQ(Q)]);
+      if (T.flow) rows.push(['Throughput', fmtQ(Math.abs(Q) < 1e-13 * Math.max(pa, pb) ? 0 : Q)]) /* rounding */;
     } else {
       rows.push(['Pressure', fmtP(pa)]);
       if (e.t === 'gauge') { rows.push(['Reading', T.read(e, pa, sim.ctx).txt]); const tm = T.timer(e, sim.ctx); if (tm) rows.push(['Cycle timer', tm.slice(2)]); }
@@ -1012,9 +1032,10 @@
   }
   // datasheet parts carry all alternative flow values; only the chosen one is used
   const SPEC_KEYS = { valve3: { iso: ['C', 'C2', 'b', 'b2'], kv: ['Kv', 'Kv2'], cv: ['Cv', 'Cv2'], dia: ['deq', 'deq2'] }, cvalve: { iso: ['C', 'b'], kv: ['Kv'], cv: ['Cv'], K: ['K', 'd'], dia: ['deq', 'inlet', 'shape'] } };
+  for (const t of ['check', 'regulator', 'relief']) SPEC_KEYS[t] = { iso: ['C', 'b'], kv: ['Kv'], cv: ['Cv'], dia: ['deq'] };
   // a pump curve replaces the single values; otherwise only those of the chosen type count
   const PUMP_KEYS = { H0: 'centrifugal', Qmax: 'centrifugal', Qset: 'positive', prelief: 'positive' };
-  const usedParam = (e, p) => { if (e.t === 'lpump' && PUMP_KEYS[p.k]) return !e.curve && PUMP_KEYS[p.k] === e.kind; if (e.t === 'rotary' && p.k === 'S') return !e.curve; if (e.t === 'evaporator' && ['T0', 'C', 'UAi', 'load'].includes(p.k)) return e.med !== 'fixed'; if (e.t === 'evaporator' && p.k === 'Tm') return e.med === 'fixed'; if (e.sw === false && (p.k === 'pos' || (p.k === 'open' && e.open))) return false; if (e.t === 'gauge' && isLiq() && (p.k === 'target' || p.k === 'tdir')) return false; if (isLiq() && ((e.t === 'orifice' && p.k === 'cd') || (e.t === 'pipe' && p.k === 'bend'))) return false; if (e.t === 'pipe' && p.k === 'bend' && !e.bend) return false; const m = SPEC_KEYS[e.t]; if (!m || !m[e.spec]) return true; const all = [].concat(...Object.values(m)); return !all.includes(p.k) || m[e.spec].includes(p.k); };
+  const usedParam = (e, p) => { if (e.t === 'lpump' && PUMP_KEYS[p.k]) return !e.curve && PUMP_KEYS[p.k] === e.kind; if (e.t === 'rotary' && p.k === 'S') return !e.curve; if (e.t === 'evaporator' && ['T0', 'C', 'UAi', 'load'].includes(p.k)) return e.med !== 'fixed'; if (e.t === 'evaporator' && p.k === 'Tm') return e.med === 'fixed'; if (e.sw === false && (p.k === 'pos' || (p.k === 'open' && e.open))) return false; if (e.t === 'gauge' && p.k === 'fs') return e.kind === 'cdg'; if (e.t === 'gauge' && isLiq() && (p.k === 'target' || p.k === 'tdir')) return false; if (isLiq() && ((e.t === 'orifice' && p.k === 'cd') || (e.t === 'pipe' && p.k === 'bend'))) return false; if (e.t === 'pipe' && p.k === 'bend' && !e.bend) return false; const m = SPEC_KEYS[e.t]; if (!m || !m[e.spec]) return true; const all = [].concat(...Object.values(m)); return !all.includes(p.k) || m[e.spec].includes(p.k); };
   // valves and fittings: whether it can be switched and the kind of flow data come first. The bore is one more kind of flow
   // data here, although it is a part type of its own in files (js/valve.js); only switchable parts have it
   const BORE = { bore: { name: 'Bore and body', desc: 'Nominal bore, body length and loss coefficient K. Valid from high vacuum to several bar; the usual choice for vacuum valves.' } };
@@ -1048,6 +1069,7 @@
   // explanation under a field: the description of the chosen option, or the field's own hint
   function hintText(e, p) {
     if (p.type === 'enum') { const O = optsOf(p), o = O[valueOf(e, p)]; return Object.values(O).some(x => x.desc) ? (o && o.desc) || '' : null; }
+    if (p.press && !isLiq()) return `Absolute: vacuum = 0, atmosphere = 1013 mbar.` + (e[p.k] > PATM * 1.02 ? ` This is ${fmtNum((e[p.k] - PATM) / 1000)} bar above the atmosphere (gauge); you can also type e.g. “6 bar(g)”.` : '');
     return isLiq() && p.hintL ? p.hintL : p.hint != null ? p.hint : null;
   }
   function numError(p, v) {
@@ -1223,6 +1245,9 @@
 
   // what to do about a design warning
   const REMEDIES = [
+    [/outlet is not connected/, 'Connect the outlet to Atmosphere, or to the next pump.'],
+    [/^not connected at/, 'Draw the circuit on from here. It also needs a supply or a tank, which sets the pressure.'],
+    [/^no tank or supply/, 'Connect “Return / open tank” to one point, best at the pump inlet: like an expansion tank it sets the pressure of the loop.'],
     [/would boil/, 'Raise the pressure (supply/return), reduce losses upstream of this point, or keep the liquid colder.'],
     [/would condense/, 'Lower the pressure or raise the temperature of the circuit; if the substance is meant to be liquid, set State to Automatic.'],
     [/^not calculated/, 'Choose another substance or replace this part; it works again as soon as the state fits.'],
@@ -1273,7 +1298,7 @@
       const nP = sim.elements.filter(x => TYPES[x.t].pump).length;
       el.innerHTML = selection.size > 1
         ? `<h4>${selection.size} parts selected</h4><p class="d">Move them together, or press Delete. Select a single part to see and change its values.</p>`
-        : `<h4>Circuit</h4><p class="d">${sim.elements.length} parts, ${sim.net ? sim.net.nodes.length : 0} nodes, ${nP} pumps. Select a part to see and change its values here; hover over a part for its live values.</p>`;
+        : `<h4>Circuit</h4><p class="d">${sim.elements.length} parts, ${sim.net ? sim.net.nodes.length : 0} nodes, ${nP} pump${nP === 1 ? '' : 's'}. Select a part to see and change its values here; hover over a part for its live values.</p>`;
       return;
     }
     if (e !== editFor) buildPanelEdit(e);
@@ -1290,9 +1315,10 @@
     for (const b of document.querySelectorAll('#tools button[data-id]')) b.classList.toggle('on', b.dataset.id === m);
     cv.style.cursor = m === 'select' ? 'default' : 'crosshair';
     const pr = presetById(m);
+    $('#empty .row').hidden = m !== 'select'; // the buttons would be in the way of drawing
     $('#hint').textContent = m === 'select'
-      ? 'Drag to move · click valves/pumps to switch (Shift-click: select only) · double-click to edit · wheel to zoom · Alt/middle-drag to pan'
-      : `Drag on the grid to place: ${pr.label}${TYPES[pr.t].n === 1 ? ' (start at the connection point)' : TYPES[pr.t].pump ? ' (from inlet to outlet)' : ''} · Esc to stop`;
+      ? 'Drag to move · click valves/pumps to switch (Shift-click: only select) · double-click to edit · wheel to zoom · Alt/middle-drag to pan'
+      : `Drag on the grid to place: ${pr.label}${TYPES[pr.t].n === 1 ? ' (start at the connection point)' : TYPES[pr.t].pump || TYPES[pr.t].opens ? ' (from inlet to outlet)' : ''} · Esc to stop`;
   }
 
   // a part that lies on a tube or connection becomes part of it
@@ -1704,6 +1730,9 @@
     toast(`Saved “${name}” to My parts`);
     return true;
   }
+  // for searching: KF25 is found as DN25 too, spaces do not matter
+  const searchText = x => x.toLowerCase().replace(/×/g, 'x').replace(/\bkf(\d+)/g, '$& dn$1').replace(/\s+/g, '');
+  const findOf = p => (ALL_PRESETS.find(x => x.t === p.t && x.find) || {}).find || ''; // other names of the part type
   const partType = p => typeName({ t: p.t, sw: p.p.sw });
   // forEl: apply the chosen part to this element; otherwise arm placement
   function openLibrary(forEl) {
@@ -1716,9 +1745,9 @@
       <menu><button type="button" id="lib-exp">Export my parts</button><label class="btn">Import<input type="file" id="lib-imp" accept=".json,application/json" hidden></label><button value="ok" class="primary">Close</button></menu></form>`;
     const list = dlg.querySelector('#lib-list');
     const draw = () => {
-      const norm = x => x.toLowerCase().replace(/×/g, 'x').replace(/\s+/g, '');
+      const norm = searchText;
       const q = norm(dlg.querySelector('#lib-q').value);
-      const parts = libFor(tFilter).filter(p => !q || norm(p.name + ' ' + p.cat + ' ' + partType(p)).includes(q));
+      const parts = libFor(tFilter).filter(p => !q || norm(p.name + ' ' + p.cat + ' ' + partType(p)).includes(q) || norm(findOf(p)).includes(q));
       const cats = [...new Set(parts.map(p => p.cat))];
       list.innerHTML = cats.map(c => `<h4>${esc(c)}</h4>` + parts.filter(p => p.cat === c).map(p =>
         `<div class="it"><button type="button" data-id="${esc(p.id)}" title="${esc(p.note || '')}"><span>${esc(p.name)}</span><small>${esc(partType(p))}${p.note ? ' · ' + esc(p.note) : ''}</small></button>${p.mine ? `<button type="button" class="del" data-del="${esc(p.id)}" title="Delete this part" aria-label="Delete ${esc(p.name)}">×</button>` : ''}</div>`).join('')).join('') ||
@@ -2000,16 +2029,18 @@
       let any = false, head = null, inGroup = false;
       const flush = () => { if (head) head.hidden = !inGroup; };
       // matching parts of the library with their values, e.g. a scroll pump or an elbow
-      const lib = q ? libFor().filter(p => p.name.toLowerCase().includes(q)).slice(0, 12) : [];
+      const lib = q ? libFor().filter(p => searchText(p.name).includes(searchText(q))).slice(0, 12) : [];
       $('#p-lib').innerHTML = lib.length ? '<h3>From the library</h3>' + lib.map(p => pbtn({ id: partPreset(p).id, label: p.name })).join('') : '';
       for (const el of $('#tools').children) {
         if (el.tagName === 'H3') { flush(); head = el; inGroup = false; continue; }
         if (el.tagName !== 'BUTTON') continue;
-        const show = !q || el.dataset.id === 'lib' || (el.textContent + ' ' + el.title).toLowerCase().includes(q);
+        const show = !q || el.dataset.id === 'lib' || searchText(el.textContent + ' ' + el.title).includes(searchText(q));
         el.hidden = !show; if (show && el.dataset.id !== 'select' && el.dataset.id !== 'lib') { any = true; inGroup = true; }
       }
       flush();
-      $('#tools .none').hidden = any || lib.length || !q;
+      const none = $('#tools .none'), miss = [...new Set(ALL_PRESETS.filter(p => p.t && !PRESETS.includes(p) && !PRESETS.some(x => x.id === p.id) && searchText(p.label + ' ' + (p.find || '')).includes(searchText(q))).map(p => p.label))].slice(0, 3);
+      none.hidden = any || lib.length || !q;
+      none.textContent = !miss.length ? 'No part matches.' : `${miss.join(', ')}: only for ${isLiq() ? 'gases, choose e.g. Air' : 'liquids, choose e.g. Water'} under Substance at the top.`;
     });
     $('#p-q').addEventListener('keydown', ev => { if (ev.key === 'Enter') { const b = [...$('#tools').querySelectorAll('button')].find(x => !x.hidden && x.dataset.id !== 'select' && x.dataset.id !== 'lib'); if (b) b.click(); } });
     setMode(presetById(mode) ? mode : 'select'); // a part that does not fit the state is not offered
@@ -2468,6 +2499,7 @@
           <label>Variants <input type="text" id="v-vals" value="${esc(st.vals)}" placeholder="4, 6, 8   or   2:1:8 (start:step:end)" aria-describedby="v-err"></label>
           <small class="err" id="v-err" role="alert" hidden>Enter values separated by commas, or start:step:end.</small>
           ${same ? `<label class="chk"><input type="checkbox" id="v-same" ${st.same ? 'checked' : ''}> also change the ${same} other ${esc(typeName(e))} element(s) with the same value (e.g. all sections of a line)</label>` : ''}
+          ${e.on === false ? `<small class="w">⚠ ${esc(elLabel(e))} is switched off in the circuit${st.mode === 'cycle' ? ' unless the cycle switches it on' : ', so its values have no effect'}.</small>` : ''}
           <label>Result <select id="v-mode">${hasCycle ? `<option value="cycle" ${st.mode === 'cycle' ? 'selected' : ''}>Cycle: time of every step</option>` : ''}<option value="steady" ${st.mode === 'steady' ? 'selected' : ''}>Steady state: all sensors (gauges, flow, temperature)</option></select></label>
         </div>
         <div id="v-out">${table()}</div>
@@ -2480,6 +2512,7 @@
       const p = nparams(el()).find(q => q.k === st.key);
       return `<canvas id="v-ch" aria-label="Result chart"></canvas>
         <label class="d">Chart: <select id="v-col">${st.cols.map((c, i) => `<option value="${i}" ${i === st.col ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select></label>
+        ${st.cols.length > 3 ? `<p class="d">${st.cols.length} results – scroll the table sideways, or pick one for the chart.</p>` : ''}
         <div class="vt use"><table><tr><th>${esc(p.label)}${unitOf(p) ? ' [' + esc(unitOf(p)) + ']' : ''}</th>${st.cols.map(c => `<th>${esc(c)}</th>`).join('')}<th></th></tr>
         ${st.rows.map((r, i) => `<tr><td>${r.x}</td>${st.cols.map(c => `<td>${r.err && r.m[c] == null ? '' : fmtCell(r.m[c])}</td>`).join('')}<td>${r.err ? `<span class="w">⚠ ${esc(r.err)}</span>` : ''}<button type="button" data-use="${i}" class="sm">Use</button></td></tr>`).join('')}</table></div>`;
     };

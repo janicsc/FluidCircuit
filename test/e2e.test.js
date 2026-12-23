@@ -926,6 +926,40 @@ const KV = {
     await p.context().close();
   }
 
+  // 9b. Parts, search and hints for people who do not know vacuum terms ---------------------------
+  {
+    const p = await fresh(browser);
+    await menuItem(p, 'File', 'New'); await p.waitForTimeout(200);
+    const find = async q => { await p.fill('#p-q', q); return p.evaluate(() => ({ l: [...document.querySelectorAll('#tools button[data-id]')].filter(b => !b.hidden && !['select', 'lib'].includes(b.dataset.id)).map(b => b.dataset.id), none: document.querySelector('#tools .none').hidden ? '' : document.querySelector('#tools .none').textContent })); };
+    const has = async (q, id) => (await find(q)).l.includes(id);
+    ok(await has('safety', 'relief') && await has('non-return', 'check') && await has('reducing', 'regulator') && await has('vacuum pump', 'rotary') && await has('capacitance', 'pirani') && await has('compressed air', 'bottle'), 'search finds parts by everyday names');
+    ok((await find('DN25')).l.length > 0, 'search finds KF25 parts as DN25');
+    const r = await find('heat exchanger');
+    ok(!r.l.length && /Radiator.*only for liquids.*Water/.test(r.none), 'a part for the other state is named: ' + r.none);
+    await p.fill('#p-q', '');
+    const place = (id, x1, y1, x2, y2) => p.evaluate(([t, a, b, c, d]) => { const T = VAC.TYPES[t], e = { t, id: 900 + vacsim.sim.elements.length, x1: a * 16, y1: b * 16, x2: c * 16, y2: d * 16 }; for (const q of T.params) e[q.k] = q.def; vacsim.sim.elements.push(e); vacsim.sim.rebuild(true); }, [id, x1, y1, x2, y2]);
+    await p.click('#tools [data-id="rotary"]');
+    ok(await p.locator('#empty .row').isHidden(), 'empty canvas: the buttons give way to drawing once a part is picked');
+    await p.keyboard.press('Escape');
+    ok(await p.locator('#empty .row').isVisible(), 'and come back with Escape');
+    await place('chamber', 10, 10, 10, 5); await place('rotary', 10, 10, 16, 10); await p.waitForTimeout(300);
+    const info = async t => { await p.evaluate(t => vacsim.select(vacsim.sim.elements.find(x => x.t === t)), t); await p.waitForTimeout(250); return p.textContent('#info'); };
+    ok(/outlet is not connected/.test(await info('rotary')) && /to Atmosphere/.test(await info('rotary')), 'pump with an open outlet: warning with what to do');
+    await place('source', 16, 10, 16, 14);
+    ok(!/not connected/.test(await info('rotary')), 'the warning goes away with Atmosphere');
+    await p.evaluate(() => { vacsim.sim.elements.find(x => x.t === 'rotary').on = false; });
+    await p.click('text=Compare variants…');
+    ok(/switched off/.test(await p.textContent('#dlg')), 'Compare variants says that the chosen pump is off');
+    await p.keyboard.press('Escape');
+    await place('relief', 20, 10, 26, 10); await info('relief');
+    await p.fill('#i_pset', '6 bar(g)'); await p.press('#i_pset', 'Enter');
+    ok(Math.abs(await p.evaluate(() => vacsim.sim.elements.find(x => x.t === 'relief').pset) - 7013.25) < 0.01 && /6 bar above/.test(await p.textContent('#i_pset-hint')), 'a gauge pressure can be typed for a gas, the hint shows it');
+    await menuItem(p, 'Examples', 'Closed cooling loop'); await p.waitForTimeout(400);
+    ok(/W\/K/.test(await info('radiator')) && await p.evaluate(() => !vacsim.sim.elements.some(e => e.warn)), 'cooling loop with a radiator runs without a warning');
+    ok(!p.errs.length, 'no console errors (parts and hints) ' + p.errs.join(' | '));
+    await p.context().close();
+  }
+
   // 10. Pumping-speed curve from the datasheet ------------------------------------------------------
   {
     const p = await fresh(browser);
