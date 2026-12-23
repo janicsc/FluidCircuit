@@ -69,7 +69,7 @@ export const pipe: TwoPort & {
   calc(e: El, pa: number, pb: number, ctx: Ctx): TubeFlow;
 } = {
   name: 'Pipe / hose', n: 2, key: 'p',
-  params: [P('dmm', 'Inner diameter', 'mm', 40), P('lm', 'Length (centre line, with bends)', 'm', 1), P('bends', 'Bends', '', undefined, { type: 'bends' }),
+  params: [P('dmm', 'Inner diameter', 'mm', 40), P('lm', 'Length (centre line, with bends)', 'm', 1), P('dz', 'Height of the end above the start', 'm', undefined, { type: 'optnum', hint: 'The start (p₁) is where the line was drawn from. Negative if the pipe leads down. Empty: level.' }), P('bends', 'Bends', '', undefined, { type: 'bends' }),
     P('K', 'Extra loss coefficient K', '', 0), P('ends', 'Include entry + exit loss (0.5 + 1)', '', true, { type: 'bool' }),
     P('bend', 'Additional bend angle, high vacuum only', '°', 0, { hint: 'From before pipes had a list of bends. Set it to 0 once the bends are in the list; a K entered for them as well.' }), P('rough', 'Wall roughness', 'mm', 0.0015)],
   desc: 'Round tube from 10⁻⁶ mbar to several bar. Molecular/transition: Clausing transmission probability with the Knudsen factor of eq. 1.26. Viscous: compressible isothermal flow p₁² − p₂² = G²RT(f·L/D + K + 2 ln p₁/p₂) with Colebrook friction (roughness) and choking. Roughness: PE/PA/PTFE/PU hose ≈ 0.0015 mm, drawn stainless tube ≈ 0.0015–0.015 mm, corrugated bellows hose: add K ≈ 0.5–1 per metre (or more). Bends: loss coefficient from radius, bore and angle (Rennels & Hudson 2012) in viscous flow and for liquids, 1.33·d per 180° of additional length in molecular flow (1.32).',
@@ -78,7 +78,7 @@ export const pipe: TwoPort & {
   calc(e, pa, pb, ctx) { return gasTube(e.dmm / 10, e.lm * 100, this.Kt(e), pa, pb, ctx.gas, (e.bend || 0) + bendsOf(e).a, e.rough == null ? 0.0015 : e.rough); },
   flow(e, pa, pb, ctx) { return this.calc(e, pa, pb, ctx).Q; },
   volume(e) { const v = Math.PI * e.dmm * e.dmm / 4 * e.lm / 1000; return [v / 2, v / 2]; },
-  label(e) { return `⌀${fmtNum(e.dmm)} mm × ${fmtNum(e.lm)} m`; },
+  label(e, liq) { return `⌀${fmtNum(e.dmm)} mm × ${fmtNum(e.lm)} m` + (liq && e.dz ? `, ${e.dz > 0 ? '↑' : '↓'} ${fmtNum(Math.abs(e.dz))} m` : ''); },
   info(e, pa, pb, Q, ctx) { return tubeInfo(this.calc(e, pa, pb, ctx), pa, pb, ctx); },
 };
 TYPES.pipe = pipe;

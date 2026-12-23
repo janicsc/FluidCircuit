@@ -1091,6 +1091,12 @@ const KV = {
     ok(await p.evaluate(() => vacsim.sim.elements[0].p) === 8013 && /Gas supply/.test(await p.textContent('#info')) && /Supplied flow\s*2\d\d/.test(await p.textContent('#info')), 'one click makes it 7 bar(g); the supply shows its flow');
     await p.click('#c-ss'); await p.waitForFunction(() => /supplied flow/.test(document.querySelector('#dlg').textContent), null, { timeout: 10000 }).catch(() => {});
     ok(/Gas supply.*supplied flow\s*2\d\d/.test(await p.textContent('#dlg')), 'steady state lists the air consumption'); await p.keyboard.press('Escape');
+    // height of a pipe: its share of the pressure drop, and only for liquids
+    await menuItem(p, 'Examples', 'Pump fills a tank'); await p.waitForTimeout(400); await p.evaluate(() => vacsim.select(vacsim.sim.elements.find(e => e.name === 'Riser'))); await p.waitForTimeout(300);
+    ok(/Δp from height\s*0\.98 bar/.test(await p.innerText('#info')) && await p.inputValue('#i_dz') === '10' && !(await p.evaluate(() => vacsim.sim.elements.some(e => e.warn))), 'riser of 10 m: 0.98 bar from the height');
+    await p.fill('#i_dz', '-3'); await p.press('#i_dz', 'Tab'); await p.waitForTimeout(300); ok(await p.evaluate(() => vacsim.sim.elements.find(e => e.name === 'Riser').dz) === -3 && /↓|Δp from height\s*0\.29 bar/.test(await p.innerText('#info')), 'a pipe can lead down');
+    await menuItem(p, 'Examples', 'Pneumatic cylinder'); await p.waitForTimeout(300); await p.evaluate(() => vacsim.select(vacsim.sim.elements.find(e => e.name === 'Tube A'))); await p.waitForTimeout(300);
+    ok(!(await p.isVisible('#i_dz')) && await p.isVisible('#i_lm'), 'no height for gases');
     // refrigeration parts follow the substance, also in an empty circuit where nothing changes between gas and liquid
     const cool = () => p.locator('#tools [data-id="compressor"]').count();
     await menuItem(p, 'File', 'New'); await p.selectOption('#sub', 'R134a'); await p.waitForTimeout(200); const withR = await cool();

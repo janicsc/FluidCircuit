@@ -75,7 +75,7 @@ export interface El {
   t: string; id?: number; name?: string;
   x1: number; y1: number; x2: number; y2: number;
   // parameters, see TYPES[t].params
-  dmm: number; lm: number; lmm: number; K: number; ends: boolean; bend: number; /** bends as text, see parseBends */ bends?: string; rough: number; angle: boolean;
+  dmm: number; lm: number; lmm: number; K: number; ends: boolean; bend: number; /** pipe with a liquid: height of the end above the start, m */ dz?: number | null; /** bends as text, see parseBends */ bends?: string; rough: number; angle: boolean;
   /** valve open, or opening of the needle valve in % */ open: boolean | number;
   spec: string; C: number; b: number; Kv: number; Cv: number; d: number; deq: number; inlet: string; shape: string; pos: number; sw: boolean;
   /** needle valve: check valve beside it */ back: boolean; amax: number; dia: number; cd: number;

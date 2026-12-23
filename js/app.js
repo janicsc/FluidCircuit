@@ -38,7 +38,7 @@
     { id: 'lib', label: 'Parts library…', key: 'y' },
     { g: 'Lines & valves' },
     { id: 'wire', t: 'wire', label: 'Connection', key: 'w', q: 1, find: 'ideal line, wire, joint, tee, conductor, node, junction' },
-    { id: 'pipe', t: 'pipe', label: 'Pipe / hose', key: 'p', q: 1, find: 'tube, tubing, line, bellows, duct, resistor, inductor, cable' },
+    { id: 'pipe', t: 'pipe', label: 'Pipe / hose', key: 'p', q: 1, find: 'tube, tubing, line, bellows, duct, riser, height, resistor, inductor, cable' },
     // one block for everything that only resists the flow; the inspector offers bore or datasheet values and whether it can be switched
     { id: 'valve', t: 'valve', label: 'Valve / fitting', key: 'v', q: 1, ph: 'gas', find: VF },
     { id: 'valve', t: 'cvalve', label: 'Valve / fitting', key: 'v', q: 1, ph: 'liquid', find: VF, p: { spec: 'kv', Kv: 1.5 } },
@@ -198,7 +198,7 @@
 
   // ---- Element helpers -----------------------------------------------------
   // usual sizes for liquids and compressed air; the standard values of the parts are those of vacuum lines
-  const usual = t => (isLiq() && /^oil/.test(sim.sub) ? { pipe: { dmm: 10 }, cyl: { dbore: 40, drod: 25, stroke: 300, load: 5000, mass: 50 }, valve4: { Kv: 3 }, lpump: { prelief: 200 }, relief: { pset: 1e5 + 1013 }, regulator: { pset: 5e4 + 1013 } } : isLiq() ? { pipe: { dmm: 10 }, cyl: { dbore: 40, drod: 25, stroke: 300, load: 500, mass: 50 }, valve4: { Kv: 3 } } : VAC.pressUnit() === 'Pa(g)' ? { pipe: { dmm: 100, lm: 2 }, valve: { dmm: 100, lmm: 100 }, orifice: { dia: 50 }, chamber: { V: 200 } } : gaugeUnit() ? { pipe: { dmm: 6 }, valve: { dmm: 6, lmm: 20 }, chamber: { V: 2 }, leak: { QL: 0.1 } } : {})[t];
+  const usual = t => (isLiq() && /^oil/.test(sim.sub) ? { pipe: { dmm: 10 }, cyl: { dbore: 40, drod: 25, stroke: 300, load: 5000, mass: 50 }, valve4: { Kv: 3 }, lpump: { prelief: 200 }, relief: { pset: 1e5 + 1013 }, regulator: { pset: 5e4 + 1013 }, needle: { amax: 10, open: 50 } } : isLiq() ? { pipe: { dmm: 10 }, cyl: { dbore: 40, drod: 25, stroke: 300, load: 500, mass: 50 }, valve4: { Kv: 3 }, needle: { amax: 50, open: 50 } } : VAC.pressUnit() === 'Pa(g)' ? { pipe: { dmm: 100, lm: 2 }, valve: { dmm: 100, lmm: 100 }, orifice: { dia: 50 }, chamber: { V: 200 } } : gaugeUnit() ? { pipe: { dmm: 6 }, valve: { dmm: 6, lmm: 20 }, chamber: { V: 2 }, leak: { QL: 0.1 }, needle: { amax: 5, open: 50 } } : {})[t];
   function newElement(preset, x1, y1, x2, y2) {
     const T = TYPES[preset.t];
     const e = { id: nextId++, t: preset.t, x1, y1, x2, y2 };
@@ -345,11 +345,23 @@
     cx.strokeStyle = col; cx.lineWidth = w;
     cx.beginPath(); cx.moveTo(x1, y1); cx.lineTo(x2, y2); cx.stroke();
   }
+  let texts = null, pipeLabels = []; // places taken by texts, and the labels of pipes, which give way to them
   function text(s, x, y, col, align, font, base) {
     if (icon && !/^600 11\.5px/.test(font)) return; // only the letters inside symbols
     cx.fillStyle = col; cx.textAlign = align || 'center'; cx.textBaseline = base || 'middle';
     cx.font = font || '12px "Sofia Sans Semi Condensed", sans-serif';
     cx.fillText(s, x, y);
+    if (texts) { const w = cx.measureText(s).width; texts.push([x - (align === 'left' ? 0 : align === 'right' ? w : w / 2), y - 6, w, 12]); }
+  }
+  function drawPipeLabels() {
+    for (const { parts, x, y, up, col, sel } of pipeLabels) {
+      cx.font = '12px "Sofia Sans Semi Condensed", sans-serif';
+      const w = Math.max(...parts.map(s => cx.measureText(s).width)), h = 13 * parts.length;
+      const free = y0 => !texts.some(([a, b, c, d]) => a < x + w / 2 + 2 && a + c > x - w / 2 - 2 && b < y0 + h - 7 && b + d > y0 - 6);
+      const at = [y, up - h + 13].find(free) ?? (sel ? y : null); // no room below or above: the values show when pointed at
+      if (at != null) parts.forEach((s, i) => text(s, x, at + i * 13, col, 'center'));
+    }
+    pipeLabels = []; texts = null;
   }
   function circle(x, y, r, fill, stroke, lw) {
     cx.beginPath(); cx.arc(x, y, r, 0, Math.PI * 2);
@@ -710,7 +722,7 @@
         cx.strokeStyle = ca; cx.lineWidth = 2; cx.strokeRect(x - 40, y - 22, 80, 44);
         text(fmtNum(e.V) + ' l', x, y - 8, C.ink, 'center', '600 13px "Sofia Sans Semi Condensed", sans-serif');
         text(fmtP(pa), x, y + 8, C.ink, 'center', '10px "IBM Plex Mono", monospace');
-        if (opts.labels && e.name) text(e.name, x, y - 30, C.label, 'center');
+        if (opts.labels && e.name) text(e.name, x, g.uy > 0.5 ? y + 31 : y - 30, C.label, 'center'); // not across its lead
         return;
       }
       if (e.t === 'gauge') {
@@ -795,6 +807,7 @@
       parts.push(offText(e) + labelOf(e));
       const col = e.warn ? C.warn : C.label;
       if (side) parts.forEach((s, i) => text(s, lx, ly + (i - (parts.length - 1) / 2) * 13, col, 'left'));
+      else if (texts && e.t === 'pipe') pipeLabels.push({ parts, x: lx, y: ly + 3, up: 2 * g.my - ly - 3, col, sel: selection.has(e) });
       else parts.forEach((s, i) => text(s, lx, ly + 3 + i * 13, col, 'center'));
     }
   }
@@ -879,9 +892,10 @@
       const sp = e.t === 'compressor' ? (e.on ? 9 : 0) : e.t === 'lpump' ? (e.on ? 7 : 0) : e.t === 'turbo' ? 14 * e.f : e.t === 'roots' ? 5 * e.f : e.t === 'rotary' ? (e.on ? 5 : 0) : e.t === 'cryo' ? 0.4 * e.f : 0;
       e._rot = ((e._rot || 0) + sp * realDt) % (Math.PI * 2);
     }
-    // draw wires & pipes first, then bodies
+    texts = []; // draw wires & pipes first, then bodies
     for (const e of els) if (e.t === 'wire' || e.t === 'pipe') drawElement(e);
     for (const e of els) if (e.t !== 'wire' && e.t !== 'pipe') drawElement(e);
+    drawPipeLabels();
     if (opts.dots) { const lines = VAC.lineFlows(sim); for (const e of els) drawDots(e, (lines.has(e) ? lines.get(e) : e._Q) || 0, realDt); }
     // posts
     const cnt = new Map();
@@ -1230,7 +1244,7 @@
   for (const t of ['check', 'regulator', 'relief', 'valve4']) SPEC_KEYS[t] = { iso: ['C', 'b'], kv: ['Kv'], cv: ['Cv'], dia: ['deq'] };
   // a pump curve replaces the single values; otherwise only those of the chosen type count
   const PUMP_KEYS = { H0: 'centrifugal', Qmax: 'centrifugal', Qset: 'positive', prelief: 'positive' };
-  const usedParam = (e, p) => { if (e.t === 'cyl' && p.k === 'spring') return e.act === 'single'; if (e.t === 'lpump' && PUMP_KEYS[p.k]) return !e.curve && PUMP_KEYS[p.k] === e.kind; if (e.t === 'rotary' && p.k === 'S') return !e.curve; if (e.t === 'evaporator' && ['T0', 'C', 'UAi', 'load'].includes(p.k)) return e.med !== 'fixed'; if (e.t === 'evaporator' && p.k === 'Tm') return e.med === 'fixed'; if (e.sw === false && (p.k === 'pos' || (p.k === 'open' && e.open))) return false; if (e.t === 'chamber' && p.k === 'A') return e.mat !== 'none'; if (e.t === 'chamber' && p.k === 'mat') return e.mat !== 'none' || !gaugeUnit(); if (e.t === 'gauge' && p.k === 'fs') return e.kind === 'cdg'; if (e.t === 'gauge' && isLiq() && (p.k === 'target' || p.k === 'tdir')) return false; if (isLiq() && ((e.t === 'orifice' && p.k === 'cd') || (e.t === 'pipe' && p.k === 'bend'))) return false; if (e.t === 'pipe' && p.k === 'bend' && !e.bend) return false; const m = SPEC_KEYS[e.t]; if (!m || !m[e.spec]) return true; const all = [].concat(...Object.values(m)); return !all.includes(p.k) || m[e.spec].includes(p.k); };
+  const usedParam = (e, p) => { if (e.t === 'cyl' && p.k === 'spring') return e.act === 'single'; if (e.t === 'lpump' && PUMP_KEYS[p.k]) return !e.curve && PUMP_KEYS[p.k] === e.kind; if (e.t === 'rotary' && p.k === 'S') return !e.curve; if (e.t === 'evaporator' && ['T0', 'C', 'UAi', 'load'].includes(p.k)) return e.med !== 'fixed'; if (e.t === 'evaporator' && p.k === 'Tm') return e.med === 'fixed'; if (e.sw === false && (p.k === 'pos' || (p.k === 'open' && e.open))) return false; if (e.t === 'chamber' && p.k === 'A') return e.mat !== 'none'; if (e.t === 'chamber' && p.k === 'mat') return e.mat !== 'none' || !gaugeUnit(); if (e.t === 'gauge' && p.k === 'fs') return e.kind === 'cdg'; if (e.t === 'gauge' && isLiq() && (p.k === 'target' || p.k === 'tdir')) return false; if (isLiq() && ((e.t === 'orifice' && p.k === 'cd') || (e.t === 'pipe' && p.k === 'bend'))) return false; if (e.t === 'pipe' && p.k === 'bend' && !e.bend) return false; if (e.t === 'pipe' && p.k === 'dz') return isLiq(); const m = SPEC_KEYS[e.t]; if (!m || !m[e.spec]) return true; const all = [].concat(...Object.values(m)); return !all.includes(p.k) || m[e.spec].includes(p.k); };
   // valves and fittings: whether it can be switched and the kind of flow data come first. The bore is one more kind of flow
   // data here, although it is a part type of its own in files (js/valve.js); only switchable parts have it
   const BORE = { bore: { name: 'Bore and body', desc: 'Nominal bore, body length and loss coefficient K. Valid from high vacuum to several bar; the usual choice for vacuum valves.' } };
@@ -1256,7 +1270,7 @@
     if (p.type === 'bool') inp = `<input type="checkbox" id="${id}" ${valueOf(e, p) ? 'checked' : ''}>`;
     else if (p.type === 'enum') inp = `<select id="${id}">${Object.entries(optsOf(p)).map(([k, o]) => `<option value="${k}" ${valueOf(e, p) === k ? 'selected' : ''}>${esc(o.name)}</option>`).join('')}</select>`;
     else if (p.type === 'bends') inp = `<div class="bends" id="${id}" role="group" aria-label="Bends"></div>`;
-    else inp = `<input type="text" inputmode="decimal" id="${id}" value="${esc(toUi(p, e[p.k]) ?? '')}"${p.type === 'optnum' ? ' placeholder="as the circuit"' : ''}>`;
+    else inp = `<input type="text" inputmode="decimal" id="${id}" value="${esc(toUi(p, e[p.k]) ?? '')}"${p.type === 'optnum' ? ` placeholder="${p.k === 'dz' ? 'level' : 'as the circuit'}"` : ''}>`;
     const hint = hintText(e, p);
     return `<div class="f"><label for="${id}">${esc(p.label)}${unitOf(p) ? ` <span class="u">${esc(unitOf(p))}</span>` : ''}</label>${inp}<small class="err" id="${id}-err" role="alert" hidden></small>` +
       (hint != null ? `<small class="hint" id="${id}-hint">${esc(hint)}</small>` : '') + '</div>';
@@ -1458,6 +1472,8 @@
     [/ice is not/, 'Raise the pressure or the temperature at this point.'],
     [/vapour in the pump/, 'Raise the suction pressure or keep the liquid colder.'],
     [/last point of the pump curve/, 'Add points at higher pressure from the datasheet, or reduce the resistance of the circuit.'],
+    [/flows back through the running/, 'Choose a pump with a larger shut-off head (height in metres plus friction), and put a check valve behind it.'],
+    [/shorter .* than its difference/, 'Enter the length along the pipe; it is at least the difference in height.'],
     [/slows the flow/, 'Leave the pump out, feed it from an open tank instead of a supply under pressure, or choose one with a larger max. flow.'],
     [/NPSH/, 'Place the pump lower or closer to the tank, use a wider / shorter suction line, or raise the suction pressure.'],
     [/velocity/, 'Use a larger inner diameter or less flow; aim for 1–3 m/s in hoses.'],
@@ -1708,7 +1724,8 @@
     if (!els.length) { view.ox = 40; view.oy = 40; view.s = 1; return; }
     let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
     for (const e of els) for (const p of [{ x: e.x2, y: e.y2 }, ...VAC.postsOf(e)]) { x0 = Math.min(x0, p.x); y0 = Math.min(y0, p.y); x1 = Math.max(x1, p.x); y1 = Math.max(y1, p.y); }
-    x0 -= 100; y0 -= 60; x1 += 140; y1 += 50;
+    const left = els.some(e => ['gauge', 'ltemp'].includes(e.t) && e.x2 < e.x1 && e.x2 < x0 + 40) ? 130 : 100; // the reading stands beside it
+    x0 -= left; y0 -= 60; x1 += 140; y1 += 50;
     const top = 40, Hf = H - top - 24, Wf = W - 60; // keep clear of the zoom buttons (top), the hint line (bottom) and the colour scale (right)
     view.s = clamp(Math.min(Wf / (x1 - x0), Hf / (y1 - y0)), 0.3, 1.8);
     view.ox = (Wf - (x1 - x0) * view.s) / 2 - x0 * view.s;
@@ -1851,8 +1868,8 @@
     return { v: +((v * A[1] + zero(a.ref || b.ref) - zero(b.ref)) / B[1]).toPrecision(7) };
   }
   const parseNum = (s, unit) => parseField(s, unit).v;
-  const ZERO_OK = ['rough', 'lm', 'bend', 'open', 'p0', 'K', 'eps', 'Rc', 'hamb', 'P', 'target', 'pos', 'T0', 'T', 'p', 'QL', 'sccm', 'Qset', 'b', 'b2', 'tsw', 'pult'];
-  const NEG_OK = ['p', 'T', 'T0'];
+  const ZERO_OK = ['rough', 'dz', 'lm', 'bend', 'open', 'p0', 'K', 'eps', 'Rc', 'hamb', 'P', 'target', 'pos', 'T0', 'T', 'p', 'QL', 'sccm', 'Qset', 'b', 'b2', 'tsw', 'pult'];
+  const NEG_OK = ['p', 'T', 'T0', 'dz'];
   function openEdit(e, again) {
     const T = TYPES[e.t];
     if (!again) snapshot();

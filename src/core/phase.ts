@@ -504,6 +504,7 @@ export function check(sim: SimState) {
     if (T.check) w.push(T.check(e, st[0], sim, st[1]));
     if (st.some(s => s.p > ph.p1)) w.push(`close to the critical pressure (${fmtNum(d.pc)} bar) – not calculated above`);
     if (st.some(s => s.p < ph.p0)) w.push(`at the triple point (${fmtNum(d.Tt)} °C) – ice is not calculated`);
+    if (e.t === 'pipe' && e.dz) w.push('the height difference is not counted while evaporation is calculated');
     if (e.t === 'receiver' && 1 - st[0].vol > 0.95) w.push('vessel full – less filling or a larger volume');
     if (stuck.has(e)) w.push('the calculation did not converge in this step');
     e.warn = w.filter(Boolean).join('; ');

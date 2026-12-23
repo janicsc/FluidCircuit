@@ -410,6 +410,7 @@
     params: [
       P("dmm", "Inner diameter", "mm", 40),
       P("lm", "Length (centre line, with bends)", "m", 1),
+      P("dz", "Height of the end above the start", "m", void 0, { type: "optnum", hint: "The start (p₁) is where the line was drawn from. Negative if the pipe leads down. Empty: level." }),
       P("bends", "Bends", "", void 0, { type: "bends" }),
       P("K", "Extra loss coefficient K", "", 0),
       P("ends", "Include entry + exit loss (0.5 + 1)", "", true, { type: "bool" }),
@@ -438,8 +439,8 @@
       const v = Math.PI * e.dmm * e.dmm / 4 * e.lm / 1e3;
       return [v / 2, v / 2];
     },
-    label(e) {
-      return `⌀${fmtNum(e.dmm)} mm × ${fmtNum(e.lm)} m`;
+    label(e, liq) {
+      return `⌀${fmtNum(e.dmm)} mm × ${fmtNum(e.lm)} m` + (liq && e.dz ? `, ${e.dz > 0 ? "↑" : "↓"} ${fmtNum(Math.abs(e.dz))} m` : "");
     },
     info(e, pa, pb, Q, ctx) {
       return tubeInfo(this.calc(e, pa, pb, ctx), pa, pb, ctx);
@@ -1349,12 +1350,15 @@
     return { h, hA: h * Math.PI * D * L2, Nu, Re };
   }
   var fluidOf = (ctx) => ctx.fluid;
+  var column = (e, fl) => e.dz ? fl.rho * 9.81 * e.dz / 1e5 : 0;
   pipe.liq = {
     flow(e, pa, pb, ctx) {
-      return tubeFlow(pa, pb, e.dmm / 1e3, e.lm, pipe.Kt(e), (e.rough == null ? 15e-4 : e.rough) / 1e3, fluidOf(ctx));
+      return tubeFlow(pa - column(e, fluidOf(ctx)), pb, e.dmm / 1e3, e.lm, pipe.Kt(e), (e.rough == null ? 15e-4 : e.rough) / 1e3, fluidOf(ctx));
     },
     info(e, pa, pb, Q, ctx) {
-      return tubeInfo2(Q, pa, pb, e.dmm / 1e3, fluidOf(ctx));
+      const h = column(e, fluidOf(ctx)), rows = tubeInfo2(Q, pa, pb, e.dmm / 1e3, fluidOf(ctx));
+      if (h) rows.splice(1, 0, ["Δp from height", fmtBar(Math.abs(h))], ["Δp from friction", fmtBar(Math.abs(pa - pb - h))]);
+      return rows;
     }
   };
   valve.liq = {
@@ -1654,6 +1658,8 @@
         const pv = pvAt(bi), T = nodes[bi].T, tb = u2.sat ? tsat(sim.sub, bara(bi)) : NaN;
         w.push(!isFinite(pv) ? `above the critical temperature (${fmtNum(u2.d.Tc)} °C) there is no liquid – not calculated` : `would boil here: pressure ${fmtBar(Math.max(bara(bi), 0))} abs is below the vapour pressure ${fmtBar(pv)} abs at ${fmtT(T)}${isFinite(tb) ? ` (boils at ${fmtT(tb)})` : ""}; ${ends.loop(e) ? "evaporation is not calculated in a closed loop" : "no evaporation is calculated for this substance or state setting"}`);
       } else if (e.t === "lpump" && e.on && !free(e) && (bara(e._n[0]) - pvAt(e._n[0])) * 1e5 / (fl.rho * 9.81) < 2) w.push("NPSH available < 2 m – cavitation risk");
+      if (e.t === "lpump" && e.on && e.kind !== "positive" && !free(e) && (e._Q || 0) < -1e-5) w.push("liquid flows back through the running pump: the pressure behind it is higher than the pump can reach");
+      if (e.t === "pipe" && Math.abs(e.dz || 0) > e.lm * 1.0001) w.push(`the pipe is shorter (${fmtNum(e.lm)} m) than its difference in height (${fmtNum(Math.abs(e.dz))} m)`);
       if (e.t === "lpart" && e.P > 0 && !(Math.abs(e._Q || 0) > 1e-7)) w.push("no flow through this part, so it keeps heating up");
       const cw = e.t === "lpump" && curveWarn(e, nodes[e._n[1]].p - nodes[e._n[0]].p, fl.rho);
       if (cw) w.push(cw);
@@ -2461,6 +2467,7 @@
       if (T.check) w.push(T.check(e, st[0], sim, st[1]));
       if (st.some((s) => s.p > ph.p1)) w.push(`close to the critical pressure (${fmtNum(d.pc)} bar) – not calculated above`);
       if (st.some((s) => s.p < ph.p0)) w.push(`at the triple point (${fmtNum(d.Tt)} °C) – ice is not calculated`);
+      if (e.t === "pipe" && e.dz) w.push("the height difference is not counted while evaporation is calculated");
       if (e.t === "receiver" && 1 - st[0].vol > 0.95) w.push("vessel full – less filling or a larger volume");
       if (stuck.has(e)) w.push("the calculation did not converge in this step");
       e.warn = w.filter(Boolean).join("; ");

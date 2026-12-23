@@ -172,12 +172,15 @@
     if (h.t === 'pipe') { // together as long as before; bends and end losses stay in the first piece
       const l = h.lm;
       h.lm = +(l * a / (a + b)).toPrecision(4); rest.lm = +(l - h.lm).toPrecision(6);
+      rise(h, rest, a / (a + b));
       Object.assign(rest, { K: 0, bend: 0, bends: undefined, ends: false });
     }
     const i = elements.indexOf(h) + 1;
     return [...elements.slice(0, i), rest, ...elements.slice(i)];
   }
 
+  // the height a pipe rises by is divided like its length
+  function rise(h, rest, a) { if (h.dz) { const z = h.dz; h.dz = +(z * a).toPrecision(4); rest.dz = +(z - h.dz).toPrecision(6); } }
   // does p lie on the line h, but not at one of its ends?
   function inside(h, p) {
     const dx = h.x2 - h.x1, dy = h.y2 - h.y1, ax = p.x - h.x1, ay = p.y - h.y1, l2 = dx * dx + dy * dy, s = l2 ? (ax * dx + ay * dy) / l2 : 0;
@@ -191,6 +194,7 @@
     put(rest, 1, p); put(rest, 2, at(h, 2)); put(h, 2, p);
     if (h.t === 'pipe') {
       const l = h.lm; h.lm = +(l * a).toPrecision(4); rest.lm = +(l - h.lm).toPrecision(6);
+      rise(h, rest, a);
       Object.assign(rest, { K: 0, bend: 0, bends: undefined, ends: false });
     }
     return rest;
