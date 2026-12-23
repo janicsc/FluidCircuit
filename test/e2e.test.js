@@ -900,6 +900,18 @@ const KV = {
   {
     const p = await fresh(browser);
     ok(await p.title() === 'FluidCircuit – vacuum & liquids circuit simulator' && await p.textContent('h1.brand') === 'FluidCircuit', 'page title and header show FluidCircuit');
+    ok(await p.evaluate(() => document.fonts.load('600 20px Oxanium').then(f => f.length === 1)) && await p.locator('link[rel=icon]').count() === 1, 'the title font loads and the page has a tab icon');
+    // the longest state text is that of a boiling substance
+    await p.evaluate(() => [...document.querySelectorAll('#m-ex button')].find(b => /refrigerator/i.test(b.textContent)).click());
+    await p.waitForFunction(() => /vapour/.test(document.getElementById('state').textContent));
+    const cut = [];
+    for (const width of [1440, 1436, 1435, 1241, 1240, 1100]) {
+      await p.setViewportSize({ width, height: 900 });
+      const over = await p.evaluate(() => Math.round(document.getElementById('run').getBoundingClientRect().right - innerWidth));
+      if (over > 0) cut.push(width + ' px: ' + over + ' px');
+    }
+    ok(!cut.length, 'the top bar with the logo fits from 1100 px window width' + (cut.length ? ' – cut off at ' + cut.join(', ') : ''));
+    await p.setViewportSize({ width: 1400, height: 900 });
     const names = () => p.evaluate(() => vacsim.sim.elements.map(e => e.name).filter(Boolean).join(','));
     const want = PUMPDOWN.elements.map(e => e.name).filter(Boolean).join(',');
     await importCircuit(p, Object.assign({ app: 'vacsim' }, PUMPDOWN));
