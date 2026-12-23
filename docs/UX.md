@@ -28,7 +28,8 @@ selected part. So a glance tells input from result. The panel follows the light 
 - The colour scale stands upright like a manometer, highest value on top; pointers in the curve colours show the present values.
   Before, the numbers under the pressure colours ran in the wrong direction (red was labelled 10⁻¹⁰ mbar).
 - Typeface: Sofia Sans Semi Condensed, close to the DIN lettering of technical labels and narrow enough for long parameter
-  names; IBM Plex Mono for readings on the screens.
+  names; IBM Plex Mono for readings on the screens; Oxanium only for the title.
+- Logo: the pump symbol in a line, whose triangle is also a play button. The same drawing is the icon of the browser tab.
 - From 1100 px window width the top bar fits without overlaps.
 
 **Room for the drawing: panels hide, resize and fold.** (`js/panels.js`)
