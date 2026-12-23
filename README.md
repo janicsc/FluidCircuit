@@ -181,7 +181,8 @@ up to its max. fore-vacuum pressure; above it the speed falls in a straight line
 
 ## Controls
 
-Pick a component (parts list on the left, the Parts library or its key), drag on the grid. Click valves/pumps to switch,
+Pick a component (parts list on the left, the Parts library or its key), drag on the grid. The search field also knows
+everyday names (compressed air, safety valve, heat sink) and names the state a part needs. Click valves/pumps to switch,
 double-click to edit, right-click for more (scope, reverse, duplicate). Ctrl+S = save as project, Ctrl+Z/Y,
 Ctrl+C/V, Del, Space = run/stop, wheel = zoom, Alt/middle-drag = pan.
 Values can be typed with a unit (`7 bar`, `700 kPa`, `2.5 cm`); they are converted to the unit of the field.
