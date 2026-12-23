@@ -3,14 +3,14 @@
 // so every applicable row of docs/UX.md has a check that fails when the rule is broken.
 // Run: node test/guidelines.test.js
 const path = require('path');
-const { chromium } = require('playwright');
+const { browserType, name: engine } = require('./browser.js');
 const URL = process.env.E2E_URL || 'file://' + path.resolve(__dirname, '..', 'index.html');
 
 let fails = 0, n = 0;
 const ok = (cond, msg) => { n++; console.log((cond ? 'ok   ' : 'FAIL ') + msg); if (!cond) fails++; };
 
 (async () => {
-  const browser = await chromium.launch();
+  const browser = await browserType.launch();
   const ctx = await browser.newContext({ viewport: { width: 1400, height: 900 } });
   const p = await ctx.newPage();
   const errs = []; p.on('pageerror', e => errs.push(e.message));
@@ -45,9 +45,11 @@ const ok = (cond, msg) => { n++; console.log((cond ? 'ok   ' : 'FAIL ') + msg); 
   // Colour alone / Stroop: a closed valve says "closed" in text, a warning carries the ⚠ sign and words
   ok(await p.evaluate(() => vacsim.sim.elements.some(e => e.t === 'valve' && !e.open)) && (await p.evaluate(() => VAC.TYPES.valve.label(vacsim.sim.elements.find(e => e.t === 'valve' && !e.open)))).includes('closed'),
     'colour alone: a closed valve is labelled "closed", not only drawn in another colour');
+  await p.click('#b-run'); // stopped: the next calculation step would clear the warning
   await p.evaluate(() => { const e = vacsim.sim.elements.find(x => x.t === 'pipe'); e.warn = 'test warning'; });
   await select('pipe');
-  ok(await p.$eval('#info', el => /⚠/.test(el.innerText) && /test warning/.test(el.innerText)), 'colour alone: a warning shows ⚠ and its text in the panel, not only red');
+  ok(await p.waitForFunction(() => { const t = document.querySelector('#info').innerText; return /⚠/.test(t) && /test warning/.test(t); }, null, { timeout: 3000 }).then(() => true, () => false), 'colour alone: a warning shows ⚠ and its text in the panel, not only red');
+  await p.click('#b-run');
   await p.evaluate(() => { vacsim.sim.elements.find(x => x.t === 'pipe').warn = ''; });
 
   // Explainability / processing fluency: the panel says how a result came about (flow regime, conductance)
