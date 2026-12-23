@@ -40,6 +40,7 @@
     // one block for everything that only resists the flow; the inspector offers bore or datasheet values and whether it can be switched
     { id: 'valve', t: 'valve', label: 'Valve / fitting', key: 'v', q: 1, ph: 'gas', find: VF },
     { id: 'valve', t: 'cvalve', label: 'Valve / fitting', key: 'v', q: 1, ph: 'liquid', find: VF, p: { spec: 'kv', Kv: 1.5 } },
+    { id: 'valve3', t: 'valve3', label: '3/2 valve', key: 'x', find: 'three-way valve, changeover valve, solenoid valve, vent valve' },
     { id: 'needle', t: 'needle', label: 'Needle valve', key: 'n', find: 'variable leak valve, dosing valve' },
     { id: 'orifice', t: 'orifice', label: 'Orifice', key: 'o' },
     { g: 'Volumes & supplies' },
@@ -241,7 +242,7 @@
     let best = null, bd = 9 / view.s + 2;
     for (let i = sim.elements.length - 1; i >= 0; i--) {
       const e = sim.elements[i];
-      const d = Math.min(distSeg(w.x, w.y, e.x1, e.y1, e.x2, e.y2), bodyDist(e, w));
+      const d = Math.min(distSeg(w.x, w.y, e.x1, e.y1, e.x2, e.y2), bodyDist(e, w), ...VAC.postsOf(e).slice(2).map(p => { const m = VAC.middle(e); return distSeg(w.x, w.y, m.x, m.y, p.x, p.y); }));
       if (d < bd) { bd = d; best = e; }
     }
     return best;
@@ -255,8 +256,8 @@
   function postAt(w) {
     const r = 7 / view.s + 2;
     for (const e of sim.elements) {
-      if (Math.hypot(w.x - e.x1, w.y - e.y1) < r) return { x: e.x1, y: e.y1, e, i: 0 };
-      if (TYPES[e.t].n === 2 && Math.hypot(w.x - e.x2, w.y - e.y2) < r) return { x: e.x2, y: e.y2, e, i: 1 };
+      const l = VAC.postsOf(e), i = l.findIndex(p => Math.hypot(w.x - p.x, w.y - p.y) < r);
+      if (i >= 0) return { ...l[i], e, i };
     }
     return null;
   }
@@ -281,7 +282,7 @@
 
   function bodyHalf(e) {
     switch (e.t) {
-      case 'valve': case 'needle': return 11;
+      case 'valve': case 'needle': case 'valve3': return 11;
       case 'cvalve': return e.sw === false ? 7 : 11;
       case 'orifice': return 4;
       case 'rotary': case 'roots': case 'turbo': case 'diffusion': case 'lpump': case 'compressor': return 17;
@@ -376,6 +377,27 @@
     const x = TYPES[e.t].n === 1 ? e.x2 : (e.x1 + e.x2) / 2, y = TYPES[e.t].n === 1 ? e.y2 : (e.y1 + e.y2) / 2;
     text(T0.only === 'phase' ? 'needs a refrigerant' : isLiq() ? 'only for gases' : 'only for liquids', x, y - (TYPES[e.t].n === 1 ? 46 : 30), C.note, 'center');
   }
+  // 3/2 valve: a triangle for each port, filled while its path is closed; actuator opposite port 3
+  function drawValve3(e, g, ca, cb, mark) {
+    const l = VAC.postsOf(e), m = VAC.middle(e), [s12, s23] = VAC.shares(e), cc = ncol(e, 2);
+    const dir = p => { const d = Math.hypot(p.x - m.x, p.y - m.y) || 1; return { x: (p.x - m.x) / d, y: (p.y - m.y) / d }; };
+    if (mark) { cx.lineCap = 'round'; line(m.x, m.y, l[2].x, l[2].y, mark, 16); cx.lineCap = 'butt'; }
+    l.forEach((p, i) => {
+      const u = dir(p), open = [s12 > 0, true, s23 > 0][i], a = 11, b = 7;
+      line(p.x, p.y, m.x + u.x * a, m.y + u.y * a, [ca, cb, cc][i], 3);
+      cx.beginPath(); cx.moveTo(m.x, m.y); cx.lineTo(m.x + u.x * a - u.y * b, m.y + u.y * a + u.x * b); cx.lineTo(m.x + u.x * a + u.y * b, m.y + u.y * a - u.x * b); cx.closePath();
+      cx.fillStyle = open ? BG : C.body; cx.fill(); cx.strokeStyle = open ? C.ink : C.body; cx.lineWidth = 1.6; cx.stroke();
+      if (opts.labels) text(String(i + 1), m.x + u.x * 19 + (Math.abs(u.x) > 0.5 ? 0 : 7), m.y + u.y * 19 - (Math.abs(u.x) > 0.5 ? 8 : 0), C.label);
+    });
+    const v = dir(l[2]);
+    line(m.x, m.y, m.x - v.x * 10, m.y - v.y * 10, C.ink, 1.5);
+    cx.fillStyle = BG; cx.strokeStyle = C.ink; cx.lineWidth = 1.5;
+    cx.fillRect(m.x - v.x * 15 - 5, m.y - v.y * 15 - 5, 10, 10); cx.strokeRect(m.x - v.x * 15 - 5, m.y - v.y * 15 - 5, 10, 10);
+    if (!opts.labels) return;
+    const rows = [e.name, `${e.no === 'no' ? 'NO' : 'NC'} · ${TYPES.valve3.label(e)}`].filter(Boolean), col = e.warn ? C.warn : C.label, side = Math.abs(v.x) > 0.5;
+    rows.forEach((s, i) => (side ? text(s, m.x - v.x * 25, m.y + (i - (rows.length - 1) / 2) * 13, col, v.x > 0 ? 'right' : 'left')
+      : text(s, m.x, m.y - v.y * 28 + (v.y > 0 ? i - rows.length + 1 : i) * 13, col)));
+  }
   function drawPart(e, now) {
     const T = TYPES[e.t];
     const g = geom(e);
@@ -402,6 +424,9 @@
       line(e.x1 - g.nx * w, e.y1 - g.ny * w, e.x1 + g.nx * w, e.y1 + g.ny * w, ca, 1.5);
       line(e.x2 - g.nx * w, e.y2 - g.ny * w, e.x2 + g.nx * w, e.y2 + g.ny * w, cb, 1.5);
       labelOff = w + 9;
+    } else if (e.t === 'valve3') {
+      drawValve3(e, g, ca, cb, sel || hov ? (sel ? C.sel : C.hov) : null);
+      return;
     } else if (T.n === 2) {
       // leads
       line(e.x1, e.y1, g.mx - g.ux * hb, g.my - g.uy * hb, ca, 3);
@@ -609,6 +634,12 @@
 
   // Q: flow from end 1 to end 2, or into a part with one connection
   function drawDots(e, Q, realDt) {
+    if (e._parts) { // 3/2 valve: each lead shows the flow of its port
+      const [a, b] = e._parts.map(x => x._Q || 0), m = VAC.middle(e);
+      e._leads = e._leads || [{}, {}, {}];
+      VAC.postsOf(e).forEach((p, i) => drawDots(Object.assign(e._leads[i], { t: 'source', x1: p.x, y1: p.y, x2: m.x, y2: m.y }), [a, b - a, -b][i], realDt));
+      return;
+    }
     const T = TYPES[e.t], a = Math.abs(Q);
     if (a < (isLiq() ? 1e-6 : 1e-11)) return;
     const v = Math.sign(Q) * (isLiq() ? clamp((Math.log10(a * 60) + 3) * 22, 4, 150) : clamp((Math.log10(a) + 11) * 11, 4, 150));
@@ -688,9 +719,7 @@
     // posts
     const cnt = new Map();
     for (const e of els) {
-      const ks = [[e.x1, e.y1]];
-      if (TYPES[e.t].n === 2) ks.push([e.x2, e.y2]);
-      for (const [x, y] of ks) { const k = x + ',' + y; cnt.set(k, (cnt.get(k) || 0) + 1); }
+      for (const { x, y } of VAC.postsOf(e)) { const k = x + ',' + y; cnt.set(k, (cnt.get(k) || 0) + 1); }
     }
     for (const [k, c] of cnt) {
       const [x, y] = k.split(',').map(Number);
@@ -930,6 +959,14 @@
     const Q = e._Q || 0;
     const rows = [];
     if (e._off) return rows;
+    if (e._parts) {
+      const s = VAC.shares(e), fl = q => (byMass() ? VAC.fmtG(q._m || 0) : isLiq() ? fmtLmin(q._Q || 0) : gasFlow(VAC.slmOf(q._Q || 0, sim.ctx)));
+      rows.push(['State', s[0] === 1 && !s[1] ? '1 ↔ 2 open, 3 closed' : s[1] === 1 && !s[0] ? '2 ↔ 3 open, 1 closed' : 'switching'], ['Coil', e.on ? 'on' : 'off']);
+      e._n.forEach((_, i) => rows.push([`p port ${i + 1}`, isLiq() ? fmtBarG(pOf(e, i)) : fmtP(pOf(e, i))]));
+      e._parts.forEach((q, i) => rows.push([`Flow ${i + 1} → ${i + 2}`, fl(q)]));
+      const st = stateText(e._n[0]); if (st) rows.push(['State of substance at 1', st]);
+      return rows;
+    }
     if (isLiq()) {
       if (T.n === 2) {
         rows.push([T.pump ? 'p inlet' : 'p₁', fmtBarG(pa)], [T.pump ? 'p outlet' : 'p₂', fmtBarG(pb)]);
@@ -939,7 +976,7 @@
         if (e.t === 'gauge') rows.push(['Reading', T.read(e, pa, sim.ctx).txt]);
         if (e.t === 'source' && sim.net) {
           let net = 0; const ni = e._n[0];
-          for (const x of sim.elements) if (TYPES[x.t].n === 2 && TYPES[x.t].flow && x._n) { const q = (sim.two ? x._m : x._Q) || 0; if (x._n[0] === ni) net += q; if (x._n[1] === ni) net -= q; }
+          for (const x of sim.parts) if (TYPES[x.t].n === 2 && TYPES[x.t].flow && x._n) { const q = (sim.two ? x._m : x._Q) || 0; if (x._n[0] === ni) net += q; if (x._n[1] === ni) net -= q; }
           rows.push([net >= 0 ? 'Supplied flow' : 'Returned flow', sim.two ? VAC.fmtG(Math.abs(net)) : fmtLmin(Math.abs(net))]);
         }
         const tm = T.timer && sim.hasTimer(e) ? T.timer(e, sim.ctx) : '';
@@ -978,7 +1015,7 @@
     box.querySelector('#i-del').onclick = () => deleteEls([e]);
   }
   // datasheet parts carry all alternative flow values; only the chosen one is used
-  const SPEC_KEYS = { cvalve: { iso: ['C', 'b'], kv: ['Kv'], cv: ['Cv'], K: ['K', 'd'], dia: ['deq', 'inlet', 'shape'] } };
+  const SPEC_KEYS = { valve3: { iso: ['C', 'C2', 'b', 'b2'], kv: ['Kv', 'Kv2'], cv: ['Cv', 'Cv2'], dia: ['deq', 'deq2'] }, cvalve: { iso: ['C', 'b'], kv: ['Kv'], cv: ['Cv'], K: ['K', 'd'], dia: ['deq', 'inlet', 'shape'] } };
   const usedParam = (e, p) => { if (e.t === 'evaporator' && ['T0', 'C', 'UAi', 'load'].includes(p.k)) return e.med !== 'fixed'; if (e.t === 'evaporator' && p.k === 'Tm') return e.med === 'fixed'; if (e.sw === false && (p.k === 'pos' || (p.k === 'open' && e.open))) return false; if (e.t === 'gauge' && isLiq() && (p.k === 'target' || p.k === 'tdir')) return false; if (isLiq() && ((e.t === 'orifice' && p.k === 'cd') || (e.t === 'pipe' && p.k === 'bend'))) return false; if (e.t === 'pipe' && p.k === 'bend' && !e.bend) return false; const m = SPEC_KEYS[e.t]; if (!m || !m[e.spec]) return true; const all = [].concat(...Object.values(m)); return !all.includes(p.k) || m[e.spec].includes(p.k); };
   // valves and fittings: whether it can be switched and the kind of flow data come first. The bore is one more kind of flow
   // data here, although it is a part type of its own in files (js/valve.js); only switchable parts have it
@@ -1176,6 +1213,8 @@
       return;
     }
     if (e !== editFor) buildPanelEdit(e);
+    const on = document.getElementById('i_' + TYPES[e.t].toggle); // switched in the circuit or by a cycle
+    if (on) on.checked = !!e[TYPES[e.t].toggle];
     el.innerHTML = liveHtml(e);
   }
 
@@ -1358,7 +1397,7 @@
     const els = sim.elements;
     if (!els.length) { view.ox = 40; view.oy = 40; view.s = 1; return; }
     let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
-    for (const e of els) { x0 = Math.min(x0, e.x1, e.x2); y0 = Math.min(y0, e.y1, e.y2); x1 = Math.max(x1, e.x1, e.x2); y1 = Math.max(y1, e.y1, e.y2); }
+    for (const e of els) for (const p of [{ x: e.x2, y: e.y2 }, ...VAC.postsOf(e)]) { x0 = Math.min(x0, p.x); y0 = Math.min(y0, p.y); x1 = Math.max(x1, p.x); y1 = Math.max(y1, p.y); }
     x0 -= 100; y0 -= 60; x1 += 140; y1 += 50;
     const top = 40, Hf = H - top - 24, Wf = W - 60; // keep clear of the zoom buttons (top), the hint line (bottom) and the colour scale (right)
     view.s = clamp(Math.min(Wf / (x1 - x0), Hf / (y1 - y0)), 0.3, 1.8);
@@ -1383,7 +1422,7 @@
     selection.clear(); hover = null;
     changed();
   }
-  function flip(e) { snapshot(); [e.x1, e.y1, e.x2, e.y2] = [e.x2, e.y2, e.x1, e.y1]; changed(); }
+  function flip(e) { snapshot(); [e.x1, e.y1, e.x2, e.y2] = [e.x2, e.y2, e.x1, e.y1]; if (e.t === 'valve3') e.mirror = !e.mirror; changed(); }
   function duplicate(list) {
     if (!list.length) return;
     snapshot();
@@ -1479,7 +1518,7 @@
     setTimeout(() => { if (dlg.open) return; (o && o.isConnected && o.offsetParent !== null ? o : cv).focus({ preventScroll: true }); });
   });
   function parseNum(s) { const v = parseFloat(String(s).trim().replace(',', '.').replace(/·?10\^/, 'e').replace('E', 'e')); return isFinite(v) ? v : null; }
-  const ZERO_OK = ['rough', 'lm', 'bend', 'open', 'p0', 'K', 'eps', 'Rc', 'hamb', 'P', 'target', 'pos', 'T0', 'T', 'p', 'QL', 'sccm', 'Qset', 'b', 'pult'];
+  const ZERO_OK = ['rough', 'lm', 'bend', 'open', 'p0', 'K', 'eps', 'Rc', 'hamb', 'P', 'target', 'pos', 'T0', 'T', 'p', 'QL', 'sccm', 'Qset', 'b', 'b2', 'tsw', 'pult'];
   const NEG_OK = ['p', 'T', 'T0'];
   function openEdit(e, again) {
     const T = TYPES[e.t];

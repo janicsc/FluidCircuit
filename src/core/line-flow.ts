@@ -2,6 +2,7 @@
  * supplies. It follows from the balance at every connection point and is only used to draw the flow. */
 import { TYPES } from './elements.ts';
 import { solveLinear } from './linear.ts';
+import { postsOf } from './three-way.ts';
 import type { El, SimState } from './types.ts';
 
 const NOISE = 1e-6; // share of the flow at a node that is rounding of the solver
@@ -15,10 +16,12 @@ export function lineFlows(sim: SimState): Map<El, number> {
   const find = (k: string) => { while (up.has(k)) k = up.get(k)!; return k; };
   const post = (k: string) => { let p = posts.get(k); if (!p) posts.set(k, p = { q: 0, sink: 0, V: 0, src: [], vessels: [] }); return p; };
   const ends = (e: El) => (TYPES[e.t].n === 2 ? [e.x1 + ',' + e.y1, e.x2 + ',' + e.y2] : [e.x1 + ',' + e.y1]);
-  const wires = sim.elements.filter(e => e.t === 'wire');
+  // while a part is dragged, sim.parts is older than the drawing: the two paths of a 3/2 valve get the present places of its ports
+  const parts = sim.elements.flatMap(e => { const p = postsOf(e); return e._parts ? e._parts.map((x, i) => ({ ...x, x1: p[i].x, y1: p[i].y, x2: p[i + 1].x, y2: p[i + 1].y })) : [e]; });
+  const wires = parts.filter(e => e.t === 'wire');
   for (const e of wires) { const [a, b] = ends(e); post(a); post(b); const ra = find(a), rb = find(b); if (ra !== rb) up.set(ra, rb); }
   // the balance holds for the mass if the substance changes its state, otherwise for _Q
-  for (const e of sim.elements) {
+  for (const e of parts) {
     if (e.t === 'wire' || e._off) continue;
     const T = TYPES[e.t], k = ends(e), vessel = e.t === 'chamber' || e.t === 'receiver';
     if (sim.two && e._n) k.forEach((x, i) => { const s = sim._st[e._n[i]]; if (s) rho.set(find(x), s.rho); });

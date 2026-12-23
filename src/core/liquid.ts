@@ -238,7 +238,7 @@ TYPES.lpart = {
 // ---- Coolant temperature transport + part heat balance --------------------------------
 export function liquidThermal(sim: SimState, dt: number) {
   const fl = sim.fluid;
-  const nodes = sim.net.nodes, n = nodes.length, els = sim.elements;
+  const nodes = sim.net.nodes, n = nodes.length, els = sim.parts;
   for (const e of els) if (e.t === 'lpart') {
     if (e.T == null) e.T = e.T0;
     const md = Math.abs(e._Q || 0) * 1e-3 * fl.rho;

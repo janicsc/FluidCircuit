@@ -16,7 +16,9 @@ async function fresh(browser, ctxOpts = {}, keepTour = false) {
   const p = await ctx.newPage();
   p.errs = [];
   p.on('pageerror', e => p.errs.push('pageerror: ' + e.message));
-  p.on('console', m => { if (m.type() === 'error') p.errs.push('console: ' + m.text()); });
+  // Firefox reports a font that was still loading when the test reloads the page (0x804B0002, NS_BINDING_ABORTED); a font that is missing has another status
+  const aborted = /downloadable font: download failed .*status=2152398850 /;
+  p.on('console', m => { if (m.type() === 'error' && !aborted.test(m.text())) p.errs.push('console: ' + m.text()); });
   await p.goto(URL);
   await p.evaluate(k => { localStorage.clear(); if (!k) localStorage.setItem('vacsim.tour', '1'); }, keepTour);
   await p.reload();
@@ -742,6 +744,29 @@ const KV = {
     await p.context().close();
   }
 
+  // 8d. 3/2 valve ---------------------------------------------------------------------------------------
+  {
+    const p = await fresh(browser);
+    await importCircuit(p, { v: 3, sub: 'air', elements: [
+      { id: 1, t: 'source', x1: 96, y1: 160, x2: 96, y2: 96, p: 7000, name: 'Supply' }, { id: 3, t: 'chamber', x1: 192, y1: 160, x2: 288, y2: 160, V: 0.5, p0: 1013, name: 'Cylinder' },
+      { id: 4, t: 'source', x1: 144, y1: 192, x2: 144, y2: 256, p: 1013, name: 'Exhaust' }] });
+    await p.evaluate(() => document.activeElement.blur());
+    await p.focus('#cv'); await p.keyboard.press('x');
+    const a = await toScreen(p, 96, 160), b = await toScreen(p, 192, 160);
+    await p.mouse.move(...a); await p.mouse.down(); await p.mouse.move(...b, { steps: 4 }); await p.mouse.up(); await p.waitForTimeout(200);
+    const v = () => p.evaluate(() => { const e = vacsim.sim.elements.find(x => x.t === 'valve3'); return { on: e.on, n: new Set(e._n).size, nodes: vacsim.sim.net.nodes.length }; });
+    ok((await v()).n === 3 && (await v()).nodes === 3, 'key X places a 3/2 valve; its three ports are connected');
+    ok(/2 ↔ 3 open, 1 closed/.test(await p.textContent('#info')), 'the inspector shows which ports are connected');
+    ok(await p.isVisible('#i_C2') && await p.isHidden('#i_Kv2'), 'only the chosen flow data are shown, one value per path');
+    await p.keyboard.press('Escape'); if (await p.textContent('#b-run') !== 'Stop') await p.click('#b-run');
+    await p.mouse.click(...await toScreen(p, 144, 160)); await p.waitForTimeout(1500);
+    ok((await v()).on && /1 ↔ 2 open, 3 closed/.test(await p.textContent('#info')) && await p.isChecked('#i_on'), 'a click switches it, and the inspector follows');
+    ok(await p.evaluate(() => vacsim.sim.nodeP(vacsim.sim.elements.find(e => e.t === 'chamber')) > 5000), 'and the cylinder is filled');
+    if (process.env.SHOT_32) await p.screenshot({ path: process.env.SHOT_32 });
+    ok(!p.errs.length, 'no console errors (3/2 valve) ' + p.errs.join(' | '));
+    await p.context().close();
+  }
+
   // 9. PDF design report: readable report, circuit embedded, opened again -----------------------------
   {
     const fs = require('fs'), os = require('os'), zlib = require('zlib'), { spawnSync } = require('child_process');
@@ -1040,6 +1065,33 @@ const KV = {
     await p.mouse.move(x, y); await p.mouse.down(); await p.mouse.move(x, y + 30); await p.mouse.move(x, y + 70);
     const d1 = await missing(); await p.mouse.up(); const d2 = await missing();
     ok(d1.lines > 0 && d2.lines > 0 && !d1.out.length && !d2.out.length && await p.evaluate(() => vacsim.sim.elements.some(e => e.t === 'wire')), `${colorScheme}: dots on the new connections while a part is moved and afterwards ${[...d1.out, ...d2.out].join(', ')}`);
+    // 3/2 valve: a dot on the leads of the two connected ports, none on the closed one
+    await importCircuit(p, { v: 3, sub: 'air', elements: [
+      { id: 1, t: 'source', x1: 0, y1: 160, x2: 0, y2: 96, p: 7000 }, { id: 2, t: 'wire', x1: 0, y1: 160, x2: 96, y2: 160 },
+      { id: 3, t: 'valve3', x1: 96, y1: 160, x2: 224, y2: 160, on: true, tsw: 0, name: '3/2' }, { id: 4, t: 'wire', x1: 224, y1: 160, x2: 320, y2: 160 },
+      { id: 5, t: 'source', x1: 320, y1: 160, x2: 320, y2: 96, p: 1013 }, { id: 6, t: 'source', x1: 160, y1: 192, x2: 160, y2: 256, p: 500 }] });
+    if (await p.textContent('#b-run') !== 'Stop') await p.click('#b-run');
+    const leads = () => p.evaluate(async () => {
+      const { sim, view } = vacsim, cv = document.querySelector('#cv'), e = sim.elements.find(x => x.t === 'valve3'), m = VAC.middle(e), n = [0, 0, 0];
+      const rgb = matchMedia('(prefers-color-scheme: light)').matches ? [28, 37, 40] : [255, 210, 63], k = cv.width / cv.clientWidth;
+      for (let t = 0; t < 8; t++) {
+        await new Promise(r => requestAnimationFrame(() => setTimeout(r)));
+        const im = cv.getContext('2d').getImageData(0, 0, cv.width, cv.height);
+        VAC.postsOf(e).forEach((q, i) => {
+          const L = Math.hypot(m.x - q.x, m.y - q.y);
+          for (let s = 5; s < L - 14; s += 0.5) {
+            const x = Math.round((q.x + (m.x - q.x) * s / L) * view.s * k + view.ox * k), y = Math.round((q.y + (m.y - q.y) * s / L) * view.s * k + view.oy * k), j = 4 * (y * im.width + x);
+            if (rgb.every((c, u) => Math.abs(im.data[j + u] - c) < 3)) { n[i]++; break; }
+          }
+        });
+      }
+      return n;
+    });
+    await p.waitForTimeout(300);
+    const l1 = await leads(), m1 = await missing();
+    await p.evaluate(() => { vacsim.sim.elements.find(x => x.t === 'valve3').on = false; vacsim.sim.rebuild(true); }); await p.waitForTimeout(300);
+    const l2 = await leads(), m2 = await missing();
+    ok(l1[0] === 8 && l1[1] === 8 && l1[2] === 0 && l2[0] === 0 && l2[1] === 8 && l2[2] === 8 && m1.lines > 0 && ![...m1.out, ...m2.out].some(x => !/^valve3/.test(x)), `${colorScheme}: 3/2 valve, dots on the two connected leads only (${l1} / ${l2}) ${[...m1.out, ...m2.out].join(', ')}`);
     ok(!p.errs.length, 'no page errors (dots) ' + p.errs.join());
     await p.context().close();
   }

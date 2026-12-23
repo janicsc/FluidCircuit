@@ -84,7 +84,7 @@ browser; circuits are stored there and in the files you save, nothing is sent to
 ## Components
 
 Pipes, valves and fittings (one part: bore, C/b, Kv, Cv, K or smallest diameter; switched
-or not), needle / leak valve, orifice, chamber (with wall
+or not), 3/2 valve, needle / leak valve, orifice, chamber (with wall
 outgassing), atmosphere/gas supply, leak, mass-flow controller, backing pump (rotary
 vane, scroll, diaphragm; typical ones in the library), Roots pump, turbomolecular pump, diffusion pump,
 cryopump, sputter-ion pump, Pirani / ionization / capacitance / combination gauges,
@@ -102,6 +102,9 @@ Based on Leybold, *Fundamentals of Vacuum Technology*:
   liquids after Rennels & Hudson, *Pipe Flow* (2012), at Re = 10⁵ and without its wall
   friction term, because the pipe length includes the bends; 90° at r/d = 1.5 gives
   K ≈ 0.18, a sharp corner 0.84. In molecular flow only the angle counts (1.32).
+- 3/2 valve: two paths (1–2 and 2–3), each calculated like a valve with its own flow
+  value; normally closed or normally open, with a switching time during which both paths
+  are briefly open or briefly closed.
 - Valves/fittings with datasheet values: ISO 6358 (C, b), VDI/VDE 2173 (Kv), Cv.
 - Valves/fittings without a datasheet ("Smallest diameter"): the narrowest
   diameter of the flow path plus two choices, each explained in the inspector:
