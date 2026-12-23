@@ -1168,7 +1168,7 @@ const KV = {
         const flows = VAC.lineFlows(sim), im = cv.getContext('2d').getImageData(0, 0, cv.width, cv.height), f = cv.width / cv.clientWidth * view.s;
         for (const e of sim.elements) {
           const q = Math.abs((flows.has(e) ? flows.get(e) : e._Q) || 0), L = Math.hypot(e.x2 - e.x1, e.y2 - e.y1);
-          if (e.t === 'gauge' || L < 48 || q < 1e-5) continue;
+          if (e.t === 'gauge' || L < (VAC.TYPES[e.t].n === 2 && e.t !== 'wire' ? 64 : 48) || q < 1e-5) continue; // shorter lines: the dot may be in the ends, which are not searched
           lines++;
           let seen = false;
           for (let s = 5; s <= L - 5 && !seen; s += 0.5) { // without the ends: connection points look like dots
@@ -1208,7 +1208,7 @@ const KV = {
         const im = cv.getContext('2d').getImageData(0, 0, cv.width, cv.height);
         VAC.postsOf(e).forEach((q, i) => {
           const L = Math.hypot(m.x - q.x, m.y - q.y);
-          for (let s = 5; s < L - 14; s += 0.5) {
+          for (let s = 0; s < L - 14; s += 0.5) { // the whole visible lead: it is little longer than the distance of the dots
             const x = Math.round((q.x + (m.x - q.x) * s / L) * view.s * k + view.ox * k), y = Math.round((q.y + (m.y - q.y) * s / L) * view.s * k + view.oy * k), j = 4 * (y * im.width + x);
             if (rgb.every((c, u) => Math.abs(im.data[j + u] - c) < 3)) { n[i]++; break; }
           }
