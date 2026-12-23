@@ -635,6 +635,60 @@ const KV = {
     await p.context().close();
   }
 
+  // 7b. Results and inputs that were wrong without a message ---------------------------------------
+  {
+    const p = await fresh(browser);
+    // steady state: the first result after the click equals the one for the chosen pumping time
+    await menuItem(p, 'Examples', 'Turbo pumping station');
+    const chamber = () => p.evaluate(() => [...document.querySelectorAll('#dlg tr')].find(r => r.cells[0].textContent === 'Chamber').cells[1].textContent);
+    await p.click('#c-ss'); await p.waitForSelector('#dlg h4');
+    const first = await chamber();
+    const ref = await p.evaluate(() => { const v = vacsim.sim; return VAC.steadyState({ sub: v.sub, sel: v.sel, Tamb: v.Tamb, elements: v.elements.map(e => ({ ...e })) }, { outgasT: 3600 }).vals.find(x => x.e.name === 'Chamber').v; });
+    ok(ref < 1e-4 && first === await p.evaluate(v => VAC.fmtP(v), ref), `steady state with wall outgassing: ${first}`);
+    await p.keyboard.press('Escape');
+
+    // compare variants: lists with and without spaces, units, and values that are not understood
+    await importCircuit(p, PUMPDOWN);
+    for (const [typed, want] of [['5,10,20', '5,10,20'], ['5, 10, 20', '5,10,20'], ['5 10 20', '5,10,20'], ['7,5; 10', '7.5,10'], ['7.5,10', '7.5,10'], ['18 m³/h, 10 l/s', '5,10']]) {
+      const rows = await sweep(p, 'Pump', 'S', typed, 'cycle');
+      ok(rows.slice(1).map(r => r[0]).join() === want, `variants “${typed}” are ${rows.slice(1).map(r => r[0]).join(' | ')}`);
+    }
+    await p.click('#c-cmp'); await p.fill('#v-vals', '5, x, 20'); await p.click('#v-run');
+    ok(await p.isVisible('#v-err'), 'variants: a value that is not understood is reported, not left out');
+    await p.keyboard.press('Escape');
+
+    // units typed into a field
+    await p.evaluate(() => vacsim.select(vacsim.sim.elements.find(e => e.name === 'Atmosphere'))); await p.waitForTimeout(200);
+    const P = () => p.evaluate(() => vacsim.sim.elements.find(e => e.name === 'Atmosphere').p);
+    const type = async t => { await p.fill('#i_p', t); await p.press('#i_p', 'Enter'); await p.waitForTimeout(100); };
+    for (const [typed, want] of [['7 bar', 7000], ['700 kPa', 7000], ['900 mbar', 900], ['6 bar(g)', 7013.25], ['7,5', 7.5], ['2e3', 2000]]) {
+      await type(typed);
+      ok(Math.abs(await P() - want) < 0.3 && !(await p.isVisible('#i_p-err')) && !/[a-z]{2}/i.test(await p.inputValue('#i_p')), `“${typed}” in a field in mbar: ${await P()}, shown as ${await p.inputValue('#i_p')}`);
+    }
+    for (const typed of ['7,000', '7 mm', '7 xyz']) {
+      await type(typed);
+      ok(await P() === 2000 && await p.isVisible('#i_p-err'), `“${typed}” is refused: ${await p.textContent('#i_p-err')}`);
+    }
+    await type('1013.25');
+    await p.click('#c-edit');
+    await p.fill('.u-v', '0,002 bar'); await p.click('[data-a=save]');
+    ok(await p.evaluate(() => vacsim.sim.cycle.steps[0].until.v) === 2, 'cycle: a target of 0,002 bar is 2 mbar');
+    await p.click('#c-edit'); await p.fill('.u-v', '3 mm'); await p.click('[data-a=save]');
+    ok(await p.$eval('#dlg', d => d.open) && await p.getAttribute('.u-v', 'aria-invalid') === 'true', 'cycle: a unit that does not fit is marked and not saved');
+    await p.click('[data-a=cancel]');
+
+    // saving under an existing name can be undone
+    const saved = () => p.evaluate(() => JSON.parse(localStorage.getItem('vacsim.projects')).map(x => x.name + ':' + x.state.doc.elements.length).join());
+    const save = async () => { await p.focus('#cv'); await p.keyboard.press('Control+s'); await p.waitForSelector('#pj-n'); await p.fill('#pj-n', 'Lesson 1'); await p.press('#pj-n', 'Enter'); await p.waitForTimeout(100); };
+    await save(); const s0 = await saved();
+    await menuItem(p, 'Examples', 'Rough pump-down'); await save();
+    ok(await saved() !== s0 && await p.isVisible('#toast-a'), 'saving under an existing name replaces the project and offers Undo');
+    await p.click('#toast-a');
+    ok(await saved() === s0, 'Undo brings the replaced project back');
+    ok(!p.errs.length, 'no console errors (inputs) ' + p.errs.join(' | '));
+    await p.context().close();
+  }
+
   // 8. Contrast of all visible text (WCAG 1.4.3 AA) as gas, as liquid and in dialogs -------------------------
   for (const colorScheme of ['light', 'dark']) {
     const p = await fresh(browser, { colorScheme });
