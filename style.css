@@ -1,9 +1,12 @@
 /* Control cabinet: the light surface holds everything you operate, the dark screens show what the simulation
  * reports (circuit, scope, clock, live values). Panel greys after RAL 7035, ink after RAL 7016. */
-:root{color-scheme:light;
-  --cabinet:#d5d9d7;--plate:#f3f5f4;--line:#a7b0ae;--rule:#bcc4c2;--ink:#1c2528;--dim:#445054;--acc:#0b5c73;--hover:#e2ebeb;--warn:#a3201a;
+:root{color-scheme:light dark;
+  --cabinet:#d5d9d7;--plate:#f3f5f4;--line:#a7b0ae;--rule:#bcc4c2;--ink:#1c2528;--dim:#445054;--acc:#0b5c73;--acc-t:#0b5c73;--acc-h:#084a5d;--hover:#e2ebeb;--warn:#a3201a;--sheet:#e6e9e8;
   --screen:#101a1e;--s-ink:#e4ebea;--s-dim:#9fb0b2;--s-line:#2b3a40;--s-acc:#46c8ff;--s-warn:#ff8375;
   --gap:8px;--r:4px;--num:"IBM Plex Mono",monospace}
+/* dark system setting: the same cabinet in anthracite (RAL 7016); the screens stay as they are, darker than the panel */
+@media(prefers-color-scheme:dark){:root{
+  --cabinet:#2c3438;--plate:#3a4449;--line:#64727a;--rule:#4a565b;--ink:#e8edec;--dim:#b2bec1;--acc:#17718c;--acc-t:#86d6ec;--acc-h:#12607a;--hover:#46525a;--warn:#ff9d90;--sheet:#333c41}}
 *{box-sizing:border-box;min-width:0}
 [hidden]{display:none!important}
 html,body{height:100%}
@@ -15,15 +18,16 @@ body{margin:0;background:var(--cabinet);color:var(--ink);font:15px/1.4 "Sofia Sa
 /* ---- Controls ---- */
 button,select,input{font:inherit;color:inherit}
 button,.btn{background:var(--plate);border:1px solid var(--line);border-radius:var(--r);padding:5px 12px;cursor:pointer;min-height:32px}
-button:hover,.btn:hover{background:var(--hover);border-color:var(--acc)}
+button:hover,.btn:hover{background:var(--hover);border-color:var(--acc-t)}
 button.primary,button.on{background:var(--acc);border-color:var(--acc);color:#fff}
-button.primary:hover{background:#084a5d}
+button.primary:hover{background:var(--acc-h)}
 button:disabled{opacity:.45;cursor:default}
 select,input[type=text],input[type=search]{background:var(--plate);border:1px solid var(--line);border-radius:var(--r);padding:5px 8px;font-size:16px;width:100%}
-input[type=range]{width:100%;accent-color:var(--acc)}
-input[type=checkbox]{accent-color:var(--acc)}
+::placeholder{color:var(--dim);opacity:1}
+input[type=range]{width:100%;accent-color:var(--acc-t)}
+input[type=checkbox]{accent-color:var(--acc-t)}
 input[aria-invalid=true]{border-color:var(--warn)!important}
-button:focus-visible,select:focus-visible,input:focus-visible,summary:focus-visible,a:focus-visible,textarea:focus-visible,#side:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+button:focus-visible,select:focus-visible,input:focus-visible,summary:focus-visible,a:focus-visible,textarea:focus-visible,#side:focus-visible{outline:2px solid var(--acc-t);outline-offset:2px}
 .btn{display:inline-flex;align-items:center;font-size:14px;padding:4px 10px;min-height:30px}
 .row{display:flex;gap:8px}
 .row button{flex:1}
@@ -153,12 +157,12 @@ small.err{color:var(--warn);font-size:14px;grid-column:1/-1}
 #c-res table{width:100%;border-collapse:collapse}
 #c-res td{padding:1px 0}
 #c-res td+td{text-align:right;font-weight:600;white-space:nowrap}
-#c-res tr.cur td{color:var(--acc);font-weight:700}
+#c-res tr.cur td{color:var(--acc-t);font-weight:700}
 #c-res tr.tot td{border-top:1px solid var(--line);font-weight:700;padding-top:3px}
 #c-res .d,dialog .d{color:var(--dim);font-size:14px;margin:6px 0 0}
 
 /* ---- Dialogs ---- */
-dialog{background:#e6e9e8;color:var(--ink);border:0;border-radius:var(--r);padding:18px 20px;width:min(460px,94vw);box-shadow:0 18px 60px #0009}
+dialog{background:var(--sheet);color:var(--ink);border:0;border-radius:var(--r);padding:18px 20px;width:min(460px,94vw);box-shadow:0 18px 60px #0009}
 dialog::backdrop{background:#101a1e99}
 dialog.wide{width:min(720px,96vw)}
 dialog h3{margin:0 0 4px;font-size:20px;line-height:1.2}
@@ -203,7 +207,7 @@ dialog canvas.curve{height:220px}
 dialog .vt{max-height:26vh;overflow:auto;margin-top:6px}
 dialog .vt table{border-collapse:collapse;width:100%;font-size:14px}
 dialog .vt th,dialog .vt td{padding:3px 6px;border-bottom:1px solid var(--rule);text-align:right;white-space:nowrap}
-dialog .vt th{color:var(--dim);font-weight:600;position:sticky;top:0;background:#e6e9e8}
+dialog .vt th{color:var(--dim);font-weight:600;position:sticky;top:0;background:var(--sheet)}
 dialog .sm{min-height:26px;padding:1px 8px;font-size:14px;margin-left:6px}
 dialog.report .vt{max-height:40vh}
 .rt{border-collapse:collapse;width:100%;font-size:14px}
@@ -221,7 +225,7 @@ dialog .ogl select{width:auto}
 /* ---- Messages and tour ---- */
 #toast{position:fixed;left:50%;bottom:calc(clamp(220px,29vh,330px) + 18px);transform:translate(-50%,12px);background:var(--plate);color:var(--ink);padding:8px 10px 8px 16px;border-radius:var(--r);box-shadow:0 8px 28px #000a;opacity:0;pointer-events:none;display:flex;align-items:center;gap:14px;transition:opacity .2s ease-out,transform .2s ease-out;z-index:50}
 #toast.show{opacity:1;transform:translate(-50%,0);pointer-events:auto}
-#toast button{min-height:30px;padding:2px 12px;border-color:var(--acc);color:var(--acc);background:none;font-weight:650}
+#toast button{min-height:30px;padding:2px 12px;border-color:var(--acc-t);color:var(--acc-t);background:none;font-weight:650}
 #toast button:hover{background:var(--acc);color:#fff}
 #tour{position:fixed;inset:0;z-index:60;pointer-events:none}
 #tour-hl{position:fixed;border:3px solid var(--s-acc);border-radius:var(--r);box-shadow:0 0 0 9999px #101a1e99;transition:all .2s ease-out}

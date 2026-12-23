@@ -23,7 +23,7 @@ The screen is ordered as the work flows, left to right and top to bottom, like a
 
 **Appearance: a control cabinet.** The light surface (greys after RAL 7035, the usual cabinet colour) holds everything that is
 operated or set. The dark screens show only what the simulation reports: circuit, scope, clock and the live values of the
-selected part. So a glance tells input from result. One accent colour (petrol) marks the active tool and the main button of an area.
+selected part. So a glance tells input from result. The panel follows the light or dark setting of the system (dark: anthracite after RAL 7016); the screens are the same in both. One accent colour (petrol) marks the active tool and the main button of an area.
 - The parts palette shows the schematic symbol of each part, drawn by the same code as the circuit.
 - The colour scale stands upright like a manometer, highest value on top; pointers in the curve colours show the present values.
   Before, the numbers under the pressure colours ran in the wrong direction (red was labelled 10⁻¹⁰ mbar).

@@ -512,8 +512,8 @@ const KV = {
   }
 
   // 8. Contrast of all visible text (WCAG 1.4.3 AA) as gas, as liquid and in dialogs -------------------------
-  {
-    const p = await fresh(browser);
+  for (const colorScheme of ['light', 'dark']) {
+    const p = await fresh(browser, { colorScheme });
     const check = () => p.evaluate(() => {
       const lum = c => { const m = c.match(/[\d.]+/g).map(Number); const f = v => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }; return [0.2126 * f(m[0]) + 0.7152 * f(m[1]) + 0.0722 * f(m[2]), m[3] == null ? 1 : m[3]]; };
       const bgOf = el => { for (let x = el; x; x = x.parentElement) { const b = getComputedStyle(x).backgroundColor; const a = b.match(/[\d.]+/g); if (a && (a[3] == null || +a[3] > 0.5)) return b; } return 'rgb(11,13,16)'; };
@@ -531,14 +531,16 @@ const KV = {
       }
       return [...new Set(bad)];
     });
+    const lum = await p.evaluate(() => [getComputedStyle(document.body).backgroundColor, getComputedStyle(document.querySelector('#side select, #tamb')).color].map(c => +c.match(/\d+/)[0]));
+    ok(colorScheme === 'dark' ? lum[0] < 80 && lum[1] > 180 : lum[0] > 180 && lum[1] < 80, `the panel follows the system setting (${colorScheme})`);
     let bad = await check();
-    ok(!bad.length, 'text contrast ≥ 4.5:1 (gas)' + (bad.length ? ' – ' + bad.slice(0, 6).join(', ') : ''));
+    ok(!bad.length, 'text contrast ≥ 4.5:1 (gas, ' + colorScheme + ')' + (bad.length ? ' – ' + bad.slice(0, 6).join(', ') : ''));
     await menuItem(p, 'Examples', 'Water boils'); await p.waitForFunction(() => document.querySelector('#state').textContent === 'liquid + vapour', null, { timeout: 30000 }); await p.focus('#cv'); await p.keyboard.press('ArrowRight'); await p.waitForTimeout(300);
     bad = await check();
-    ok(!bad.length, 'text contrast ≥ 4.5:1 (liquid that boils, a part in the inspector)' + (bad.length ? ' – ' + bad.slice(0, 6).join(', ') : ''));
+    ok(!bad.length, 'text contrast ≥ 4.5:1 (liquid that boils, a part in the inspector, ' + colorScheme + ')' + (bad.length ? ' – ' + bad.slice(0, 6).join(', ') : ''));
     await menuItem(p, 'Draw', 'Parts library');
     bad = await check();
-    ok(!bad.length, 'text contrast ≥ 4.5:1 (parts library)' + (bad.length ? ' – ' + bad.slice(0, 6).join(', ') : ''));
+    ok(!bad.length, 'text contrast ≥ 4.5:1 (parts library, ' + colorScheme + ')' + (bad.length ? ' – ' + bad.slice(0, 6).join(', ') : ''));
     await p.context().close();
   }
 
