@@ -14,6 +14,8 @@
   let shownPhase = 'gas'; // state the interface is built for
   let running = true;
   let speedExp = 1;
+  let folds = {}; // folded groups of the parts list
+  const SPECIAL = { 'High-vacuum pumps': ['roots', 'turbo', 'diffusion', 'cryo', 'ion'], Refrigeration: ['compressor', 'condenser', 'txv', 'evaporator', 'receiver'] };
   const view = { ox: 40, oy: 40, s: 1 };
   let mode = 'select';
   let selection = new Set();
@@ -222,6 +224,7 @@
       if (!keepIds || !e.id) e.id = nextId++;
     }
     nextId = Math.max(nextId, ...sim.elements.map(e => e.id + 1), 1);
+    foldGroups();
     selection.clear(); hover = null;
     sim.rebuild(false); syncPhase();
     dirty = true;
@@ -1404,7 +1407,7 @@
   let tipAt = null; // last pointer position on the canvas, for the hover tooltip
   function liveHtml(e) {
     const T = TYPES[e.t], rows = infoRows(e);
-    return `<h4>${esc(elName(e))}</h4>` + (e.name ? `<p class="d">${esc(typeName(e))}</p>` : '') + (e.part ? `<p class="d">Part: ${esc(e.part)}</p>` : '') +
+    return `<h4>${esc(elName(e))}</h4>` + (e.name && e.name !== typeName(e) ? `<p class="d">${esc(typeName(e))}</p>` : '') + (e.part ? `<p class="d">Part: ${esc(e.part)}</p>` : '') +
       (warnOf(e) ? `<p class="w">⚠ ${esc(warnOf(e))}</p>` + remedies(warnOf(e)).map(r => `<p class="d fix">→ ${esc(r)}</p>`).join('') : '') +
       '<table>' + rows.map(([k, v]) => `<tr><td>${esc(k)}</td><td>${esc(v)}</td></tr>`).join('') + '</table>';
   }
@@ -1453,7 +1456,7 @@
     for (const b of document.querySelectorAll('#tools button[data-id]')) b.classList.toggle('on', b.dataset.id === m);
     cv.style.cursor = m === 'select' ? 'default' : 'crosshair';
     const pr = presetById(m);
-    $('#empty .row').hidden = m !== 'select'; // the buttons would be in the way of drawing
+    for (const r of document.querySelectorAll('#empty .row')) r.hidden = m !== 'select'; // the buttons would be in the way of drawing
     $('#hint').textContent = m === 'select'
       ? 'Drag to move · click valves/pumps to switch (Shift-click: only select) · double-click to edit · wheel to zoom · Alt/middle-drag to pan'
       : `Drag on the grid to place: ${pr.label}${TYPES[pr.t].n === 1 ? ' (start at the connection point)' : TYPES[pr.t].pump || TYPES[pr.t].opens ? ' (from inlet to outlet)' : ''} · Esc to stop`;
@@ -1828,7 +1831,7 @@
   function newEmpty() {
     if (!sim.elements.length) return;
     snapshot(true); load([]); sim.Tamb = 20; scope.traces = []; notes = ''; $('#notes').textContent = ''; curProject = '';
-    sim.cycle = { steps: [] }; crun = null; renderCycle(); sim.reset(); clearScope();
+    sim.cycle = { steps: [] }; crun = null; renderCycle(); sim.reset(); clearScope(); syncMedium(); showPressUnit();
     exampleSpeed();
     toast('Circuit cleared', ['Undo', undo]);
   }
@@ -2146,11 +2149,8 @@
   ]);
   {
     const exItems = [];
-    let g = null;
-    for (const ex of VAC_EXAMPLES) {
-      if ((ex.group || 'Vacuum and gas') !== g) exItems.push({ h: g = ex.group || 'Vacuum and gas' });
-      exItems.push([ex.name, () => loadExample(ex)]);
-    }
+    for (const g of ['Compressed air and ventilation', 'Hydraulics', 'Cooling and pumps', 'Vacuum', 'Change of state'])
+      exItems.push({ h: g }, ...VAC_EXAMPLES.filter(ex => (ex.group || 'Vacuum') === g).map(ex => [ex.name, () => loadExample(ex)]));
     menu('#m-ex', exItems);
   }
   const DD_NAME = { 'Lines & valves': 'Valves & fittings', 'Lines & fittings': 'Fittings' };
@@ -2158,6 +2158,15 @@
   // toolbar: Select, library, the most used parts directly, the rest in one dropdown per group
   const paintIcons = () => { for (const p of PRESETS) if (p.t) $(`#tools [data-id="${p.id}"] .sym`).style.maskImage = `url(${partIcon(p)})`; };
   document.fonts.load('600 11.5px "Sofia Sans Semi Condensed"').then(paintIcons, () => { /* the letters keep the fallback font */ });
+  // groups of the parts list can be folded; those for special fields start folded unless the circuit has such a part
+  try { folds = JSON.parse(localStorage.getItem('vacsim.folds')) || {}; } catch (_) { /* storage blocked */ }
+  function isFolded(g) { return folds[g] ?? (!!SPECIAL[g] && !(g === 'Refrigeration' && ['CO2', 'propane', 'R134a'].includes(sim.sub)) && !sim.elements.some(e => SPECIAL[g].includes(e.t))); }
+  function foldGroups() {
+    let shut = false;
+    for (const el of $('#tools').children) {
+      if (el.tagName === 'H3') { const b = el.querySelector('.fold'); shut = !!b && isFolded(b.textContent); if (b) b.setAttribute('aria-expanded', String(!shut)); } else if (el.tagName === 'BUTTON') el.classList.toggle('shut', shut);
+    }
+  }
   function buildDrawUI() {
     const drawItems = [];
     for (const p of PRESETS) {
@@ -2168,10 +2177,10 @@
     // parts palette: every part visible, grouped, with its key – recognition instead of recall
     const pbtn = p => `<button type="button" data-id="${p.id}" title="${esc(p.label)}${p.find ? ' – ' + esc(p.find) : ''}${p.key && p.key !== 'Escape' ? ' – key ' + p.key.toUpperCase() : ''}">${p.t ? '<i class="sym"></i>' : ''}<span>${esc(p.label)}</span>${p.key ? `<kbd>${esc(keyLbl(p))}</kbd>` : ''}</button>`;
     let html = '<input type="search" class="pq" id="p-q" placeholder="Find a part…" aria-label="Find a part">';
-    for (const p of PRESETS) html += p.g ? `<h3>${esc(p.g)}</h3>` : pbtn(p);
+    for (const p of PRESETS) html += p.g ? `<h3><button type="button" class="fold" aria-expanded="true">${esc(p.g)}</button></h3>` : pbtn(p);
     html += '<div id="p-lib"></div><p class="none" hidden>No part matches.</p>';
     $('#tools').innerHTML = html;
-    paintIcons();
+    paintIcons(); foldGroups();
     $('#p-q').addEventListener('input', ev => {
       const q = ev.target.value.trim().toLowerCase();
       let any = false, head = null, inGroup = false;
@@ -2186,11 +2195,12 @@
         el.hidden = !show; if (show && el.dataset.id !== 'select' && el.dataset.id !== 'lib') { any = true; inGroup = true; }
       }
       flush();
+      $('#tools').classList.toggle('searching', !!q); // hits in folded groups show as well
       const none = $('#tools .none'), miss = [...new Set(ALL_PRESETS.filter(p => p.t && !PRESETS.includes(p) && !PRESETS.some(x => x.id === p.id) && searchText(p.label + ' ' + (p.find || '')).includes(searchText(q))).map(p => p.label))].slice(0, 3);
       none.hidden = any || lib.length || !q;
       none.textContent = !miss.length ? 'No part matches.' : `${miss.join(', ')}: only for ${isLiq() ? 'gases, choose e.g. Air' : 'liquids, choose e.g. Water'} under Substance at the top.`;
     });
-    $('#p-q').addEventListener('keydown', ev => { if (ev.key === 'Enter') { const b = [...$('#tools').querySelectorAll('button')].find(x => !x.hidden && x.dataset.id !== 'select' && x.dataset.id !== 'lib'); if (b) b.click(); } });
+    $('#p-q').addEventListener('keydown', ev => { if (ev.key === 'Enter') { const b = [...$('#tools').querySelectorAll('button')].find(x => !x.hidden && x.dataset.id && x.dataset.id !== 'select' && x.dataset.id !== 'lib'); if (b) b.click(); } });
     setMode(presetById(mode) ? mode : 'select'); // a part that does not fit the state is not offered
   }
   function optMenu() {
@@ -2214,6 +2224,7 @@
     const b = ev.target.closest('button');
     if (!b) return;
     closeMenus();
+    if (b.classList.contains('fold')) { const g = b.textContent; folds[g] = !isFolded(g); try { localStorage.setItem('vacsim.folds', JSON.stringify(folds)); } catch (_) { /* storage blocked */ } foldGroups(); return; }
     if (b.dataset.id === 'lib') openLibrary(); else setMode(b.dataset.id);
   });
 
@@ -2610,8 +2621,9 @@
     const S = r.sim, liq = S.domain === 'liquid', fp = liq ? fmtBarG : fmtP, pN = (e, i) => S.net.nodes[e._n[i]].p;
     const orig = e => sim.elements.find(x => x.id === e.id) || e;
     return {
-      sens: r.vals.filter(v => v.e.t !== 'source').map(v => [elLabel(orig(v.e)), fmtUnit(v.v, v.unit)]).concat(!S.two ? [] : S.elements.flatMap(e => VAC.phase.results(e, S).map(([l, v, u]) => [elLabel(orig(e)) + ', ' + l, u ? fmtUnit(v, u) : v]))),
-      pumps: S.elements.filter(e => TYPES[e.t].pump && TYPES[e.t].n === 2 && e._n && !e._off).map(e => [elLabel(orig(e)), fp(pN(e, 0)), fp(pN(e, 1)), VAC.phase.massFlow(S) ? VAC.fmtG(e._m || 0) : liq ? fmtLmin(e._Q || 0) : fmtQ(e._Q || 0)]),
+      sens: r.vals.filter(v => v.e.t !== 'source').map(v => [elLabel(orig(v.e)) + (v.e.t === 'cyl' ? ', position' : ''), fmtUnit(v.v, v.unit)])
+        .concat(S.elements.filter(e => e.t === 'cyl' && !e._off).map(e => [elLabel(orig(e)) + ', force on the rod', fmtNum(VAC.pistonForce(e, pN(e, 0), pN(e, 1), liq)) + ' N'])).concat(!S.two ? [] : S.elements.flatMap(e => VAC.phase.results(e, S).map(([l, v, u]) => [elLabel(orig(e)) + ', ' + l, u ? fmtUnit(v, u) : v]))),
+      pumps: S.elements.filter(e => TYPES[e.t].pump && TYPES[e.t].n === 2 && e._n && !e._off).map(e => [elLabel(orig(e)), fp(pN(e, 0)), fp(pN(e, 1)), VAC.phase.massFlow(S) ? VAC.fmtG(e._m || 0) : liq ? fmtLmin(e._Q || 0) : gaugeUnit() ? gasFlow(VAC.slmOf(e._Q || 0, S.ctx)) : fmtQ(e._Q || 0)]),
       warns: S.elements.filter(e => warnOf(e)).map(e => [elLabel(orig(e)), warnOf(e), remedies(warnOf(e))]),
     };
   }
@@ -2971,14 +2983,14 @@
   // ---- Persistence -------------------------------------------------------------------------------
   const KEY = 'vacsim.v3';
   // {v: 3, speed, doc}: one circuit. Up to v2 there were two, {active, gas, liquid}; that entry is left untouched in the browser.
-  const fullState = () => ({ v: 3, speed: speedExp, doc: { ...medium(), cycle: sim.cycle || null, notes, elements: JSON.parse(serialize(sim.elements)), traces: scope.traces.map(t => t.id) } });
+  const fullState = () => ({ v: 3, speed: speedExp, ...(ownSpeed ? {} : { exSpeed: true }), doc: { ...medium(), cycle: sim.cycle || null, notes, elements: JSON.parse(serialize(sim.elements)), traces: scope.traces.map(t => t.id) } });
   function save() {
     try { localStorage.setItem(KEY, JSON.stringify(fullState())); $('#saved').textContent = '✓ Saved'; $('#saved').title = 'Saved in this browser'; }
     catch (_) { $('#saved').textContent = 'Not saved – browser storage unavailable'; }
   }
   function applyState(o) {
     const { doc: d, fixed } = VAC.cleanCircuit(o.doc); // may have been saved before files were checked
-    if (Number.isFinite(o.speed)) { speedExp = clamp(o.speed, +speedEl.min, +speedEl.max); speedEl.value = speedExp; showSpeed(); }
+    if (Number.isFinite(o.speed)) { speedExp = clamp(o.speed, +speedEl.min, +speedEl.max); speedEl.value = speedExp; ownSpeed = !o.exSpeed; showSpeed(); }
     setMedium(d, d.elements);
     load(d.elements, true);
     sim.cycle = d.cycle;
@@ -3100,7 +3112,9 @@
     const em = !sim.elements.length;
     if (em !== wasEmpty) { wasEmpty = em; $('#empty').hidden = !em; }
   }
-  $('#e-ex').addEventListener('click', () => loadExample(VAC_EXAMPLES.find(e => e.id === (isLiq() ? 'chiller' : 'cycle'))));
+  const TOPICS = { Pneumatics: 'pneu', Hydraulics: 'hydr', 'Liquid cooling': 'loop', Ventilation: 'fan', Vacuum: 'cycle', Refrigeration: 'fridge' };
+  $('#e-ex').innerHTML = Object.entries(TOPICS).map(([n, id]) => `<button type="button" data-ex="${id}">${n}</button>`).join('');
+  $('#e-ex').addEventListener('click', ev => { const b = ev.target.closest('button'); if (b) loadExample(VAC_EXAMPLES.find(e => e.id === b.dataset.ex)); });
   $('#e-tour').addEventListener('click', () => startTour());
 
   // ---- Quick tour (skippable, can be replayed from Help) ---------------------------------------------

@@ -1001,9 +1001,9 @@ const KV = {
     await p.fill('#p-q', '');
     const place = (id, x1, y1, x2, y2) => p.evaluate(([t, a, b, c, d]) => { const T = VAC.TYPES[t], e = { t, id: 900 + vacsim.sim.elements.length, x1: a * 16, y1: b * 16, x2: c * 16, y2: d * 16 }; for (const q of T.params) e[q.k] = q.def; vacsim.sim.elements.push(e); vacsim.sim.rebuild(true); }, [id, x1, y1, x2, y2]);
     await p.click('#tools [data-id="rotary"]');
-    ok(await p.locator('#empty .row').isHidden(), 'empty canvas: the buttons give way to drawing once a part is picked');
+    ok(await p.locator("#e-ex").isHidden(), 'empty canvas: the buttons give way to drawing once a part is picked');
     await p.keyboard.press('Escape');
-    ok(await p.locator('#empty .row').isVisible(), 'and come back with Escape');
+    ok(await p.locator("#e-ex").isVisible(), 'and come back with Escape');
     await place('chamber', 10, 10, 10, 5); await place('rotary', 10, 10, 16, 10); await p.waitForTimeout(300);
     const info = async t => { await p.evaluate(t => vacsim.select(vacsim.sim.elements.find(x => x.t === t)), t); await p.waitForTimeout(250); return p.textContent('#info'); };
     ok(/outlet is not connected/.test(await info('rotary')) && /to Atmosphere/.test(await info('rotary')), 'pump with an open outlet: warning with what to do');
@@ -1037,6 +1037,15 @@ const KV = {
     }
     await p.fill('#p-q', '');
     ok(await p.evaluate(() => { const e = vacsim.sim.elements.find(x => x.t === 'lpart'); return !e || !e._n || Math.abs(e._Q) > 1e-7 || /keeps heating up/.test(e.warn); }), 'a heated part without flow is explained');
+    // empty canvas: examples by field; groups of the parts list fold, special fields start folded, the search finds their parts
+    await p.evaluate(() => { [...document.querySelectorAll('#m-file button')].find(b => b.textContent.startsWith('New (empty)')).click(); });
+    await p.click('#e-ex button:has-text("Pneumatics")'); await p.waitForTimeout(300);
+    ok(await p.isHidden('#tools [data-id="turbo"]') && await p.isVisible('#tools [data-id="cyl"]'), 'high-vacuum pumps are folded in a pneumatic circuit');
+    await p.fill('#p-q', 'turbo'); await p.waitForTimeout(100);
+    ok(await p.isVisible('#tools [data-id="turbo"]'), 'the search shows parts of folded groups');
+    await p.fill('#p-q', ''); await p.click('#tools .fold:has-text("High-vacuum pumps")');
+    ok(await p.isVisible('#tools [data-id="turbo"]') && await p.getAttribute('#tools .fold:has-text("High-vacuum pumps")', 'aria-expanded') === 'true', 'a click on the heading unfolds a group');
+    await p.click('#tools .fold:has-text("High-vacuum pumps")');
     // circuits with a fan: pressures against the surroundings in Pa, flows in m³/h
     await p.evaluate(() => { [...document.querySelectorAll('#m-ex button')].find(b => b.textContent.startsWith('Cabinet ventilation')).click(); });
     await p.waitForTimeout(500);
@@ -1051,6 +1060,9 @@ const KV = {
     await p.waitForFunction(() => vacsim.sim.elements.find(e => e.t === 'cyl')._out > 0, null, { timeout: 15000 });
     await p.mouse.click(...await at('cyl', 0, -17)); await p.waitForTimeout(300);
     ok(/extended/.test(await p.textContent('#info')) && /Last stroke out/.test(await p.textContent('#info')) && !await p.isVisible('#i_spring'), 'cylinder: extended after a click on the valve, inspector shows the stroke time');
+    await p.click('#c-ss'); await p.waitForFunction(() => /force on the rod/.test(document.querySelector('#dlg').textContent), null, { timeout: 10000 }).catch(() => {});
+    ok(/Cylinder, force on the rod\s*4\d\d N/.test(await p.textContent('#dlg')), 'steady state lists the force of a cylinder');
+    await p.keyboard.press('Escape'); await p.waitForTimeout(150);
     // compressed air in bar above the atmosphere
     await menuItem(p, 'Examples', 'Compressed air'); await p.waitForTimeout(400);
     ok(/bar\(g\)/.test(await info('regulator')) && await p.inputValue('#i_pset') === '5' && await p.textContent('#legend .unit') === 'bar(g)', 'compressed air: pressures and fields in bar(g)');

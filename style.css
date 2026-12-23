@@ -90,6 +90,10 @@ kbd{color:var(--dim);font:inherit;font-size:13px}
 #tools>*{grid-column:1/-1}
 #tools .pq{position:sticky;top:0;z-index:1;margin:0 0 6px;font-size:15px}
 #tools h3{margin:10px 0 2px;padding:0 6px;font-size:14px;font-weight:700}
+#tools h3 .fold{min-height:0;padding:0;font:inherit;gap:6px}
+#tools h3 .fold::before{content:'';border:solid transparent;border-width:4px 0 4px 6px;border-left-color:currentColor;opacity:.7}
+#tools h3 .fold[aria-expanded=true]::before{transform:rotate(90deg)}
+#tools:not(.searching)>.shut{display:none}
 #tools button{display:flex;align-items:center;gap:9px;width:100%;text-align:left;background:none;border-color:transparent;padding:0 8px 0 6px;min-height:25px}
 #tools button span{flex:1;white-space:nowrap}
 #tools button[data-id=select]{grid-column:1;gap:6px}
@@ -132,6 +136,7 @@ kbd{color:var(--dim);font:inherit;font-size:13px}
 #empty p{margin:0;color:var(--s-dim);max-width:420px}
 #empty b{color:var(--s-ink);font-size:20px}
 #empty .row{pointer-events:auto}
+#empty .topics{flex-wrap:wrap;justify-content:center;max-width:440px}
 #empty .row button{flex:none;white-space:nowrap}
 #empty button:not(.primary){color:var(--ink)}
 #scope{grid-area:3/3/4/4;display:flex;flex-direction:column}
