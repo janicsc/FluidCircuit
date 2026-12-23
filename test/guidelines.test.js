@@ -22,7 +22,7 @@ const ok = (cond, msg) => { n++; console.log((cond ? 'ok   ' : 'FAIL ') + msg); 
   const select = async t => { const e = await p.evaluate(t => { const e = vacsim.sim.elements.find(x => x.t === t); return [(e.x1 + e.x2) / 2, (e.y1 + e.y2) / 2]; }, t); const [x, y] = await toScreen(...e); await p.focus('#cv'); await p.keyboard.press('Escape'); await p.keyboard.down('Shift'); await p.mouse.click(x, y); await p.keyboard.up('Shift'); await p.waitForTimeout(250); };
   const esc = async () => { await p.keyboard.press('Escape'); await p.waitForTimeout(80); };
 
-  await menuItem('Examples', 'Load lock'); await p.waitForTimeout(300);
+  await menuItem('Examples', 'Vacuum chamber'); await p.waitForTimeout(300);
 
   // Contour bias / consistency: one small set of corner radii for all controls
   const radii = await p.evaluate(() => [...new Set([...document.querySelectorAll('button, input, select, .card, summary')].filter(e => e.offsetParent).map(e => getComputedStyle(e).borderTopLeftRadius))]);
@@ -96,7 +96,7 @@ const ok = (cond, msg) => { n++; console.log((cond ? 'ok   ' : 'FAIL ') + msg); 
   await p.keyboard.press('Control+z');
 
   // Peak-end / Zeigarnik: a running cycle lists the remaining steps, the end shows the result
-  await menuItem('Examples', 'Load lock'); await p.waitForTimeout(200);
+  await menuItem('Examples', 'Vacuum chamber'); await p.waitForTimeout(200);
   await p.click('#c-run'); await p.waitForTimeout(400);
   const during = await p.$eval('#c-res', e => e.innerText);
   ok(/…/.test(during) && /5\. /.test(during), 'Zeigarnik: while the cycle runs, all steps stay listed and the running one shows its time');

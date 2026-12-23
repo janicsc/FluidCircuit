@@ -11,11 +11,11 @@ that FluidCircuit is easy to use. Nielsen: 5 participants find about 85 % of the
 ## Tasks (read out one at a time)
 | # | Task | Success when | Target |
 |---|---|---|---|
-| 1 | "How long does the load lock take to pump down to 1 mbar and vent again?" | reads the cycle time (≈ 100 s) | < 1 min |
+| 1 | "How long does the vacuum chamber take to pump down to 1 mbar and vent again?" | reads the cycle time (≈ 100 s) | < 1 min |
 | 2 | "Replace the dry pump with a 20 l/s pump. How much faster is the pump-down?" | changes S, reruns cycle, names the new time | < 2 min |
 | 3 | "Which of 4, 6 and 8 mm tubing on the vent line is enough to vent in under 10 s?" | uses Compare variants (or edits 3×) and answers | < 4 min |
 | 4 | "Draw a 50 l chamber with a 3 m DN25 hose to a 10 l/s pump and read the pressure after 1 minute." | working circuit, reads value | < 5 min |
-| 5 | "In the chiller loop: is the chuck flow above 6 l/min and below 3 m/s?" | answers from the panel or steady state | < 2 min |
+| 5 | "In the chiller loop: is the motor's coolant flow above 6 l/min and below 3 m/s?" | answers from the panel or steady state | < 2 min |
 
 ## After the tasks: System Usability Scale (score 1 = disagree … 5 = agree; J. Brooke, 1986)
 1. I think that I would like to use this tool frequently.

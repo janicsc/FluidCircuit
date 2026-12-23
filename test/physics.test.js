@@ -140,14 +140,14 @@ function station(backing) {
   ok(Math.abs(s.nodeP(s.elements[2]) - 1500) < 1, 'chamber reaches supply pressure');
 }
 
-// cycle sequencer + adaptive time step: load-lock cycle independent of dt
+// cycle sequencer + adaptive time step: pump-down and vent cycle independent of dt
 {
   require('../js/examples.js');
-  const ex = VAC_EXAMPLES.find(e => e.id === 'loadlock');
+  const ex = VAC_EXAMPLES.find(e => e.id === 'cycle');
   const run = dt => { const els = JSON.parse(JSON.stringify(ex.els)); els.forEach((e, i) => { e.id = i + 1; });
     return VAC.runCycle({ domain: 'gas', elements: els, cycle: VAC.cycleFromNames(ex.cycle, els) }, { dt }); };
   const a = run(0.01), b = run(0.2);
-  ok(!a.failed && !b.failed, 'load-lock cycle completes at dt 0.01 and 0.2 s');
+  ok(!a.failed && !b.failed, 'pump-down and vent cycle completes at dt 0.01 and 0.2 s');
   ok(Math.abs(a.total - b.total) / a.total < 0.01, `cycle time ${a.total.toFixed(1)} s (dt 0.01) vs ${b.total.toFixed(1)} s (dt 0.2)`);
 }
 // every example builds a finite network and steps without subdividing
@@ -221,7 +221,7 @@ function station(backing) {
 }
 // A step of 0 s (two animation frames with the same time) changes nothing and is not subdivided
 {
-  const ex = globalThis.VAC_EXAMPLES.find(x => x.id === 'loadlock'), s = globalThis.VAC.simOf({ elements: ex.els });
+  const ex = globalThis.VAC_EXAMPLES.find(x => x.id === 'cycle'), s = globalThis.VAC.simOf({ elements: ex.els });
   s.step(0.1);
   let solves = 0; const solve = s.solve; s.solve = function (...a) { solves++; return solve.apply(this, a); };
   const before = JSON.stringify([s.t, s.pressures()]);

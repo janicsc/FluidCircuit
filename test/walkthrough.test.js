@@ -110,7 +110,7 @@ async function walk(browser, tag, ctxOpts) {
     p.errs.length = 0;
   }
   for (const mode of ['gas', 'liquid']) {
-    await menuItem(p, 'Examples', mode === 'gas' ? 'Load lock' : 'Chiller loop');
+    await menuItem(p, 'Examples', mode === 'gas' ? 'Vacuum chamber' : 'Chiller loop');
     for (const [name, open] of DIALOGS) {
       await p.focus('#cv');
       await open(p);
@@ -254,8 +254,8 @@ async function tasks(browser) {
     rows.push([name, steps, t]);
     ok(!!res, `task "${name}": ${steps} actions, estimated expert time ${t.toFixed(1)} s` + (res ? ' → ' + res : ' (no result)'));
   };
-  await task('pump-down and vent cycle time of the load lock', ['click', 'click', 'click'],
-    async () => { await menuItem(p, 'Examples', 'Load lock'); await p.click('#c-run'); await p.waitForFunction(() => /Cycle time/.test(document.querySelector('#c-res').innerText), null, { timeout: 60000 }); },
+  await task('pump-down and vent cycle time of the vacuum chamber', ['click', 'click', 'click'],
+    async () => { await menuItem(p, 'Examples', 'Vacuum chamber'); await p.click('#c-run'); await p.waitForFunction(() => /Cycle time/.test(document.querySelector('#c-res').innerText), null, { timeout: 60000 }); },
     () => p.$eval('#c-res', e => (e.innerText.match(/Cycle time\s+(\S+.*)/) || [])[1]));
   await task('change the pump speed of the rough-pump example to 20', ['click', 'click', 'type2', 'key'],
     async () => {

@@ -2,13 +2,13 @@
 
 **[Open FluidCircuit](https://janicsc.github.io/FluidCircuit/)** – free, in the browser, for desktop PCs.
 
-![Load lock example: circuit, inspector and scope](docs/screenshot.png)
+![Vacuum chamber example: circuit, inspector and scope](docs/screenshot.png)
 
 An interactive simulator in the style of Falstad's circuit simulator, with one mode. Choose the substance; its
 pressure and temperature decide whether the circuit is calculated as a gas or a liquid:
 
 - **Gas and vacuum** – chambers, tubing, fittings, datasheet valves (ISO 6358 C/b,
-  Kv, Cv), pumps and gauges: pump-down and vent times (e.g. a wafer load lock),
+  Kv, Cv), pumps and gauges: pump-down and vent times (e.g. of a small vacuum chamber),
   with a cycle timer on each gauge.
 - **Liquid** – hoses, quick couplings, valves (Kv), centrifugal and gear
   pumps, supply/return, flow meters and cooled parts: flow split, pressure drop,
@@ -209,7 +209,7 @@ empty state, every example, substance and state, old files, persistence, reduced
 reference run, WCAG AA text contrast everywhere – and checks the numbers the UI
 shows against references: pump-down time V/S·ln(p0/p) (Leybold 2.36) for three
 pump sizes via “Compare variants”, Kv flow per IEC 60534, a centrifugal pump against a Kv valve
-(intersection of pump and system curve), and the live load-lock cycle against
+(intersection of pump and system curve), and the live pump-down and vent cycle against
 the headless engine. UX rules follow ux-guidelines.com (Nielsen, Shneiderman,
 WCAG/POUR, Fitts, Doherty, alarm fatigue, progressive disclosure).
 

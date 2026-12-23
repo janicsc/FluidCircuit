@@ -118,7 +118,7 @@ Checked by `test/e2e.test.js` (region order, palette, search, inspector, tooltip
 
 | Task | Actions | Estimated time |
 |---|---|---|
-| Cycle time (pump-down + vent) of the load lock | 3 | 8.0 s |
+| Cycle time (pump-down + vent) of the vacuum chamber | 3 | 8.0 s |
 | Change the pump speed of a part | 4 | 8.8 s |
 | Compare three pump sizes | 5 | 14.2 s |
 | Steady-state flows and temperatures of the chiller loop | 3 | 8.0 s |
@@ -140,7 +140,7 @@ The core tasks were run step by step through the UI from a first-time user's poi
 3. Do they connect the control with the goal?
 4. Do they see the progress?
 
-The tasks: first visit, an empty circuit, placing parts from a group menu, the load-lock cycle time, and the steady state of the chiller loop.
+The tasks: first visit, an empty circuit, placing parts from a group menu, the pump-down and vent cycle time, and the steady state of the chiller loop.
 
 **What passes:**
 - The first visit offers the tour without forcing it.
@@ -176,7 +176,7 @@ There has been no study with real users. **Bug-free** means that no defect is kn
 1. The solver oscillated at turbulent valves near Δp = 0 (turbo example), up to 2000 sub-steps per step. Fixed with a line search.
 2. Steady state never settled with wall outgassing (q ∝ t^−α). It is now held at its value after 1, 10 or 100 h, which can be selected. Checked against p = q·A/S + p_ult.
 3. The rotary-pump model had a numerical back-flow of 1e-7 l/s, which raised the ultimate pressure by 1e-5 mbar. Reduced to 1e-10.
-4. Steady-state warnings named elements with internal ids ("Chuck #8").
+4. Steady-state warnings named elements with internal ids ("Motor #8").
 5. Two liquid examples loaded with velocity warnings.
 6. The first visit opened the tour automatically (Shneiderman 7). It is now offered in a message instead.
 7. "-0.00 l/min" and "-0.0 m" were displayed.
