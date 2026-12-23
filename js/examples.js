@@ -43,7 +43,7 @@
       ],
     },
     {
-      id: 'air', name: 'Compressed air: regulator, valve and cylinder volume',
+      id: 'air', group: 'Compressed air and ventilation', name: 'Compressed air: regulator, valve and cylinder volume',
       notes: 'Shop air at 8 bar (gauge) → pressure regulator 5 bar → 3/2 valve → 5 m tube with 4 mm bore → a volume of 0.5 l, like the chamber of a pneumatic cylinder. Click the 3/2 valve to fill the volume, click it again to vent it through port 3. ' +
         'Run cycle measures both times. Pressures are shown above the atmosphere, bar(g), as on a gauge; Options offers other units. Compare tube sizes with “Compare variants…”.',
       els: [
@@ -63,7 +63,7 @@
       ],
     },
     {
-      id: 'pneu', speed: -0.5, name: 'Pneumatic cylinder with 5/2 valve',
+      id: 'pneu', group: 'Compressed air and ventilation', speed: -0.5, name: 'Pneumatic cylinder with 5/2 valve',
       notes: 'Shop air 6 bar → 5/2 valve → two tubes with 4 mm bore, 2 m long → double-acting cylinder ⌀32 × 100 mm that lifts 200 N. Click the valve to move the cylinder. Select the cylinder to see its force, its speed and the time of the last stroke; ' +
         'Run cycle measures both strokes. The speed controller throttles the air that leaves while the rod extends: change its opening, the load or the supply pressure.',
       els: [
@@ -86,7 +86,7 @@
       ],
     },
     {
-      id: 'fan', name: 'Cabinet ventilation: fan, filter and duct',
+      id: 'fan', group: 'Compressed air and ventilation', name: 'Cabinet ventilation: fan, filter and duct',
       notes: 'A fan (170 m³/h free flow, 60 Pa) draws air through a filter mat and a control cabinet and blows it through 3 m of duct. Pressures are shown in Pa against the surroundings, as in the fan datasheet. ' +
         'Select the fan to see the flow that is left and the heat it carries off when the air warms up by 10 K. Try a clogged filter (loss coefficient K 40), a wider duct or another fan.',
       els: [
@@ -241,7 +241,7 @@
       scope: ['Diaphragm gauge'],
     },
     {
-      id: 'chiller', group: 'Liquids', sub: 'water', name: 'Chiller loop: two cooled parts in parallel',
+      id: 'chiller', group: 'Cooling and pumps', sub: 'water', name: 'Chiller loop: two cooled parts in parallel',
       notes: 'Chiller supply 2.5 bar(g), 18 °C → 5 m hose ⌀10 mm → quick coupling → manifold. Branch A cools a motor (400 W, aluminium), ' +
         'branch B a frame (150 W, stainless steel). Return via coupling and hose to 0.5 bar(g). ' +
         'Double-click the throttle valve to change its opening and watch the flow split, the pressure drops and the part temperatures. ' +
@@ -267,7 +267,7 @@
       scope: ['Motor', 'Frame'],
     },
     {
-      id: 'pumpop', group: 'Liquids', sub: 'water', name: 'Pump operating point and throttling',
+      id: 'pumpop', group: 'Cooling and pumps', sub: 'water', name: 'Pump operating point and throttling',
       notes: 'Centrifugal pump (H₀ 30 m, Q_max 40 l/min) draws from an open tank and pushes through 10 m of ⌀12 mm tube and a throttle valve. ' +
         'The operating point is where the pump curve meets the system curve. Change the valve opening (double-click) or the tube, ' +
         'or switch the pump type to positive displacement. Open the valve fully to see the velocity warning in the tube. Click the pump to switch it off.',
@@ -284,7 +284,7 @@
       scope: ['Flow', 'p pump'],
     },
     {
-      id: 'hydr', group: 'Liquids', sub: 'oil46', speed: 0, name: 'Hydraulic power unit with cylinder',
+      id: 'hydr', group: 'Hydraulics', sub: 'oil46', speed: 0, name: 'Hydraulic power unit with cylinder',
       notes: 'Gear pump 10 l/min → 4/2 valve → cylinder ⌀40/25 × 300 mm that works against 10 kN (the weight of 1 t). The speed is flow ÷ piston area, the pressure is load ÷ area: about 80 bar. At the end of the stroke the oil has nowhere to go and the relief valve opens at 120 bar. The throttle keeps the load from running ahead on the way back. ' +
         'Click the valve to move the cylinder; Run cycle measures both strokes. Change the load, the flow of the pump or the diameters.',
       Tamb: 40,
@@ -311,7 +311,7 @@
       ],
     },
     {
-      id: 'loop', group: 'Liquids', sub: 'eg30', name: 'Closed cooling loop with radiator',
+      id: 'loop', group: 'Cooling and pumps', sub: 'eg30', name: 'Closed cooling loop with radiator',
       notes: 'Pump, cooled part with 800 W, radiator with a fan and a small tank that sets the pressure of the loop. The part warms up until the radiator gives off as much heat as comes in. ' +
         'Change the heat load, the U·A value of the radiator or the temperature of the surroundings, and read the temperature the part ends at under “Steady state…”. Click the pump to see what happens without flow.',
       Tamb: 25,
@@ -329,7 +329,7 @@
       scope: ['Heat sink', 'T hot'],
     },
     {
-      id: 'cooldown', group: 'Liquids', sub: 'water', name: 'Cool-down time of a hot part',
+      id: 'cooldown', group: 'Cooling and pumps', sub: 'water', name: 'Cool-down time of a hot part',
       notes: 'A 10 kg aluminium plate starts at 60 °C (no heat load). Click “Coolant valve” to start the flow – the timer on the part stops at 25 °C. ' +
         'Try a larger channel, a longer channel or a different substance (top bar) and compare the cool-down times.',
       els: [
