@@ -152,6 +152,7 @@ const KV = {
     ok(await p.isHidden('#tip'), 'the tooltip goes away when the pointer leaves the part');
     const clipped = await p.$$eval('#side select, #side input[type=text]', els => els.filter(e => e.offsetParent).filter(e => { const r = e.getBoundingClientRect(), s = document.querySelector('#side').getBoundingClientRect(); return r.width < 150 || r.right > s.right - 4 || e.scrollWidth > e.clientWidth + 1; }).map(e => e.id));
     ok(!clipped.length, 'inspector fields are full width, nothing is cut off' + (clipped.length ? ' – ' + clipped : ''));
+    ok(await p.$$eval('#info-live td', l => l.length > 1 && l.every(d => d.scrollWidth <= d.clientWidth + 1)), 'live values stay inside their column');
     const longest = await p.$eval('#i_kind', sel => { const c = document.createElement('canvas').getContext('2d'); c.font = getComputedStyle(sel).font; return Math.max(...[...sel.options].map(o => c.measureText(o.text).width)) + 40 <= sel.clientWidth; });
     ok(longest, 'the longest option of a drop-down in the inspector fits its width');
     await p.focus('#cv'); await p.keyboard.press('Escape'); await p.waitForTimeout(300);
@@ -496,7 +497,7 @@ const KV = {
     const [px, py] = await toScreen(p, ...(await mid(p, 'Pump')));
     await p.mouse.dblclick(px, py);
     await p.waitForTimeout(200);
-    const lit = await p.$eval('#f-curve', c => { const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; let n = 0; for (let i = 0; i < d.length; i += 4) if (d[i + 2] > 200 && d[i] < 120) n++; return n; });
+    const lit = await p.$eval('#f-curve', c => { const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; let n = 0; for (let i = 0; i < d.length; i += 4) if (d[i + 3] > 200 && d[i + 2] - d[i] > 100) n++; return n; });
     ok(lit > 200, `the pump dialog draws the pump curve (${lit} curve pixels)`);
     await p.click('#dlg menu button[value=ok]');
     await p.focus('#cv');
@@ -540,8 +541,8 @@ const KV = {
   }
 
   // 8. Contrast of all visible text (WCAG 1.4.3 AA) as gas, as liquid and in dialogs -------------------------
-  {
-    const p = await fresh(browser);
+  for (const colorScheme of ['light', 'dark']) {
+    const p = await fresh(browser, { colorScheme });
     const check = () => p.evaluate(() => {
       const lum = c => { const m = c.match(/[\d.]+/g).map(Number); const f = v => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }; return [0.2126 * f(m[0]) + 0.7152 * f(m[1]) + 0.0722 * f(m[2]), m[3] == null ? 1 : m[3]]; };
       const bgOf = el => { for (let x = el; x; x = x.parentElement) { const b = getComputedStyle(x).backgroundColor; const a = b.match(/[\d.]+/g); if (a && (a[3] == null || +a[3] > 0.5)) return b; } return 'rgb(11,13,16)'; };
@@ -559,14 +560,29 @@ const KV = {
       }
       return [...new Set(bad)];
     });
+    const lum = await p.evaluate(() => [getComputedStyle(document.body).backgroundColor, getComputedStyle(document.querySelector('#side select, #tamb')).color].map(c => +c.match(/\d+/)[0]));
+    ok(colorScheme === 'dark' ? lum[0] < 80 && lum[1] > 180 : lum[0] > 180 && lum[1] < 80, `the panel follows the system setting (${colorScheme})`);
+    const scale = await p.evaluate(() => {
+      const L = c => { const f = v => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }; return 0.2126 * f(c[0]) + 0.7152 * f(c[1]) + 0.0722 * f(c[2]); };
+      const px = document.querySelector('#cv').getContext('2d').getImageData(2, 2, 1, 1).data, css = getComputedStyle(document.querySelector('#stage')).backgroundColor.match(/\d+/g).map(Number), b = L(px);
+      const cols = getComputedStyle(document.querySelector('#legend .bar')).backgroundImage.match(/rgb\([^)]*\)/g).map(c => L(c.match(/\d+/g).map(Number)));
+      return { same: css.every((v, i) => Math.abs(v - px[i]) < 2), white: px[0] > 200, min: Math.min(...cols.map(l => (Math.max(l, b) + 0.05) / (Math.min(l, b) + 0.05))) };
+    });
+    ok(scale.same && scale.white === (colorScheme === 'light'), `the drawing pane follows the system setting (${colorScheme})`);
+    ok(scale.min >= (colorScheme === 'light' ? 3 : 2.5), `every pressure colour stands out from the drawing pane (${colorScheme}, ≥ ${scale.min.toFixed(1)}:1)`);
+    if (colorScheme === 'dark') {
+      await p.emulateMedia({ colorScheme: 'light' }); await p.waitForTimeout(200);
+      ok(await p.$eval('#cv', c => c.getContext('2d').getImageData(2, 2, 1, 1).data[0]) > 200, 'a change of the system setting is taken over without a reload');
+      await p.emulateMedia({ colorScheme }); await p.waitForTimeout(200);
+    }
     let bad = await check();
-    ok(!bad.length, 'text contrast ≥ 4.5:1 (gas)' + (bad.length ? ' – ' + bad.slice(0, 6).join(', ') : ''));
+    ok(!bad.length, 'text contrast ≥ 4.5:1 (gas, ' + colorScheme + ')' + (bad.length ? ' – ' + bad.slice(0, 6).join(', ') : ''));
     await menuItem(p, 'Examples', 'Water boils'); await p.waitForFunction(() => document.querySelector('#state').textContent === 'liquid + vapour', null, { timeout: 30000 }); await p.focus('#cv'); await p.keyboard.press('ArrowRight'); await p.waitForTimeout(300);
     bad = await check();
-    ok(!bad.length, 'text contrast ≥ 4.5:1 (liquid that boils, a part in the inspector)' + (bad.length ? ' – ' + bad.slice(0, 6).join(', ') : ''));
+    ok(!bad.length, 'text contrast ≥ 4.5:1 (liquid that boils, a part in the inspector, ' + colorScheme + ')' + (bad.length ? ' – ' + bad.slice(0, 6).join(', ') : ''));
     await menuItem(p, 'Draw', 'Parts library');
     bad = await check();
-    ok(!bad.length, 'text contrast ≥ 4.5:1 (parts library)' + (bad.length ? ' – ' + bad.slice(0, 6).join(', ') : ''));
+    ok(!bad.length, 'text contrast ≥ 4.5:1 (parts library, ' + colorScheme + ')' + (bad.length ? ' – ' + bad.slice(0, 6).join(', ') : ''));
     await p.context().close();
   }
 

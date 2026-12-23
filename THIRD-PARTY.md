@@ -2,7 +2,8 @@
 
 | What | Where | Source and terms |
 |---|---|---|
-| IBM Plex Sans and Mono | `fonts/` | © IBM Corp., SIL Open Font License 1.1 (`fonts/OFL.txt`); files from the Fontsource packages |
+| Sofia Sans Semi Condensed | `fonts/` | © The Sofia Sans Project Authors, SIL Open Font License 1.1 (`fonts/OFL-SofiaSans.txt`); files from the Fontsource packages |
+| IBM Plex Mono | `fonts/` | © IBM Corp., SIL Open Font License 1.1 (`fonts/OFL.txt`); files from the Fontsource packages |
 | Substance data | `js/substance-data.js` | calculated with [CoolProp](https://github.com/CoolProp/CoolProp) (MIT licence) by `validation/substance_tables.py`; Bell et al., Ind. Eng. Chem. Res. 53 (2014) 2498 |
 | Comparison values of the tools `fluids`, `ht` and CoolProp | `validation/results.md` | calculated with these libraries (MIT licence); their code is not included |
 | Measured C and b of 14 orifices, read from figures | `validation/step-cb/data.py` | Yang et al., Adv. Mech. Eng. 9(2) (2017), doi:10.1177/1687814016687264, CC BY 4.0 |

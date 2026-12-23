@@ -88,11 +88,39 @@
   let PRESETS = presetsNow();
   const presetById = id => PRESETS.find(p => p.id === id) || libPresets.get(id);
 
+  // ---- Colours of circuit, scope and charts -----------------------------------
+  // one set for the light and one for the dark system setting; screen is --screen in style.css. The PDF report always uses LIGHT.
+  const DARK = {
+    screen: '#101a1e', plate: 'rgba(16,26,30,.85)', grid: '#26343a', ink: '#e8eef4', body: '#c9d2dc', label: '#9aa6b4', off: '#68727e',
+    warn: '#ff6b5b', note: '#ffb38a', leak: '#ff9b7a', channel: '#cfe8ff', acc: '#46c8ff', dot: '#ffd23f', sel: 'rgba(70,200,255,.35)', hov: 'rgba(255,255,255,.12)',
+    lcd: '#1a1405', lcdLine: '#5c4a12', lcdInk: '#ffc94a', lcdDim: '#a08440', timer: '#06121a', timerLine: '#1b5a78', timerInk: '#46c8ff', timerDim: '#7fa8bd',
+    axis: '#93a4a8', rule: '#223037', frame: '#33454c', cross: '#ffffff55', area: 'rgba(70,200,255,.09)',
+    traces: ['#ffc94a', '#46c8ff', '#ff6b9a', '#7cf29c', '#c99bff', '#ff9b4a'], light: () => 58,
+  };
+  const LIGHT = {
+    screen: '#ffffff', plate: 'rgba(255,255,255,.88)', grid: '#d3dad9', ink: '#1c2528', body: '#3f4b50', label: '#4f5c61', off: '#8b979b',
+    warn: '#b3261e', note: '#a8430f', leak: '#b8431a', channel: '#2f4a5c', acc: '#0a6fb8', dot: '#1c2528', sel: 'rgba(10,111,184,.25)', hov: 'rgba(28,37,40,.1)',
+    lcd: '#fff4d1', lcdLine: '#d2ab4c', lcdInk: '#6b4600', lcdDim: '#8a6a2a', timer: '#e8f4fb', timerLine: '#8fbdd8', timerInk: '#0a5f9e', timerDim: '#456a80',
+    axis: '#4f5c61', rule: '#e1e6e5', frame: '#b3bcba', cross: '#1c252866', area: 'rgba(10,111,184,.08)',
+    traces: ['#946200', '#0a6fb8', '#c2255c', '#1c7c3a', '#7a3fc4', '#cc4408'], light: h => lightOf[Math.round(h)],
+  };
+  // yellow, green and cyan are bright: on white every hue is darkened until it reaches a contrast of 3.2 : 1
+  const lightOf = Array.from({ length: 361 }, (_, h) => {
+    const lin = v => (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4);
+    for (let l = 52; ; l--) {
+      const a = 0.85 * Math.min(l, 100 - l) / 100, ch = n => { const k = (n + h / 30) % 12; return lin(l / 100 - a * Math.max(-1, Math.min(k - 3, 9 - k, 1))); };
+      if (1.05 / (0.2126 * ch(0) + 0.7152 * ch(8) + 0.0722 * ch(4) + 0.05) >= 3.2) return l;
+    }
+  });
+  const lightMode = matchMedia('(prefers-color-scheme: light)');
+  let C = lightMode.matches ? LIGHT : DARK;
+
   // ---- Pressure colours ----------------------------------------------------
   const hueOf = p => 270 * (1 - clamp((Math.log10(Math.max(p, 1e-14)) + 10) / 13, 0, 1));
-  const pcol = (p, a) => `hsl(${hueOf(p).toFixed(0)} 85% 58%${a != null ? ' / ' + a : ''})`;
+  const pcol = (p, a) => `hsl(${hueOf(p).toFixed(0)} 85% ${C.light(hueOf(p))}%${a != null ? ' / ' + a : ''})`;
   const trange = { lo: 18, hi: 22 };
-  const tcol = (t, a) => `hsl(${(235 * (1 - clamp((t - trange.lo) / (trange.hi - trange.lo), 0, 1))).toFixed(0)} 85% 58%${a != null ? ' / ' + a : ''})`;
+  const thue = t => 235 * (1 - clamp((t - trange.lo) / (trange.hi - trange.lo), 0, 1));
+  const tcol = (t, a) => `hsl(${thue(t).toFixed(0)} 85% ${C.light(thue(t))}%${a != null ? ' / ' + a : ''})`;
   const tOf = (e, i = 0) => (sim.net && e._n ? sim.net.nodes[e._n[i]].T : 20);
   const ncol = (e, i, a) => (isLiq() ? tcol(tOf(e, i), a) : pcol(pOf(e, i), a));
   function updateTRange() {
@@ -107,7 +135,8 @@
   }
 
   // ---- Canvas setup -------------------------------------------------------
-  const cv = $('#cv'), cx = cv.getContext('2d');
+  const cv = $('#cv');
+  let cx = cv.getContext('2d'); // partIcon() draws the symbols of the palette through it as well
   const sc = $('#sc'), sx = sc.getContext('2d');
   let W = 0, H = 0, SW = 0, SH = 0, DPR = 1;
   function resize() {
@@ -230,8 +259,9 @@
     cx.beginPath(); cx.moveTo(x1, y1); cx.lineTo(x2, y2); cx.stroke();
   }
   function text(s, x, y, col, align, font, base) {
+    if (icon && !/^600 11\.5px/.test(font)) return; // only the letters inside symbols
     cx.fillStyle = col; cx.textAlign = align || 'center'; cx.textBaseline = base || 'middle';
-    cx.font = font || '11px "IBM Plex Sans", sans-serif';
+    cx.font = font || '12px "Sofia Sans Semi Condensed", sans-serif';
     cx.fillText(s, x, y);
   }
   function circle(x, y, r, fill, stroke, lw) {
@@ -239,7 +269,7 @@
     if (fill) { cx.fillStyle = fill; cx.fill(); }
     if (stroke) { cx.strokeStyle = stroke; cx.lineWidth = lw || 2; cx.stroke(); }
   }
-  const BG = '#0b0d10';
+  let BG = C.screen, PLATE = C.plate, icon = false; // icon: only the symbol of a part, without readings
 
   function bodyHalf(e) {
     switch (e.t) {
@@ -308,25 +338,27 @@
     const tw = cx.measureText(s).width + 10;
     let lx, ly;
     if (Math.abs(nx) > 0.5) { lx = nx > 0 ? ax : ax - tw; ly = ay - 9; } else { lx = ax - tw / 2; ly = ny > 0 ? ay : ay - 18; }
-    cx.fillStyle = '#1a1405'; cx.fillRect(lx, ly, tw, 18);
-    cx.strokeStyle = '#5c4a12'; cx.lineWidth = 1; cx.strokeRect(lx, ly, tw, 18);
-    text(s, lx + 5, ly + 9, dim ? '#a08440' : '#ffc94a', 'left', '600 12px "IBM Plex Mono", monospace');
+    if (icon) return { lx, ly, tw };
+    cx.fillStyle = C.lcd; cx.fillRect(lx, ly, tw, 18);
+    cx.strokeStyle = C.lcdLine; cx.lineWidth = 1; cx.strokeRect(lx, ly, tw, 18);
+    text(s, lx + 5, ly + 9, dim ? C.lcdDim : C.lcdInk, 'left', '600 12px "IBM Plex Mono", monospace');
     return { lx, ly, tw };
   }
   function drawTimer(tm, tx, ty, done) {
     cx.font = '600 11px "IBM Plex Mono", monospace';
     const w2 = cx.measureText(tm).width + 10;
-    cx.fillStyle = '#06121a'; cx.fillRect(tx, ty, w2, 16);
-    cx.strokeStyle = '#1b5a78'; cx.lineWidth = 1; cx.strokeRect(tx, ty, w2, 16);
-    text(tm, tx + 5, ty + 8, done ? '#46c8ff' : '#7fa8bd', 'left', '600 11px "IBM Plex Mono", monospace');
+    cx.fillStyle = C.timer; cx.fillRect(tx, ty, w2, 16);
+    cx.strokeStyle = C.timerLine; cx.lineWidth = 1; cx.strokeRect(tx, ty, w2, 16);
+    text(tm, tx + 5, ty + 8, done ? C.timerInk : C.timerDim, 'left', '600 11px "IBM Plex Mono", monospace');
   }
   // dial at (x,y) with its lead along g: LCD continues the lead, name beside
   function drawMeter(e, g, x, y, s, dim, name, tm) {
+    if (icon) return;
     const vert = Math.abs(g.uy) > Math.abs(g.ux);
     let r;
     if (vert) r = drawLCD(s, x, g.uy < 0 ? y - 15 : y + 15, 0, g.uy < 0 ? -1 : 1, dim);
     else r = drawLCD(s, g.ux > 0 ? x + 15 : x - 15, y, g.ux > 0 ? 1 : -1, 0, dim);
-    if (opts.labels && name) { if (vert) text(name, x + 15, y - 2, '#9aa6b4', 'left'); else text(name, x, y + 20, '#9aa6b4', 'center'); }
+    if (opts.labels && name) { if (vert) text(name, x + 15, y - 2, C.label, 'left'); else text(name, x, y + 20, C.label, 'center'); }
     if (tm) drawTimer(tm, vert ? x + 15 : r.lx, vert ? y + 9 : r.ly + 20, e.tHit != null);
   }
   function drawElement(e, now) {
@@ -334,7 +366,7 @@
     if (!e._off) { drawPart(e, now); return; }
     cx.globalAlpha = 0.35; drawPart(e, now); cx.globalAlpha = 1; // kept in the circuit, not calculated
     const x = TYPES[e.t].n === 1 ? e.x2 : (e.x1 + e.x2) / 2, y = TYPES[e.t].n === 1 ? e.y2 : (e.y1 + e.y2) / 2;
-    text(T0.only === 'phase' ? 'needs a refrigerant' : isLiq() ? 'only for gases' : 'only for liquids', x, y - (TYPES[e.t].n === 1 ? 46 : 30), '#ffb38a', 'center');
+    text(T0.only === 'phase' ? 'needs a refrigerant' : isLiq() ? 'only for gases' : 'only for liquids', x, y - (TYPES[e.t].n === 1 ? 46 : 30), C.note, 'center');
   }
   function drawPart(e, now) {
     const T = TYPES[e.t];
@@ -344,7 +376,7 @@
     const sel = selection.has(e), hov = hover === e;
     if (sel || hov) {
       cx.lineCap = 'round';
-      line(e.x1, e.y1, e.x2, e.y2, sel ? 'rgba(70,200,255,.35)' : 'rgba(255,255,255,.12)', 16);
+      line(e.x1, e.y1, e.x2, e.y2, sel ? C.sel : C.hov, 16);
       cx.lineCap = 'butt';
     }
     const grad = () => { const gr = cx.createLinearGradient(e.x1, e.y1, e.x2, e.y2); gr.addColorStop(0, ca); gr.addColorStop(1, cb); return gr; };
@@ -376,14 +408,14 @@
         cx.lineTo(x + g.ux * a + g.nx * b, y + g.uy * a + g.ny * b);
         cx.lineTo(x + g.ux * a - g.nx * b, y + g.uy * a - g.ny * b);
         cx.closePath();
-        cx.fillStyle = open ? BG : '#c9d2dc'; cx.fill();
-        cx.strokeStyle = open ? '#e8eef4' : '#c9d2dc'; cx.lineWidth = 1.8; cx.stroke();
-        if (e.t === 'valve' && e.angle) circle(x, y, 2.5, '#e8eef4');
-        if (e.t === 'needle') { line(x - g.nx * 13 - g.ux * 8, y - g.ny * 13 - g.uy * 8, x + g.nx * 13 + g.ux * 8, y + g.ny * 13 + g.uy * 8, '#e8eef4', 1.5); }
+        cx.fillStyle = open ? BG : C.body; cx.fill();
+        cx.strokeStyle = open ? C.ink : C.body; cx.lineWidth = 1.8; cx.stroke();
+        if (e.t === 'valve' && e.angle) circle(x, y, 2.5, C.ink);
+        if (e.t === 'needle') { line(x - g.nx * 13 - g.ux * 8, y - g.ny * 13 - g.uy * 8, x + g.nx * 13 + g.ux * 8, y + g.ny * 13 + g.uy * 8, C.ink, 1.5); }
         labelOff = 14;
       } else if (e.t === 'cvalve') {
         if (e.sw === false) { // connector: two coupling halves
-          cx.fillStyle = BG; cx.strokeStyle = '#e8eef4'; cx.lineWidth = 1.8;
+          cx.fillStyle = BG; cx.strokeStyle = C.ink; cx.lineWidth = 1.8;
           for (const s of [-1, 1]) {
             cx.beginPath();
             const cxp = x + g.ux * 3.5 * s, cyp = y + g.uy * 3.5 * s;
@@ -400,36 +432,36 @@
           cx.lineTo(x + g.ux * a + g.nx * b, y + g.uy * a + g.ny * b);
           cx.lineTo(x + g.ux * a - g.nx * b, y + g.uy * a - g.ny * b);
           cx.closePath();
-          cx.fillStyle = e.open ? BG : '#c9d2dc'; cx.fill();
-          cx.strokeStyle = e.open ? '#e8eef4' : '#c9d2dc'; cx.lineWidth = 1.8; cx.stroke();
+          cx.fillStyle = e.open ? BG : C.body; cx.fill();
+          cx.strokeStyle = e.open ? C.ink : C.body; cx.lineWidth = 1.8; cx.stroke();
           // solenoid actuator box
-          cx.fillStyle = BG; cx.strokeStyle = '#e8eef4'; cx.lineWidth = 1.5;
+          cx.fillStyle = BG; cx.strokeStyle = C.ink; cx.lineWidth = 1.5;
           const bx = x - g.nx * 15, by = y - g.ny * 15;
           cx.fillRect(bx - 5, by - 5, 10, 10); cx.strokeRect(bx - 5, by - 5, 10, 10);
-          line(x - g.nx * 8, y - g.ny * 8, x - g.nx * 10, y - g.ny * 10, '#e8eef4', 1.5);
+          line(x - g.nx * 8, y - g.ny * 8, x - g.nx * 10, y - g.ny * 10, C.ink, 1.5);
           labelOff = 14;
         }
       } else if (e.t === 'orifice') {
-        for (const s of [-1, 1]) line(x + g.nx * 3.5 * s, y + g.ny * 3.5 * s, x + g.nx * 13 * s, y + g.ny * 13 * s, '#e8eef4', 4);
+        for (const s of [-1, 1]) line(x + g.nx * 3.5 * s, y + g.ny * 3.5 * s, x + g.nx * 13 * s, y + g.ny * 13 * s, C.ink, 4);
         line(e.x1, e.y1, e.x2, e.y2, grad(), 1);
         labelOff = 18;
       } else if (T.pump) {
-        const col = e.warn ? '#ff6b5b' : isOn(e) ? '#e8eef4' : '#68727e';
+        const col = e.warn ? C.warn : isOn(e) ? C.ink : C.off;
         drawPumpGlyph(e, x, y, 16, g.ux, g.uy, col, e._rot || 0);
         labelOff = 22;
       } else if (e.t === 'lflow') {
-        circle(x, y, 11, BG, '#e8eef4', 1.8);
-        text('F', x, y + 0.5, '#e8eef4', 'center', '600 10px "IBM Plex Sans", sans-serif');
+        circle(x, y, 11, BG, C.ink, 1.8);
+        text('F', x, y + 0.5, C.ink, 'center', '600 11.5px "Sofia Sans Semi Condensed", sans-serif');
         drawLCD(flowText(e), x + g.nx * 16, y + g.ny * 16, g.nx, g.ny);
-        if (opts.labels && e.name) text(e.name, x - g.nx * 18, y - g.ny * 18, '#9aa6b4', Math.abs(g.nx) > 0.5 ? (g.nx > 0 ? 'right' : 'left') : 'center');
+        if (opts.labels && e.name) text(e.name, x - g.nx * 18, y - g.ny * 18, C.label, Math.abs(g.nx) > 0.5 ? (g.nx > 0 ? 'right' : 'left') : 'center');
         return;
       } else if (e.t === 'txv') {
         const a = 10, b = 8;
         cx.beginPath();
         cx.moveTo(x - g.ux * a + g.nx * b, y - g.uy * a + g.ny * b); cx.lineTo(x - g.ux * a - g.nx * b, y - g.uy * a - g.ny * b);
         cx.lineTo(x + g.ux * a + g.nx * b, y + g.uy * a + g.ny * b); cx.lineTo(x + g.ux * a - g.nx * b, y + g.uy * a - g.ny * b); cx.closePath();
-        cx.fillStyle = BG; cx.fill(); cx.strokeStyle = '#e8eef4'; cx.lineWidth = 1.8; cx.stroke();
-        line(x, y, x - g.nx * 13, y - g.ny * 13, '#e8eef4', 1.5); // diaphragm of the sensing bulb
+        cx.fillStyle = BG; cx.fill(); cx.strokeStyle = C.ink; cx.lineWidth = 1.8; cx.stroke();
+        line(x, y, x - g.nx * 13, y - g.ny * 13, C.ink, 1.5); // diaphragm of the sensing bulb
         cx.beginPath(); cx.arc(x - g.nx * 13, y - g.ny * 13, 6, 0, Math.PI * 2); cx.fillStyle = BG; cx.fill(); cx.stroke();
         labelOff = 14;
       } else if (e.t === 'condenser' || e.t === 'evaporator') {
@@ -437,7 +469,7 @@
         cx.save(); cx.translate(x, y); cx.rotate(Math.atan2(g.uy, g.ux));
         cx.fillStyle = BG; cx.fillRect(-w, -h, 2 * w, 2 * h);
         if (live) { cx.fillStyle = tcol(tm, 0.3); cx.fillRect(-w, -h, 2 * w, 2 * h); }
-        cx.strokeStyle = live ? tcol(tm) : '#c9d2dc'; cx.lineWidth = 2; cx.strokeRect(-w, -h, 2 * w, 2 * h);
+        cx.strokeStyle = live ? tcol(tm) : C.body; cx.lineWidth = 2; cx.strokeRect(-w, -h, 2 * w, 2 * h);
         const zg = cx.createLinearGradient(-w, 0, w, 0); zg.addColorStop(0, ca); zg.addColorStop(1, cb);
         cx.strokeStyle = zg; cx.lineWidth = 2.5; cx.beginPath(); cx.moveTo(-w, 0);
         for (let k = 0; k < 6; k++) cx.lineTo(-w + 7 + k * 9.2, k % 2 ? 14 : -14);
@@ -445,8 +477,8 @@
         if (live) {
           cx.font = '600 12px "IBM Plex Mono", monospace';
           const tw = cx.measureText(fmtT(tm)).width + 8;
-          cx.fillStyle = 'rgba(11,13,16,0.85)'; cx.fillRect(x - tw / 2, y - 8, tw, 17);
-          text(fmtT(tm), x, y + 1, '#fff', 'center', '600 12px "IBM Plex Mono", monospace');
+          cx.fillStyle = PLATE; cx.fillRect(x - tw / 2, y - 8, tw, 17);
+          text(fmtT(tm), x, y + 1, C.ink, 'center', '600 12px "IBM Plex Mono", monospace');
         }
         labelOff = 32;
       } else if (e.t === 'lpart') {
@@ -456,15 +488,15 @@
         cx.fillStyle = tcol(e.T == null ? 20 : e.T, 0.35); cx.fillRect(-w, -h, 2 * w, 2 * h);
         cx.strokeStyle = tcol(e.T == null ? 20 : e.T); cx.lineWidth = 2; cx.strokeRect(-w, -h, 2 * w, 2 * h);
         // cooling channel
-        cx.strokeStyle = '#cfe8ff'; cx.lineWidth = 1.5; cx.beginPath(); cx.moveTo(-w, 0);
+        cx.strokeStyle = C.channel; cx.lineWidth = 1.5; cx.beginPath(); cx.moveTo(-w, 0);
         for (let k = 0; k < 5; k++) { const xx = -w + 8 + k * 11; cx.lineTo(xx, k % 2 ? 12 : -12); }
         cx.lineTo(w, 0); cx.stroke();
         cx.restore();
         // temperature on a dark plate so the channel drawing does not run through the digits
         cx.font = '600 12px "IBM Plex Mono", monospace';
         const tw = cx.measureText(fmtT(e.T)).width + 8;
-        cx.fillStyle = 'rgba(11,13,16,0.85)'; cx.fillRect(x - tw / 2, y - 8, tw, 17);
-        text(fmtT(e.T), x, y + 1, '#fff', 'center', '600 12px "IBM Plex Mono", monospace');
+        cx.fillStyle = PLATE; cx.fillRect(x - tw / 2, y - 8, tw, 17);
+        text(fmtT(e.T), x, y + 1, C.ink, 'center', '600 12px "IBM Plex Mono", monospace');
         labelOff = 30;
         const tm = T.timer(e, sim.ctx);
         if (tm) drawTimer(tm, x - 40, y - 40, e.tHit != null);
@@ -477,15 +509,15 @@
         cx.fillStyle = BG; cx.fillRect(x - 40, y - 22, 80, 44);
         cx.fillStyle = pcol(pa, 0.22); cx.fillRect(x - 40, y - 22, 80, 44);
         cx.strokeStyle = ca; cx.lineWidth = 2; cx.strokeRect(x - 40, y - 22, 80, 44);
-        text(fmtNum(e.V) + ' l', x, y - 8, '#e8eef4', 'center', '600 11px "IBM Plex Sans", sans-serif');
-        text(fmtP(pa), x, y + 8, '#fff', 'center', '10px "IBM Plex Mono", monospace');
-        if (opts.labels && e.name) text(e.name, x, y - 30, '#9aa6b4', 'center');
+        text(fmtNum(e.V) + ' l', x, y - 8, C.ink, 'center', '600 13px "Sofia Sans Semi Condensed", sans-serif');
+        text(fmtP(pa), x, y + 8, C.ink, 'center', '10px "IBM Plex Mono", monospace');
+        if (opts.labels && e.name) text(e.name, x, y - 30, C.label, 'center');
         return;
       }
       if (e.t === 'gauge') {
         const gk = GAUGES[e.kind] || GAUGES.pirani;
-        circle(x, y, 11, BG, '#e8eef4', 1.8);
-        text(gk.sym, x, y + 0.5, '#e8eef4', 'center', '600 10px "IBM Plex Sans", sans-serif');
+        circle(x, y, 11, BG, C.ink, 1.8);
+        text(gk.sym, x, y + 0.5, C.ink, 'center', '600 11.5px "Sofia Sans Semi Condensed", sans-serif');
         const r = T.read(e, pa, sim.ctx);
         drawMeter(e, g, x, y, r.txt, r.under || r.over, e.name || (e.kind === 'mano' ? '' : gk.name), isLiq() ? '' : T.timer(e, sim.ctx));
         return;
@@ -494,25 +526,25 @@
         const st = sim.two && sim._st && e._n && !e._off ? sim._st[e._n[0]] : null, lv = st ? 1 - st.vol : 0;
         cx.save(); cx.beginPath(); cx.roundRect(x - 11, y - 20, 22, 40, 10); cx.fillStyle = BG; cx.fill(); cx.clip();
         cx.fillStyle = tcol(tOf(e), 0.6); cx.fillRect(x - 11, y + 20 - 40 * lv, 22, 40 * lv); cx.restore();
-        cx.beginPath(); cx.roundRect(x - 11, y - 20, 22, 40, 10); cx.strokeStyle = '#c9d2dc'; cx.lineWidth = 2; cx.stroke();
-        if (opts.labels) { text(e.name || 'Receiver', x + 17, y - 6, e.warn ? '#ff6b5b' : '#9aa6b4', 'left'); text(T.label(e), x + 17, y + 8, e.warn ? '#ff6b5b' : '#9aa6b4', 'left'); }
+        cx.beginPath(); cx.roundRect(x - 11, y - 20, 22, 40, 10); cx.strokeStyle = C.body; cx.lineWidth = 2; cx.stroke();
+        if (opts.labels) { text(e.name || 'Receiver', x + 17, y - 6, e.warn ? C.warn : C.label, 'left'); text(T.label(e), x + 17, y + 8, e.warn ? C.warn : C.label, 'left'); }
         return;
       }
       if (e.t === 'ltemp') {
-        circle(x, y, 11, BG, '#e8eef4', 1.8);
-        text('T', x, y + 0.5, '#e8eef4', 'center', '600 10px "IBM Plex Sans", sans-serif');
+        circle(x, y, 11, BG, C.ink, 1.8);
+        text('T', x, y + 0.5, C.ink, 'center', '600 11.5px "Sofia Sans Semi Condensed", sans-serif');
         drawMeter(e, g, x, y, fmtT(tOf(e)), false, e.name || '', T.timer ? T.timer(e, sim.ctx) : '');
         return;
       }
       if (e.t === 'source' && isLiq()) { // tank / facility connection
-        cx.fillStyle = BG; cx.strokeStyle = '#c9d2dc'; cx.lineWidth = 2;
+        cx.fillStyle = BG; cx.strokeStyle = C.body; cx.lineWidth = 2;
         cx.beginPath(); cx.rect(x - 14, y - 10, 28, 20); cx.fill(); cx.stroke();
         const Ts = T.fixedT(e, sim.Tamb);
         cx.fillStyle = tcol(Ts, 0.6); cx.fillRect(x - 13, y - 2, 26, 11);
         if (opts.labels) {
           const lx = x + 20;
-          text(e.name || 'Supply', lx, y - 6, '#9aa6b4', 'left');
-          text(labelOf(e) + ' · ' + fmtT(Ts), lx, y + 8, '#9aa6b4', 'left');
+          text(e.name || 'Supply', lx, y - 6, C.label, 'left');
+          text(labelOf(e) + ' · ' + fmtT(Ts), lx, y + 8, C.label, 'left');
         }
         return;
       }
@@ -521,34 +553,34 @@
         if (isAtm) {
           for (let k = 0; k < 3; k++) {
             const w = 12 - k * 4, o = k * 4;
-            line(x - g.nx * w + g.ux * o, y - g.ny * w + g.uy * o, x + g.nx * w + g.ux * o, y + g.ny * w + g.uy * o, '#c9d2dc', 2);
+            line(x - g.nx * w + g.ux * o, y - g.ny * w + g.uy * o, x + g.nx * w + g.ux * o, y + g.ny * w + g.uy * o, C.body, 2);
           }
-          if (opts.labels) text('atm', x + g.ux * 26, y + g.uy * 26, '#9aa6b4');
+          if (opts.labels) text('atm', x + g.ux * 26, y + g.uy * 26, C.label);
         } else {
-          cx.fillStyle = BG; cx.strokeStyle = '#c9d2dc'; cx.lineWidth = 2;
+          cx.fillStyle = BG; cx.strokeStyle = C.body; cx.lineWidth = 2;
           cx.beginPath(); cx.roundRect(x - 9, y - 15, 18, 30, 7); cx.fill(); cx.stroke();
-          text(fmtP(e.p), x + 14, y, '#9aa6b4', 'left');
+          text(fmtP(e.p), x + 14, y, C.label, 'left');
         }
         return;
       }
       if (e.t === 'leak') {
-        circle(x, y, 9, BG, '#ff9b7a', 1.5);
-        cx.strokeStyle = '#ff9b7a'; cx.lineWidth = 1.5; cx.beginPath();
+        circle(x, y, 9, BG, C.leak, 1.5);
+        cx.strokeStyle = C.leak; cx.lineWidth = 1.5; cx.beginPath();
         cx.moveTo(x - 5, y + 2); cx.quadraticCurveTo(x - 2, y - 5, x, y); cx.quadraticCurveTo(x + 2, y + 5, x + 5, y - 2); cx.stroke();
-        if (opts.labels) text('leak ' + fmtNum(e.QL), x, y + 18, '#9aa6b4');
+        if (opts.labels) text('leak ' + fmtNum(e.QL), x, y + 18, C.label);
         return;
       }
       if (e.t === 'mfc') {
         cx.fillStyle = BG; cx.fillRect(x - 18, y - 10, 36, 20);
-        cx.strokeStyle = e.on ? '#e8eef4' : '#68727e'; cx.lineWidth = 1.8; cx.strokeRect(x - 18, y - 10, 36, 20);
-        text('MFC', x, y + 0.5, e.on ? '#e8eef4' : '#68727e', 'center', '600 10px "IBM Plex Sans", sans-serif');
-        if (opts.labels) text(fmtNum(e.sccm) + ' sccm', x, y + 20, '#9aa6b4');
+        cx.strokeStyle = e.on ? C.ink : C.off; cx.lineWidth = 1.8; cx.strokeRect(x - 18, y - 10, 36, 20);
+        text('MFC', x, y + 0.5, e.on ? C.ink : C.off, 'center', '600 11.5px "Sofia Sans Semi Condensed", sans-serif');
+        if (opts.labels) text(fmtNum(e.sccm) + ' sccm', x, y + 20, C.label);
         return;
       }
       if (T.pump) {
-        const col = e.warn ? '#ff6b5b' : isOn(e) ? '#e8eef4' : '#68727e';
+        const col = e.warn ? C.warn : isOn(e) ? C.ink : C.off;
         drawPumpGlyph(e, x, y, 16, null, null, col, e._rot || 0);
-        if (opts.labels) text((e.name ? e.name + ' ' : '') + T.label(e), x, y + 26, e.warn ? '#ff6b5b' : '#9aa6b4');
+        if (opts.labels) text((e.name ? e.name + ' ' : '') + T.label(e), x, y + 26, e.warn ? C.warn : C.label);
         return;
       }
     }
@@ -561,7 +593,7 @@
       else if (T.only === 'phase') parts.push(e.t === 'txv' ? 'Expansion valve' : T.name);
       else if (T.pump) parts.push({ rotary: 'Rotary vane', roots: 'Roots', turbo: 'Turbo', diffusion: 'Diffusion', lpump: e.kind === 'positive' ? 'Gear pump' : 'Pump' }[e.t]);
       parts.push(T.label(e));
-      const col = e.warn ? '#ff6b5b' : '#9aa6b4';
+      const col = e.warn ? C.warn : C.label;
       if (side) parts.forEach((s, i) => text(s, lx, ly + (i - (parts.length - 1) / 2) * 13, col, 'left'));
       else parts.forEach((s, i) => text(s, lx, ly + 3 + i * 13, col, 'center'));
     }
@@ -580,7 +612,7 @@
     let skip0 = -1, skip1 = -1;
     if (T.n === 1) L = Math.max(0, L - (e.t === 'chamber' ? 0 : 14));
     else if (bodyHalf(e) > 4) { skip0 = L / 2 - bodyHalf(e) - 2; skip1 = L / 2 + bodyHalf(e) + 2; }
-    cx.fillStyle = '#ffd23f';
+    cx.fillStyle = C.dot;
     let ph = e._ph || 0; if (ph < 0) ph += 16;
     for (let s = ph; s < L; s += 16) {
       if (s > skip0 && s < skip1) continue;
@@ -588,6 +620,36 @@
       cx.fillRect(e.x1 + g.ux * s - 1.8, e.y1 + g.uy * s - 1.8, 3.6, 3.6);
     }
   }
+
+  // schematic symbol of a part as an image, drawn by the same code as the circuit; used as a mask, so it takes the text colour
+  function partIcon(p) {
+    const S = 3, c = document.createElement('canvas'), keep = [cx, C, BG, PLATE, opts.labels, nextId];
+    c.width = c.height = 120 * S;
+    let url = '';
+    try {
+      cx = c.getContext('2d', { willReadFrequently: true }); C = DARK; BG = '#000'; PLATE = 'transparent'; icon = true; opts.labels = false;
+      cx.setTransform(S, 0, 0, S, 60 * S, 60 * S); cx.lineJoin = 'round';
+      const e = TYPES[p.t].n === 1 ? newElement(p, p.t === 'chamber' ? -52 : -26, 0, 0, 0) : (h => newElement(p, -h, 0, h, 0))(Math.max(20, bodyHalf(newElement(p, 0, 0, 0, 0)) + 9));
+      e._n = null; drawPart(e);
+      const im = cx.getImageData(0, 0, c.width, c.height), d = im.data;
+      for (let i = 0; i < d.length; i += 4) d[i + 3] *= Math.min(1, Math.max(d[i], d[i + 1], d[i + 2]) / 200); // the black background becomes transparent
+      cx.setTransform(1, 0, 0, 1, 0, 0); cx.putImageData(im, 0, 0);
+      let x0 = c.width, y0 = c.height, x1 = -1, y1 = -1;
+      for (let i = 3, k = 0; i < d.length; i += 4, k++) if (d[i] > 20) { const x = k % c.width, y = (k - x) / c.width; x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); }
+      const o = document.createElement('canvas'), w = x1 - x0 + 1, h = y1 - y0 + 1, f = Math.min(90 / w, 60 / h, 0.75);
+      o.width = 90; o.height = 60;
+      o.getContext('2d').drawImage(c, x0, y0, w, h, (90 - w * f) / 2, (60 - h * f) / 2, w * f, h * f);
+      url = o.toDataURL();
+    } finally { [cx, C, BG, PLATE, opts.labels, nextId] = keep; icon = false; }
+    return url;
+  }
+
+  function setColours(c) { C = c; BG = c.screen; PLATE = c.plate; }
+  lightMode.addEventListener('change', () => {
+    setColours(lightMode.matches ? LIGHT : DARK);
+    updateLegend(true); updatePointers();
+    for (const c of dlg.querySelectorAll('canvas')) if (c._redraw) c._redraw();
+  });
 
   function render(realDt) {
     updateTRange();
@@ -597,7 +659,7 @@
     if (opts.grid) {
       const step = GRID * view.s;
       if (step > 6) {
-        cx.fillStyle = '#1f252d';
+        cx.fillStyle = C.grid;
         const x0 = ((view.ox % step) + step) % step, y0 = ((view.oy % step) + step) % step;
         for (let x = x0; x < W; x += step) for (let y = y0; y < H; y += step) cx.fillRect(x - 0.75, y - 0.75, 1.5, 1.5);
       }
@@ -625,12 +687,12 @@
     }
     for (const [k, c] of cnt) {
       const [x, y] = k.split(',').map(Number);
-      if (c >= 3) circle(x, y, 3.5, '#e8eef4');
-      else if (c === 1) circle(x, y, 3, BG, '#ff6b5b', 1.5);
+      if (c >= 3) circle(x, y, 3.5, C.ink);
+      else if (c === 1) circle(x, y, 3, BG, C.warn, 1.5);
     }
-    if (hoverPost) circle(hoverPost.x, hoverPost.y, 6, null, '#46c8ff', 1.5);
+    if (hoverPost) circle(hoverPost.x, hoverPost.y, 6, null, C.acc, 1.5);
     if (kc && mode !== 'select' && document.activeElement === cv) {
-      cx.strokeStyle = '#46c8ff'; cx.lineWidth = 2 / view.s;
+      cx.strokeStyle = C.acc; cx.lineWidth = 2 / view.s;
       cx.beginPath(); cx.arc(kc.x, kc.y, 7, 0, Math.PI * 2); cx.moveTo(kc.x - 11, kc.y); cx.lineTo(kc.x + 11, kc.y); cx.moveTo(kc.x, kc.y - 11); cx.lineTo(kc.x, kc.y + 11); cx.stroke();
     }
     // drawing preview
@@ -642,13 +704,14 @@
       nextId--;
     }
     if (drag && drag.kind === 'box') {
-      cx.strokeStyle = '#46c8ff'; cx.lineWidth = 1 / view.s; cx.setLineDash([4 / view.s, 3 / view.s]);
+      cx.strokeStyle = C.acc; cx.lineWidth = 1 / view.s; cx.setLineDash([4 / view.s, 3 / view.s]);
       cx.strokeRect(drag.x0, drag.y0, drag.x - drag.x0, drag.y - drag.y0); cx.setLineDash([]);
     }
   }
 
   // ---- Scope ----------------------------------------------------------------------
-  const COLORS = ['#ffc94a', '#46c8ff', '#ff6b9a', '#7cf29c', '#c99bff', '#ff9b4a'];
+  const COLORS = DARK.traces; // a curve keeps its colour from this list; traceCol() gives the one to draw with
+  const traceCol = tr => C.traces[COLORS.indexOf(tr.color)] || tr.color;
   const scope = { traces: [], refs: [], logT: false, last: -1, hx: null };
   const byMass = () => VAC.phase.massFlow(sim); // two-phase circuits: flow in g/s
   const flowText = e => (byMass() ? VAC.fmtG(e._m || 0) : isLiq() ? fmtLmin(e._Q || 0) : gasFlow(VAC.slmOf(e._Q || 0, sim.ctx)));
@@ -715,7 +778,7 @@
   function drawScope() {
     const c = sx;
     c.setTransform(DPR, 0, 0, DPR, 0, 0);
-    c.fillStyle = '#090b0d'; c.fillRect(0, 0, SW, SH);
+    c.fillStyle = C.screen; c.fillRect(0, 0, SW, SH);
     const units = [...new Set(scope.traces.map(t => t.unit).filter(Boolean))].slice(0, 2);
     const L = 64, R = units.length > 1 ? 64 : 12, Tp = 8, B = 20, pw = SW - L - R, ph = SH - Tp - B;
     if (pw < 40 || ph < 30) return;
@@ -734,17 +797,17 @@
         const dstep = ph / (ax.hi - ax.lo) < 16 ? 2 : 1;
         for (let d = ax.lo; d <= ax.hi; d += dstep) {
           const y = Y(10 ** d);
-          if (!right) { c.strokeStyle = '#1c2229'; c.lineWidth = 1; c.beginPath(); c.moveTo(L, y); c.lineTo(L + pw, y); c.stroke(); }
-          c.fillStyle = '#7d8896'; c.fillText(lab(d), right ? L + pw + 6 : L - 6, y);
+          if (!right) { c.strokeStyle = C.rule; c.lineWidth = 1; c.beginPath(); c.moveTo(L, y); c.lineTo(L + pw, y); c.stroke(); }
+          c.fillStyle = C.axis; c.fillText(lab(d), right ? L + pw + 6 : L - 6, y);
         }
       } else {
         for (let v = ax.lo; v <= ax.hi + ax.st * 1e-6; v += ax.st) {
           const y = Y(v);
-          if (!right) { c.strokeStyle = '#1c2229'; c.lineWidth = 1; c.beginPath(); c.moveTo(L, y); c.lineTo(L + pw, y); c.stroke(); }
-          c.fillStyle = '#7d8896'; c.fillText(fmtNum(+v.toPrecision(6)), right ? L + pw + 6 : L - 6, y);
+          if (!right) { c.strokeStyle = C.rule; c.lineWidth = 1; c.beginPath(); c.moveTo(L, y); c.lineTo(L + pw, y); c.stroke(); }
+          c.fillStyle = C.axis; c.fillText(fmtNum(+v.toPrecision(6)), right ? L + pw + 6 : L - 6, y);
         }
       }
-      c.save(); c.fillStyle = '#8a95a3'; c.translate(right ? SW - 8 : 10, Tp + ph / 2); c.rotate(-Math.PI / 2); c.textAlign = 'center';
+      c.save(); c.fillStyle = C.axis; c.translate(right ? SW - 8 : 10, Tp + ph / 2); c.rotate(-Math.PI / 2); c.textAlign = 'center';
       c.fillText((units[k] === 'bar' ? 'bar(g)' : units[k]) || (isLiq() ? '°C' : 'mbar'), 0, 0); c.restore();
     });
     // time axis
@@ -753,24 +816,24 @@
     if (scope.logT) {
       for (let d = Math.ceil(Math.log10(tmin)); d <= Math.log10(tmax); d++) {
         const x = X(10 ** d);
-        c.strokeStyle = '#1c2229'; c.beginPath(); c.moveTo(x, Tp); c.lineTo(x, Tp + ph); c.stroke();
-        c.fillStyle = '#7d8896'; c.fillText(fmtTime(10 ** d).replace(' 0 s', ''), x, Tp + ph + 4);
+        c.strokeStyle = C.rule; c.beginPath(); c.moveTo(x, Tp); c.lineTo(x, Tp + ph); c.stroke();
+        c.fillStyle = C.axis; c.fillText(fmtTime(10 ** d).replace(' 0 s', ''), x, Tp + ph + 4);
       }
     } else {
       const st = niceStep(tmax / unit[0], 6) * unit[0];
       for (let t = 0; t <= tmax + 1e-9; t += st) {
         const x = X(t);
-        c.strokeStyle = '#1c2229'; c.beginPath(); c.moveTo(x, Tp); c.lineTo(x, Tp + ph); c.stroke();
-        c.fillStyle = '#7d8896'; c.fillText(fmtNum(t / unit[0]) + ' ' + unit[1], x, Tp + ph + 4);
+        c.strokeStyle = C.rule; c.beginPath(); c.moveTo(x, Tp); c.lineTo(x, Tp + ph); c.stroke();
+        c.fillStyle = C.axis; c.fillText(fmtNum(t / unit[0]) + ' ' + unit[1], x, Tp + ph + 4);
       }
     }
-    c.strokeStyle = '#2b333d'; c.strokeRect(L, Tp, pw, ph);
+    c.strokeStyle = C.frame; c.strokeRect(L, Tp, pw, ph);
     c.save(); c.beginPath(); c.rect(L, Tp, pw, ph); c.clip();
     for (const tr of scope.traces) {
       const k = units.indexOf(tr.unit || 'mbar');
       if (k < 0) continue;
       const ax = axes[k], Y = Yf(ax);
-      c.strokeStyle = tr.color; c.lineWidth = 1.8; c.setLineDash(k === 1 ? [6, 3] : []); c.beginPath();
+      c.strokeStyle = traceCol(tr); c.lineWidth = 1.8; c.setLineDash(k === 1 ? [6, 3] : []); c.beginPath();
       let pen = false;
       for (let i = 0; i < tr.t.length; i++) {
         const v = tr.v[i];
@@ -787,7 +850,7 @@
       const k = units.indexOf(tr.unit || 'mbar');
       if (k < 0) continue;
       const ax = axes[k], Y = Yf(ax);
-      c.strokeStyle = tr.color; c.beginPath();
+      c.strokeStyle = traceCol(tr); c.beginPath();
       let pen = false;
       for (let i = 0; i < tr.t.length; i++) {
         const v = tr.v[i];
@@ -801,11 +864,11 @@
     c.globalAlpha = 1;
     c.setLineDash([]);
     if (scope.hx != null && scope.hx > L && scope.hx < L + pw) {
-      c.strokeStyle = '#ffffff55'; c.beginPath(); c.moveTo(scope.hx, Tp); c.lineTo(scope.hx, Tp + ph); c.stroke();
+      c.strokeStyle = C.cross; c.beginPath(); c.moveTo(scope.hx, Tp); c.lineTo(scope.hx, Tp + ph); c.stroke();
     }
     c.restore();
     // legend
-    c.textAlign = 'left'; c.textBaseline = 'middle'; c.font = '600 11px "IBM Plex Sans", sans-serif';
+    c.textAlign = 'left'; c.textBaseline = 'middle'; c.font = '600 13px "Sofia Sans Semi Condensed", sans-serif';
     let lx = L + 8, ly = Tp + 4;
     for (const tr of scope.traces) {
       const e = sim.elements.find(x => x.id === tr.id);
@@ -819,18 +882,18 @@
       const str = `${elName(e)}: ${fmtUnit(v, tr.unit || 'mbar')}`;
       const w = c.measureText(str).width;
       if (lx + w + 22 > L + pw && lx > L + 8) { lx = L + 8; ly += 18; }
-      c.fillStyle = '#090b0dcc'; c.fillRect(lx - 4, ly, w + 22, 16);
-      c.fillStyle = tr.color; c.fillRect(lx, ly + 5, 10, 6);
+      c.fillStyle = C.screen + 'cc'; c.fillRect(lx - 4, ly, w + 22, 16);
+      c.fillStyle = traceCol(tr); c.fillRect(lx, ly + 5, 10, 6);
       c.fillText(str, lx + 14, ly + 8);
       lx += w + 30;
-      if (scope.hx != null) { c.fillStyle = '#9aa6b4'; c.textAlign = 'right'; c.fillText('t = ' + fmtTime(tt), L + pw - 6, Tp + ph - 10); c.textAlign = 'left'; }
+      if (scope.hx != null) { c.fillStyle = C.label; c.textAlign = 'right'; c.fillText('t = ' + fmtTime(tt), L + pw - 6, Tp + ph - 10); c.textAlign = 'left'; }
     }
     if (scope.refs.length) {
-      c.font = '11px "IBM Plex Sans", sans-serif'; c.textAlign = 'right'; c.fillStyle = '#8a95a3';
+      c.font = '12px "Sofia Sans Semi Condensed", sans-serif'; c.textAlign = 'right'; c.fillStyle = C.axis;
       c.fillText('dashed: ' + scope.refLabel, L + pw - 6, Tp + ph - 10);
     }
     if (!scope.traces.length) {
-      c.fillStyle = '#8a95a3'; c.textAlign = 'center'; c.font = '12px "IBM Plex Sans", sans-serif';
+      c.fillStyle = C.axis; c.textAlign = 'center'; c.font = '13.5px "Sofia Sans Semi Condensed", sans-serif';
       c.fillText(isLiq() ? 'Right-click a part, sensor or meter → “Show in scope”' : 'Right-click a gauge or chamber → “Show in scope”', L + pw / 2, Tp + ph / 2);
     }
   }
@@ -1203,9 +1266,9 @@
     let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
     for (const e of els) { x0 = Math.min(x0, e.x1, e.x2); y0 = Math.min(y0, e.y1, e.y2); x1 = Math.max(x1, e.x1, e.x2); y1 = Math.max(y1, e.y1, e.y2); }
     x0 -= 100; y0 -= 60; x1 += 140; y1 += 50;
-    const top = 48, Hf = H - top - 24; // keep clear of the zoom buttons (top) and the hint line (bottom)
-    view.s = clamp(Math.min(W / (x1 - x0), Hf / (y1 - y0)), 0.3, 1.8);
-    view.ox = (W - (x1 - x0) * view.s) / 2 - x0 * view.s;
+    const top = 40, Hf = H - top - 24, Wf = W - 60; // keep clear of the zoom buttons (top), the hint line (bottom) and the colour scale (right)
+    view.s = clamp(Math.min(Wf / (x1 - x0), Hf / (y1 - y0)), 0.3, 1.8);
+    view.ox = (Wf - (x1 - x0) * view.s) / 2 - x0 * view.s;
     view.oy = top + (Hf - (y1 - y0) * view.s) / 2 - y0 * view.s;
   }
 
@@ -1691,6 +1754,8 @@
   const DD_NAME = { 'Lines & valves': 'Valves & fittings', 'Lines & fittings': 'Fittings' };
   const keyLbl = p => (p.key === 'Escape' ? 'Esc' : (p.key || '').toUpperCase());
   // toolbar: Select, library, the most used parts directly, the rest in one dropdown per group
+  const paintIcons = () => { for (const p of PRESETS) if (p.t) $(`#tools [data-id="${p.id}"] .sym`).style.maskImage = `url(${partIcon(p)})`; };
+  document.fonts.load('600 11.5px "Sofia Sans Semi Condensed"').then(paintIcons, () => { /* the letters keep the fallback font */ });
   function buildDrawUI() {
     const drawItems = [];
     for (const p of PRESETS) {
@@ -1699,11 +1764,12 @@
     }
     menu('#m-draw', drawItems);
     // parts palette: every part visible, grouped, with its key – recognition instead of recall
-    const pbtn = p => `<button type="button" data-id="${p.id}" title="${esc(p.label)}${p.key && p.key !== 'Escape' ? ' – key ' + p.key.toUpperCase() : ''}"><span>${esc(p.label)}</span>${p.key ? `<kbd>${esc(keyLbl(p))}</kbd>` : ''}</button>`;
+    const pbtn = p => `<button type="button" data-id="${p.id}" title="${esc(p.label)}${p.key && p.key !== 'Escape' ? ' – key ' + p.key.toUpperCase() : ''}">${p.t ? '<i class="sym"></i>' : ''}<span>${esc(p.label)}</span>${p.key ? `<kbd>${esc(keyLbl(p))}</kbd>` : ''}</button>`;
     let html = '<input type="search" class="pq" id="p-q" placeholder="Find a part…" aria-label="Find a part">';
     for (const p of PRESETS) html += p.g ? `<h3>${esc(p.g)}</h3>` : pbtn(p);
     html += '<p class="none" hidden>No part matches – try the Parts library.</p>';
     $('#tools').innerHTML = html;
+    paintIcons();
     $('#p-q').addEventListener('input', ev => {
       const q = ev.target.value.trim().toLowerCase();
       let any = false, head = null, inGroup = false;
@@ -1817,10 +1883,24 @@
     const key = liq ? trange.lo.toFixed(1) + '/' + trange.hi.toFixed(1) : 'gas';
     if (!force && key === legendKey) return;
     legendKey = key;
-    $('#legend .bar').style.background = liq
-      ? 'linear-gradient(90deg,hsl(235 85% 58%),hsl(180 85% 58%),hsl(120 85% 58%),hsl(60 85% 58%),hsl(0 85% 58%))' : '';
-    $('#legend .ticks').innerHTML = (liq ? [fmtT(trange.lo), 'temperature', fmtT(trange.hi)] : ['10³', '1', '10⁻³', '10⁻⁶', '10⁻¹⁰ mbar'])
-      .map(x => `<span>${esc(x)}</span>`).join('');
+    const stops = Array.from({ length: 13 }, (_, i) => (liq ? 235 : 270) * i / 12);
+    $('#legend .bar').style.background = `linear-gradient(${stops.map(h => `hsl(${h.toFixed(0)} 85% ${C.light(h)}%)`)})`;
+    $('#legend .unit').textContent = liq ? 'Temperature' : 'mbar';
+    // highest value on top; the pressure marks sit where hueOf() puts their colour
+    $('#legend .ticks').innerHTML = (liq ? [[0, fmtT(trange.hi)], [1, fmtT(trange.lo)]] : [3, 0, -3, -6, -10].map(d => [(3 - d) / 13, d ? '10' + sup(d) : '1']))
+      .map(([y, x]) => `<span style="top:${(y * 100).toFixed(1)}%">${esc(x)}</span>`).join(' ');
+  }
+  // pointers on the colour scale: present value of every scope curve with that unit, in the colour of the curve
+  function updatePointers() {
+    const liq = isLiq(), box = $('#legend .ptr'), l = [];
+    for (const tr of scope.traces) {
+      const v = tr.v[tr.v.length - 1];
+      if (tr.unit !== (liq ? '°C' : 'mbar') || !isFinite(v)) continue;
+      l.push([traceCol(tr), clamp(liq ? (trange.hi - v) / (trange.hi - trange.lo) : (3 - Math.log10(Math.max(v, 1e-14))) / 13, 0, 1)]);
+    }
+    while (box.children.length > l.length) box.lastChild.remove();
+    while (box.children.length < l.length) box.append(document.createElement('i'));
+    l.forEach(([col, y], i) => { box.children[i].style.background = col; box.children[i].style.top = (y * 100).toFixed(1) + '%'; });
   }
   function changeMedium(fn) {
     const before = isLiq(), off0 = sim.elements.filter(e => e._off).length;
@@ -1971,6 +2051,7 @@
     return str.split(/[;\s]+|,\s+/).map(parseNum).filter(v => v != null);
   }
   function drawChart(c, xs, ys, xl, yl) {
+    c._redraw = () => drawChart(c, xs, ys, xl, yl); // when the light or dark setting changes
     const dpr = window.devicePixelRatio || 1, w = c.clientWidth, h = c.clientHeight;
     c.width = w * dpr; c.height = h * dpr;
     const g = c.getContext('2d'); g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, w, h);
@@ -1981,15 +2062,15 @@
     if (x1 === x0) { x0 -= 1; x1 += 1; }
     const pad = (y1 - y0) * 0.1 || Math.abs(y0) * 0.1 || 1; y0 -= pad; y1 += pad;
     const X = x => L + (x - x0) / (x1 - x0) * (w - L - R), Y = y => h - B - (y - y0) / (y1 - y0) * (h - T - B);
-    g.font = '11px "IBM Plex Mono", monospace'; g.fillStyle = '#8a95a3'; g.strokeStyle = '#262c34'; g.lineWidth = 1;
+    g.font = '11px "IBM Plex Mono", monospace'; g.fillStyle = C.axis; g.strokeStyle = C.rule; g.lineWidth = 1;
     const sy = niceStep(y1 - y0, 5), sx = niceStep(x1 - x0, 6);
     for (let v = Math.ceil(y0 / sy) * sy; v <= y1; v += sy) { g.beginPath(); g.moveTo(L, Y(v)); g.lineTo(w - R, Y(v)); g.stroke(); g.textAlign = 'right'; g.fillText(+v.toPrecision(6) + '', L - 6, Y(v) + 4); }
     for (let v = Math.ceil(x0 / sx) * sx; v <= x1 + 1e-9; v += sx) { g.textAlign = 'center'; g.fillText(+v.toPrecision(6) + '', X(v), h - B + 16); }
     g.fillText(xl, (L + w - R) / 2, h - 4);
     g.save(); g.translate(12, (T + h - B) / 2); g.rotate(-Math.PI / 2); g.textAlign = 'center'; g.fillText(yl, 0, 0); g.restore();
-    g.strokeStyle = '#46c8ff'; g.lineWidth = 2; g.beginPath();
+    g.strokeStyle = C.acc; g.lineWidth = 2; g.beginPath();
     pts.forEach(([x, y], i) => (i ? g.lineTo(X(x), Y(y)) : g.moveTo(X(x), Y(y)))); g.stroke();
-    g.fillStyle = '#ffd23f'; for (const [x, y] of pts) { g.beginPath(); g.arc(X(x), Y(y), 3.5, 0, 7); g.fill(); }
+    g.fillStyle = C.dot; for (const [x, y] of pts) { g.beginPath(); g.arc(X(x), Y(y), 3.5, 0, 7); g.fill(); }
   }
   // ---- Pump curves ------------------------------------------------------------------------------
   const hasCurve = e => !e._off && TYPES[e.t].pump && TYPES[e.t].n === 2 && !!TYPES[e.t].flow;
@@ -2014,12 +2095,13 @@
   }
   // line plot with optional log axes and a marked point
   function plotXY(c, pts, mark, xl, yl, logx, logy) {
+    c._redraw = () => plotXY(c, pts, mark, xl, yl, logx, logy);
     const dpr = window.devicePixelRatio || 1, w = c.clientWidth, h = c.clientHeight;
     c.width = w * dpr; c.height = h * dpr;
     const g = c.getContext('2d'); g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, w, h);
     const fx = v => (logx ? Math.log10(v) : v), fy = v => (logy ? Math.log10(v) : v);
     const P = pts.filter(([x, y]) => isFinite(fx(x)) && isFinite(fy(y)));
-    g.font = '11px "IBM Plex Mono", monospace'; g.fillStyle = '#8a95a3';
+    g.font = '11px "IBM Plex Mono", monospace'; g.fillStyle = C.axis;
     if (P.length < 2) { g.textAlign = 'center'; g.fillText('No curve – check the values', w / 2, h / 2); return; }
     const all = mark && isFinite(fx(mark[0])) && isFinite(fy(mark[1])) ? P.concat([mark]) : P;
     let x0 = Math.min(...all.map(p => fx(p[0]))), x1 = Math.max(...all.map(p => fx(p[0])));
@@ -2030,16 +2112,16 @@
     if (x1 === x0) x1 = x0 + 1; if (y1 === y0) y1 = y0 + 1;
     const L = 58, R = 12, Tp = 10, B = 34;
     const X = v => L + (fx(v) - x0) / (x1 - x0) * (w - L - R), Y = v => h - B - (fy(v) - y0) / (y1 - y0) * (h - Tp - B);
-    g.strokeStyle = '#262c34'; g.lineWidth = 1;
+    g.strokeStyle = C.rule; g.lineWidth = 1;
     const ticks = (a, b, log) => { if (log) { const t = []; const st = Math.max(1, Math.ceil((b - a) / 7)); for (let d = a; d <= b; d += st) t.push(10 ** d); return t; } const st = niceStep(b - a, 5), t = []; for (let v = Math.ceil(a / st) * st; v <= b + 1e-9; v += st) t.push(+v.toPrecision(6)); return t; };
     const lab = (v, log) => (log ? '10' + sup(Math.round(Math.log10(v))) : fmtNum(v));
     for (const v of ticks(y0, y1, logy)) { g.beginPath(); g.moveTo(L, Y(v)); g.lineTo(w - R, Y(v)); g.stroke(); g.textAlign = 'right'; g.fillText(lab(v, logy), L - 6, Y(v) + 4); }
     for (const v of ticks(x0, x1, logx)) { g.beginPath(); g.moveTo(X(v), Tp); g.lineTo(X(v), h - B); g.stroke(); g.textAlign = 'center'; g.fillText(lab(v, logx), X(v), h - B + 15); }
     g.fillText(xl, (L + w - R) / 2, h - 4);
     g.save(); g.translate(12, (Tp + h - B) / 2); g.rotate(-Math.PI / 2); g.textAlign = 'center'; g.fillText(yl, 0, 0); g.restore();
-    g.strokeStyle = '#46c8ff'; g.lineWidth = 2; g.beginPath();
+    g.strokeStyle = C.acc; g.lineWidth = 2; g.beginPath();
     P.forEach(([x, y], i) => (i ? g.lineTo(X(x), Y(y)) : g.moveTo(X(x), Y(y)))); g.stroke();
-    if (mark && all.length > P.length) { g.fillStyle = '#ffd23f'; g.beginPath(); g.arc(X(mark[0]), Y(mark[1]), 5, 0, 7); g.fill(); }
+    if (mark && all.length > P.length) { g.fillStyle = C.dot; g.beginPath(); g.arc(X(mark[0]), Y(mark[1]), 5, 0, 7); g.fill(); }
   }
 
   // ---- p–h diagram ------------------------------------------------------------------------------
@@ -2056,7 +2138,7 @@
     const st = Array.from({ length: 81 }, (_, i) => { const p = p0 * (p1 / p0) ** (i / 80), s = VAC.satPh(key, p); return [p, s.hl, s.hv]; });
     let h0 = Math.min(...hs, ...st.map(s => s[1])), h1 = Math.max(...hs, ...st.map(s => s[2])); const m = (h1 - h0) * 0.05; h0 -= m; h1 += m;
     const X = v => L + (v - h0) / (h1 - h0) * (w - L - R), Y = p => T + Math.log(p1 / p) / Math.log(p1 / p0) * (h - T - B);
-    g.font = '12px "IBM Plex Sans", sans-serif'; g.lineWidth = 1; g.strokeStyle = '#2b323b'; g.fillStyle = '#9aa6b4';
+    g.font = '13.5px "Sofia Sans Semi Condensed", sans-serif'; g.lineWidth = 1; g.strokeStyle = C.rule; g.fillStyle = C.label;
     const step = niceStep(h1 - h0, 7); g.textAlign = 'center';
     for (let v = Math.ceil(h0 / step) * step; v < h1; v += step) { g.beginPath(); g.moveTo(X(v), T); g.lineTo(X(v), h - B); g.stroke(); g.fillText(String(Math.round(v)), X(v), h - B + 15); }
     g.textAlign = 'right';
@@ -2064,12 +2146,12 @@
     g.textAlign = 'center'; g.fillText('enthalpy h [kJ/kg]', (L + w - R) / 2, h - 7);
     g.save(); g.translate(14, (h - B) / 2); g.rotate(-Math.PI / 2); g.fillText('pressure p [bar abs]', 0, 0); g.restore();
     g.save(); g.beginPath(); g.rect(L, T, w - L - R, h - T - B); g.clip();
-    g.fillStyle = 'rgba(70,200,255,.09)'; g.strokeStyle = '#46c8ff'; g.lineWidth = 1.8; g.beginPath();
+    g.fillStyle = C.area; g.strokeStyle = C.acc; g.lineWidth = 1.8; g.beginPath();
     st.forEach((s, i) => (i ? g.lineTo(X(s[1]), Y(s[0])) : g.moveTo(X(s[1]), Y(s[0])))); st.slice().reverse().forEach(s => g.lineTo(X(s[2]), Y(s[0]))); g.fill();
     for (const k of [1, 2]) { g.beginPath(); st.forEach((s, i) => (i ? g.lineTo(X(s[k]), Y(s[0])) : g.moveTo(X(s[k]), Y(s[0])))); g.stroke(); }
-    g.strokeStyle = '#ffd23f'; g.fillStyle = '#ffd23f'; g.lineWidth = 2.2;
+    g.strokeStyle = C.dot; g.fillStyle = C.dot; g.lineWidth = 2.2;
     for (const s of seg) { g.beginPath(); g.moveTo(X(s.h1), Y(s.p1)); g.lineTo(X(s.h2), Y(s.p2)); g.stroke(); for (const [a, b] of [[s.h1, s.p1], [s.h2, s.p2]]) { g.beginPath(); g.arc(X(a), Y(b), 3.5, 0, 7); g.fill(); } }
-    g.fillStyle = '#e8eef4';
+    g.fillStyle = C.ink;
     for (const s of seg) if (TYPES[s.e.t].only === 'phase' && (Math.abs(X(s.h1) - X(s.h2)) > 30 || Math.abs(Y(s.p1) - Y(s.p2)) > 30)) {
       const flat = Math.abs(Y(s.p1) - Y(s.p2)) < 20;
       g.textAlign = flat ? 'center' : s.e.t === 'compressor' ? 'right' : 'left';
@@ -2078,7 +2160,7 @@
     g.restore();
   }
   function openPh() {
-    showText('Pressure–enthalpy diagram', `<p class="desc">${esc(subName())}. Yellow: what happens to the substance in the parts, live. Inside the blue area it is a mixture of liquid (left edge) and vapour (right edge).</p><canvas id="ph" class="phd" role="img" aria-label="Pressure over enthalpy with the saturation lines and the present cycle"></canvas>`, true);
+    showText('Pressure–enthalpy diagram', `<p class="desc">${esc(subName())}. Thick lines: what happens to the substance in the parts, live. Inside the tinted area it is a mixture of liquid (left edge) and vapour (right edge).</p><canvas id="ph" class="phd" role="img" aria-label="Pressure over enthalpy with the saturation lines and the present cycle"></canvas>`, true);
     const c = dlg.querySelector('#ph'), draw = () => { if (!dlg.open || !c.isConnected) return; drawPh(c); setTimeout(draw, 400); };
     draw();
   }
@@ -2281,29 +2363,22 @@
     else w = (u.s || 0) + ' s';
     return [sw || '–', w + ' (timeout ' + (st.max || 600) + ' s)'];
   }
-  // copy of a dark canvas with its lightness inverted (hue and saturation kept): dark background → white,
-  // light lines and text → dark, pressure colours stay recognisable. Each channel shifts by 255 − max − min.
-  function lightImage(src, crop) {
+  // image of a canvas for the report, on request cut to the drawing
+  function reportImage(src, crop) {
     const c = document.createElement('canvas'); c.width = src.width; c.height = src.height;
-    const g = c.getContext('2d');
-    g.fillStyle = '#0b0d10'; g.fillRect(0, 0, c.width, c.height); // transparent parts count as background
+    const g = c.getContext('2d', { willReadFrequently: true }); // kept in main memory: read back faster, and possible without the graphics card
     g.drawImage(src, 0, 0);
-    const im = g.getImageData(0, 0, c.width, c.height), d = im.data;
-    for (let i = 0; i < d.length; i += 4) {
-      const r = d[i], gr = d[i + 1], b = d[i + 2], k = 255 - Math.max(r, gr, b) - Math.min(r, gr, b);
-      d[i] = (r + k) * 1.07; d[i + 1] = (gr + k) * 1.07; d[i + 2] = (b + k) * 1.06; // the inverted background (239 241 244) becomes white
-    }
-    g.putImageData(im, 0, 0);
     if (!crop) return { url: c.toDataURL('image/jpeg', 0.92), w: c.width, h: c.height };
     // cut to the drawing plus a margin
+    const d = g.getImageData(0, 0, c.width, c.height).data;
     let x0 = c.width, y0 = c.height, x1 = -1, y1 = -1;
     for (let y = 0; y < c.height; y++) for (let x = 0; x < c.width; x++) {
       const i = (y * c.width + x) * 4;
       if (d[i] < 235 || d[i + 1] < 235 || d[i + 2] < 235) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
     }
     if (x1 < 0) return { url: c.toDataURL('image/jpeg', 0.92), w: c.width, h: c.height };
-    const m = Math.round(12 * DPR);
-    x0 = Math.max(0, x0 - m); y0 = Math.max(0, y0 - m); x1 = Math.min(c.width - 1, x1 + m); y1 = Math.min(c.height - 1, y1 + m);
+    const pad = Math.round(12 * DPR);
+    x0 = Math.max(0, x0 - pad); y0 = Math.max(0, y0 - pad); x1 = Math.min(c.width - 1, x1 + pad); y1 = Math.min(c.height - 1, y1 + pad);
     const o = document.createElement('canvas'); o.width = x1 - x0 + 1; o.height = y1 - y0 + 1;
     o.getContext('2d').drawImage(c, -x0, -y0);
     return { url: o.toDataURL('image/jpeg', 0.92), w: o.width, h: o.height };
@@ -2355,11 +2430,12 @@
     R.title(title, `Substance: ${subName()}, calculated ${sim.two ? 'with change of state' : `as a ${liq ? 'liquid' : 'gas'}`} · ${sim.Tamb} °C · ${sim.elements.filter(e => e.t !== 'wire').length} parts · created ${when.toLocaleString()}`);
     if (notes.trim()) R.para(notes.trim());
     // circuit diagram, framed like "Fit"
-    // drawn without grid, flow dots and selection, then turned light to save ink
-    const v0 = { ...view }, o0 = { ...opts }, sel0 = selection, hov0 = hover;
+    // drawn without grid, flow dots and selection, in the light colours to save ink
+    const c0 = C, v0 = { ...view }, o0 = { ...opts }, sel0 = selection, hov0 = hover;
     opts.grid = false; opts.dots = false; selection = new Set(); hover = null;
-    fit(); render(0);
-    const shot = lightImage(cv, true);
+    setColours(LIGHT); fit(); render(0);
+    const shot = reportImage(cv, true);
+    setColours(c0);
     Object.assign(view, v0); Object.assign(opts, o0); selection = sel0; hover = hov0; render(0);
     R.h2('Circuit');
     R.image(shot.url, shot.w, shot.h, 330);
@@ -2396,7 +2472,7 @@
     }
     if (!(sim.cycle && sim.cycle.steps && sim.cycle.steps.length) && scope.traces.length && sc.width > 0) {
       R.h3(`Scope (live simulation, t = ${fmtTime(sim.t)})`);
-      { const im = lightImage(sc); R.image(im.url, im.w, im.h, 200); }
+      { setColours(LIGHT); drawScope(); const im = reportImage(sc); setColours(c0); drawScope(); R.image(im.url, im.w, im.h, 200); }
     }
     R.h2('Input data');
     R.table([{ label: 'Element', w: 0.22 }, { label: 'Type / part', w: 0.24 }, { label: 'Values', w: 0.54 }],
@@ -2623,7 +2699,7 @@
     render(realDt);
     drawScope();
     infoTimer += realDt;
-    if (infoTimer > 0.15) { infoTimer = 0; updateInfo(); updateLegend(); updateState(); updateEmpty(); if (crun) renderCycle(); }
+    if (infoTimer > 0.15) { infoTimer = 0; updateInfo(); updateLegend(); updatePointers(); updateState(); updateEmpty(); if (crun) renderCycle(); }
     saveT += realDt;
     if (saveT > 2 && dirty) { saveT = 0; dirty = false; save(); }
     requestAnimationFrame(frame);
