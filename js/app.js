@@ -218,15 +218,21 @@
     for (const id of o.doc.traces) { const e = els.find(x => x.id === id); if (e) toggleTrace(e); }
     sim.reset(); clearScope(); fit();
   }
-  // Description and cycle belong to parts. Once none of those is left, e.g. after an example was deleted to draw an own circuit, they go too.
+  // The cycle still reads like that of a built-in example. References to deleted parts may be missing, see cleanCycle in circuit-file.js.
+  const isExampleCycle = steps => VAC_EXAMPLES.some(x => x.cycle && x.cycle.length === steps.length && VAC.cycleFromNames(x.cycle, x.els.map((e, i) => ({ name: e.name, id: i }))).steps.every((a, i) => {
+    const b = steps[i], u = b.until || {}, set = b.set || [];
+    return a.name === b.name && a.max === (b.max || 600) && set.length <= a.set.length && (set.length < a.set.length || a.set.every((c, k) => c.on === set[k].on)) &&
+      ['kind', 'op', 'v', 's'].every(k => a.until[k] === u[k]);
+  }));
+  // The description and the cycle of an example go once its parts are gone, e.g. after they were deleted to draw an own circuit.
+  // Only what is still word for word that of an example is removed, never text or steps of the user.
   function dropStale() {
     const els = sim.elements, steps = (sim.cycle && sim.cycle.steps) || [];
-    const ex = VAC_EXAMPLES.find(x => notes === x.name + ' — ' + x.notes);
-    const left = ex && ex.els.some(a => a.name && els.some(b => b.t === a.t && (b.name === a.name || ['x1', 'y1', 'x2', 'y2'].every(k => a[k] === b[k]))));
-    const noNotes = !!notes && (!els.length || !!ex && !left);
-    const ids = steps.flatMap(s => [...(s.set || []).map(a => a.id), ...(s.until && s.until.kind === 'value' ? [s.until.id] : [])]);
-    const noCycle = steps.length > 0 && (!els.length || ids.length > 0 && !ids.some(id => els.some(e => e.id === id)) ||
-      noNotes && !!ex && !!ex.cycle && ex.cycle.length === steps.length && ex.cycle.every((s, i) => s.name === steps[i].name));
+    const ex = notes && VAC_EXAMPLES.find(x => notes === x.name + ' — ' + x.notes);
+    const noNotes = !!ex && !ex.els.some(a => a.name && els.some(b => b.t === a.t && (b.name === a.name || ['x1', 'y1', 'x2', 'y2'].every(k => a[k] === b[k]))));
+    const used = (id, can) => els.some(e => e.id === id && can(e));
+    const noCycle = steps.length > 0 && isExampleCycle(steps) &&
+      !steps.some(s => (s.set || []).some(a => used(a.id, VAC.switchable)) || s.until.kind === 'value' && used(s.until.id, e => VAC.sensorOf(e, sim)));
     if (!noNotes && !noCycle) return null;
     const old = { notes, cycle: sim.cycle };
     if (noNotes) { notes = ''; $('#notes').textContent = ''; }

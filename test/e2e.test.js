@@ -874,15 +874,33 @@ const KV = {
     const back = await doc();
     await p.keyboard.press('Control+y');
     ok(full === 'true,3' && gone === 'false,0' && back === full && await doc() === gone, `description and cycle go with the parts of an example, undo and redo included (${full} / ${gone} / ${back})`);
-    // a state saved before that: own circuit with the text and the steps of the vacuum example
-    await p.evaluate(() => {
-      const ex = VAC_EXAMPLES[0], src = (id, x, name) => ({ id, t: 'source', x1: x, y1: 160, x2: x, y2: 96, p: 2000, T: 20, name });
-      window.addEventListener('pagehide', () => localStorage.setItem('vacsim.v3', JSON.stringify({ v: 3, speed: 1, doc: { sub: 'water', sel: 'auto', custom: null, Tamb: 20,
-        notes: ex.name + ' — ' + ex.notes, cycle: { steps: ex.cycle.map(s => ({ name: s.name, max: 600, set: [], until: { kind: 'time', s: 1 } })) }, traces: [],
-        elements: [src(101, 96, 'Supply'), { id: 102, t: 'wire', x1: 96, y1: 160, x2: 288, y2: 160 }, src(103, 288, 'Return')] } })));
-    });
-    await p.reload(); await p.waitForTimeout(500);
-    ok(await p.evaluate(() => vacsim.sim.elements.length) === 3 && await doc() === 'false,0', 'a saved own circuit loses the left-over text and steps of an example (' + await doc() + ')');
+    // states saved before that: an own circuit with the text and the steps of the vacuum example, unchanged or changed by the user
+    const saved = async change => {
+      const q = await fresh(browser);
+      await q.evaluate(ch => {
+        const ex = VAC_EXAMPLES[0], src = (id, x, name) => ({ id, t: 'source', x1: x, y1: 160, x2: x, y2: 96, p: 2000, T: 20, name });
+        const d = { sub: 'water', sel: 'auto', custom: null, Tamb: 20, notes: ex.name + ' — ' + ex.notes, cycle: VAC.cycleFromNames(ex.cycle, ex.els.map((e, i) => ({ name: e.name, id: i + 1 }))), traces: [],
+          elements: [src(101, 96, 'Supply'), { id: 102, t: 'wire', x1: 96, y1: 160, x2: 288, y2: 160 }, src(103, 288, 'Return')] };
+        if (ch === 'notes') d.notes += ' My remark.';
+        if (ch === 'name') d.cycle.steps[2].name = 'Leak test';
+        if (ch === 'value') d.cycle.steps[0].until.v = 40;
+        if (ch === 'time') d.cycle.steps[2].until.s = 60;
+        if (ch === 'step') d.cycle.steps.push({ name: 'Wait', set: [], until: { kind: 'time', s: 5 } });
+        if (ch === 'empty') d.elements = [];
+        window.addEventListener('pagehide', () => localStorage.setItem('vacsim.v3', JSON.stringify({ v: 3, speed: 1, doc: d })));
+      }, change);
+      await q.reload(); await q.waitForTimeout(500);
+      const r = await q.evaluate(() => [document.querySelector('#notes').textContent.length > 0, vacsim.sim.cycle.steps.length].join());
+      await q.context().close();
+      return r;
+    };
+    const left = {}; for (const c of ['none', 'empty', 'notes', 'name', 'value', 'time', 'step']) left[c] = await saved(c);
+    ok(left.none === 'false,0' && left.empty === 'false,0', 'a saved own circuit loses the left-over text and steps of an example (' + left.none + ' / ' + left.empty + ')');
+    ok(left.notes === 'true,0' && left.name === 'false,5' && left.value === 'false,5' && left.time === 'false,5' && left.step === 'false,6', 'text and steps that the user changed stay (' + JSON.stringify(left) + ')');
+    // own text and steps also stay when every part is deleted
+    await importCircuit(p, Object.assign({ notes: 'My own text' }, PUMPDOWN));
+    await p.focus('#cv'); await p.keyboard.press('Control+a'); await p.keyboard.press('Delete');
+    ok(await p.evaluate(() => vacsim.sim.elements.length) === 0 && await doc() === 'true,1', 'deleting all parts keeps own text and steps (' + await doc() + ')');
     const names = () => p.evaluate(() => vacsim.sim.elements.map(e => e.name).filter(Boolean).join(','));
     const want = PUMPDOWN.elements.map(e => e.name).filter(Boolean).join(',');
     await importCircuit(p, Object.assign({ app: 'vacsim' }, PUMPDOWN));
@@ -943,7 +961,8 @@ const KV = {
       require('fs').readFile(f, (e, d) => { r.writeHead(e ? 404 : 200, { 'content-type': mime[path.extname(f)] || 'application/octet-stream' }); r.end(e ? '' : d); });
     });
     await new Promise(r => srv.listen(0, '127.0.0.1', r));
-    const base = `http://127.0.0.1:${srv.address().port}/index.html`;
+    const page = URL.startsWith('file:') ? path.relative(root, require('url').fileURLToPath(URL)) : 'index.html'; // the page under test, also the one-file version
+    const base = `http://127.0.0.1:${srv.address().port}/${page.split(path.sep).join('/')}`;
     const visit = async (url, store = {}) => {
       const p = await (await browser.newContext({ viewport: { width: 1400, height: 900 }, ...(engine === 'chromium' ? { permissions: ['clipboard-read', 'clipboard-write'] } : {}) })).newPage();
       p.errs = []; p.on('pageerror', e => p.errs.push(e.message));
