@@ -4,7 +4,7 @@
 // textbook formulas (Leybold 2.36, Kv definition IEC 60534) or the headless engine, which is
 // itself validated in validation.test.js.
 const path = require('path');
-const { browserType, name: engine } = require('./browser.js');
+const { browserType, name: engine, interrupted } = require('./browser.js');
 const URL = process.env.E2E_URL || 'file://' + path.resolve(__dirname, '..', 'index.html'); // E2E_URL: test a bundled copy
 
 let fails = 0, n = 0;
@@ -16,7 +16,7 @@ async function fresh(browser, ctxOpts = {}, keepTour = false) {
   const p = await ctx.newPage();
   p.errs = [];
   p.on('pageerror', e => p.errs.push('pageerror: ' + e.message));
-  p.on('console', m => { if (m.type() === 'error') p.errs.push('console: ' + m.text()); });
+  p.on('console', m => { if (m.type() === 'error' && !interrupted(m.text())) p.errs.push('console: ' + m.text()); });
   await p.goto(URL);
   await p.evaluate(k => { localStorage.clear(); if (!k) localStorage.setItem('vacsim.tour', '1'); }, keepTour);
   await p.reload();
