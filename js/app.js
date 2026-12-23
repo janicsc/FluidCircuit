@@ -210,16 +210,39 @@
     Object.assign(sim, o.m);
     sim.elements = els; hover = null;
     selection = new Set(els.filter(e => ids.has(e.id))); // undo keeps what was selected
+    const text = o.doc || o.old;
+    if (text) { notes = text.notes; $('#notes').textContent = notes; sim.cycle = text.cycle; crun = null; renderCycle(); }
     changed(); syncMedium();
     if (!o.doc) return;
-    sim.cycle = o.doc.cycle; crun = null; renderCycle();
-    notes = o.doc.notes; $('#notes').textContent = notes;
     curProject = o.doc.project;
     scope.traces = [];
     for (const id of o.doc.traces) { const e = els.find(x => x.id === id); if (e) toggleTrace(e); }
     sim.reset(); clearScope(); fit();
   }
+  // The cycle still reads like that of a built-in example. References to deleted parts may be missing, see cleanCycle in circuit-file.js.
+  const isExampleCycle = steps => VAC_EXAMPLES.some(x => x.cycle && x.cycle.length === steps.length && VAC.cycleFromNames(x.cycle, x.els.map((e, i) => ({ name: e.name, id: i }))).steps.every((a, i) => {
+    const b = steps[i], u = b.until || {}, set = b.set || [];
+    return a.name === b.name && a.max === (b.max || 600) && set.length <= a.set.length && (set.length < a.set.length || a.set.every((c, k) => c.on === set[k].on)) &&
+      ['kind', 'op', 'v', 's'].every(k => a.until[k] === u[k]);
+  }));
+  // The description and the cycle of an example go once its parts are gone, e.g. after they were deleted to draw an own circuit.
+  // Only what is still word for word that of an example is removed, never text or steps of the user.
+  function dropStale() {
+    const els = sim.elements, steps = (sim.cycle && sim.cycle.steps) || [];
+    const ex = notes && VAC_EXAMPLES.find(x => notes === x.name + ' — ' + x.notes);
+    const noNotes = !!ex && !ex.els.some(a => a.name && els.some(b => b.t === a.t && (b.name === a.name || ['x1', 'y1', 'x2', 'y2'].every(k => a[k] === b[k]))));
+    const used = (id, can) => els.some(e => e.id === id && can(e));
+    const noCycle = steps.length > 0 && isExampleCycle(steps) &&
+      !steps.some(s => (s.set || []).some(a => used(a.id, VAC.switchable)) || s.until.kind === 'value' && used(s.until.id, e => VAC.sensorOf(e, sim)));
+    if (!noNotes && !noCycle) return null;
+    const old = { notes, cycle: sim.cycle };
+    if (noNotes) { notes = ''; $('#notes').textContent = ''; }
+    if (noCycle) { sim.cycle = { steps: [] }; crun = null; renderCycle(); }
+    return old;
+  }
   function changed() {
+    const old = dropStale(), top = undoStack.length - 1;
+    if (old && top >= 0 && !JSON.parse(undoStack[top]).doc) undoStack[top] = undoStack[top].slice(0, -1) + `,"old":${JSON.stringify(old)}}`; // undo brings them back
     sim.rebuild(true); dirty = true;
     if (syncPhase()) toast(sim.two ? 'Now calculated with evaporation and condensation' : `Now calculated as a ${isLiq() ? 'liquid' : 'gas'} – parts and units follow`);
   }
@@ -2786,6 +2809,7 @@
     scope.traces = [];
     for (const id of d.traces || []) { const e = sim.elements.find(x => x.id === id); if (e) toggleTrace(e); }
     notes = d.notes; $('#notes').textContent = notes;
+    if (dropStale()) dirty = true; // saved before they were removed with the parts
     clearScope(); fit();
     crun = null; renderCycle(); syncMedium(); undoStack = []; redoStack = [];
     if (fixed.length) toast(`${fixed.length} invalid value${fixed.length > 1 ? 's' : ''} of the saved circuit replaced or left out: ${fixed.slice(0, 3).join(', ')}${fixed.length > 3 ? ' …' : ''}`);

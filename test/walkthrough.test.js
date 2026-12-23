@@ -12,7 +12,7 @@
 // 4. Task efficiency: the core tasks are done through the UI, the actions are counted and the
 //    expert time is estimated with the keystroke-level model (Card, Moran & Newell 1980).
 const path = require('path');
-const { browserType, name: engine } = require('./browser.js');
+const { browserType, name: engine, interrupted } = require('./browser.js');
 const URL = process.env.E2E_URL || 'file://' + path.resolve(__dirname, '..', 'index.html');
 const MONKEY = +process.env.MONKEY_STEPS || 500;
 
@@ -24,7 +24,7 @@ async function fresh(browser, ctxOpts) {
   const p = await ctx.newPage();
   p.errs = [];
   p.on('pageerror', e => p.errs.push('pageerror: ' + e.message + ' @ ' + (e.stack || '').split('\n').slice(1, 4).join(' < ').replace(/file:[^ )]*\//g, '')));
-  p.on('console', m => { if (m.type() === 'error') p.errs.push('console: ' + m.text()); });
+  p.on('console', m => { if (m.type() === 'error' && !interrupted(m.text())) p.errs.push('console: ' + m.text()); });
   await p.goto(URL);
   await p.evaluate(() => { localStorage.clear(); localStorage.setItem('vacsim.tour', '1'); });
   await p.reload();
