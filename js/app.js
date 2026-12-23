@@ -2505,7 +2505,7 @@
       dlg.innerHTML = `<form method="dialog"><h3>Projects</h3>
         <p class="desc">A project keeps the circuit with its substance, cycle and scope settings. Stored in this browser – use File › Save / load as text to move one to another computer.</p>
         <label class="lab" for="pj-n">Save the current circuit as</label>
-        <div class="pn"><input type="text" id="pj-n" value="${esc(curProject)}" placeholder="e.g. Load lock v2 – 6 mm vent line"><button type="button" id="pj-s" class="primary">Save</button></div>
+        <div class="pn"><input type="text" id="pj-n" value="${esc(curProject)}" placeholder="e.g. Chamber v2 – 6 mm vent line"><button type="button" id="pj-s" class="primary">Save</button></div>
         <small class="err" id="pj-e" role="alert" hidden></small>
         <div class="lib">${list ? '<h4>Saved projects</h4>' + list : '<p class="desc">No projects saved yet.</p>'}</div>
         <menu><button value="ok">Close</button></menu></form>`;
@@ -2564,14 +2564,14 @@
     const em = !sim.elements.length;
     if (em !== wasEmpty) { wasEmpty = em; $('#empty').hidden = !em; }
   }
-  $('#e-ex').addEventListener('click', () => loadExample(VAC_EXAMPLES.find(e => e.id === (isLiq() ? 'chiller' : 'loadlock'))));
+  $('#e-ex').addEventListener('click', () => loadExample(VAC_EXAMPLES.find(e => e.id === (isLiq() ? 'chiller' : 'cycle'))));
   $('#e-tour').addEventListener('click', () => startTour());
 
   // ---- Quick tour (skippable, can be replayed from Help) ---------------------------------------------
   const TOUR_KEY = 'vacsim.tour';
   const TOUR = [
     ['#medium', 'Substance', 'Choose what flows through the circuit, such as air, water or R134a. Pressure and temperature decide whether it is calculated as a gas or a liquid; parts and units follow.'],
-    ['#menus', 'Examples and files', 'Examples has ready-made circuits such as a load-lock. File has the results report (CSV, PDF) and save / load.'],
+    ['#menus', 'Examples and files', 'Examples has ready-made circuits such as a pump-down and vent cycle. File has the results report (CSV, PDF) and save / load.'],
     ['#tools', '1 · Build', 'Pick a part (or type its key), then drag on the grid to place it. Parts connect where their ends meet.'],
     ['#side', '2 · Set values', 'Select a part to see its live values and change its parameters here. Nothing selected: temperature, state of the substance and notes of the circuit.'],
     ['#run', '3 · Simulate', 'Run / Stop, Reset and the simulation speed. Hover a part to see its pressures and flow; click a valve or pump to switch it.'],
@@ -2632,7 +2632,7 @@
   window.vacsim = { sim, view, scope, opts, select: e => { selection = new Set([e]); updateInfo(); }, edit: e => openEdit(e) }; // handle for tests and the console
   resize();
   buildDrawUI();
-  if (!restoreSaved()) loadExample(VAC_EXAMPLES.find(e => e.id === 'loadlock'));
+  if (!restoreSaved()) loadExample(VAC_EXAMPLES.find(e => e.id === 'cycle'));
   undoStack = []; redoStack = [];
   syncMedium();
   renderCycle();
