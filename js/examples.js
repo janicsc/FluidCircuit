@@ -367,7 +367,7 @@
       ],
     },
     {
-      id: 'fridge', group: 'Change of state', sub: 'R134a', name: 'Refrigerator (R134a)',
+      id: 'fridge', group: 'Refrigeration and boiling', sub: 'R134a', name: 'Refrigerator (R134a)',
       notes: 'Compressor, condenser on the back, expansion valve and evaporator in the cooled compartment, filled with 120 g R134a. The compartment starts at room temperature and gains 1.5 W per kelvin through its insulation. ' +
         'Watch how the evaporator takes in heat at low temperature and the condenser gives it off at high temperature. Run cycle: the compressor cools to 5 °C, pauses until 8 °C and cools again, like a thermostat. ' +
         'Open the p–h diagram to see the cycle; the inspector of the compressor shows power and COP.',
@@ -392,7 +392,7 @@
       ],
     },
     {
-      id: 'boiling', group: 'Change of state', sub: 'water', name: 'Water boils in a heated part',
+      id: 'boiling', group: 'Refrigeration and boiling', sub: 'water', name: 'Water boils in a heated part',
       notes: 'Water at 60 °C flows slowly through a part heated with 3 kW. At 2 bar absolute water boils at 120.2 °C: once the outlet reaches this ' +
         'temperature, it stays there and the heat goes into evaporation. The steady state follows from the energy balance: heat = flow × (heating to 120.2 °C + vapour share × heat of evaporation). ' +
         'Open the throttle or lower the heat load and the water stays liquid.',
@@ -408,7 +408,7 @@
       scope: ['Heater', 'T outlet'],
     },
     {
-      id: 'flash', group: 'Change of state', sub: 'R134a', name: 'R134a evaporates behind an expansion valve',
+      id: 'flash', group: 'Refrigeration and boiling', sub: 'R134a', name: 'R134a evaporates behind an expansion valve',
       notes: 'Liquid R134a at 10 bar and 30 °C (vapour pressure 7.70 bar) is throttled to 3 bar, as in the expansion valve of a refrigerator. ' +
         'Before the valve it stays liquid; behind it about a fifth evaporates and the mixture cools down to 0.7 °C, although no heat is taken away: the enthalpy stays the same. The p–h diagram shows this as a vertical line.',
       els: [

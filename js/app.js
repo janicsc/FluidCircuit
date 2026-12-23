@@ -11,7 +11,7 @@
   const sim = new Sim('air');
   // gas or liquid follows from substance, pressure and temperature (Sim.updatePhase); the interface shows the matching parts and units
   const isLiq = () => sim.domain === 'liquid';
-  let shownPhase = 'gas'; // state the interface is built for
+  let shownPhase = 'gas', shownEvap = false; // state the interface is built for; whether the substance can evaporate (offers the refrigeration parts)
   let running = true;
   let speedExp = 1;
   let folds = {}; // folded groups of the parts list
@@ -1499,6 +1499,7 @@
     const more = $('#info-more');
     if (!e) {
       more.hidden = true;
+      if ($('#info-edit').firstChild) $('#info-edit').innerHTML = ''; // fields of a part that is gone
       const nP = sim.elements.filter(x => TYPES[x.t].pump).length;
       el.innerHTML = selection.size > 1
         ? `<h4>${selection.size} parts selected</h4><p class="d">Move them together, or press Delete. Select a single part to see and change its values.</p>`
@@ -1897,10 +1898,10 @@
   // a message never disappears while the pointer or the keyboard focus is on it (WCAG 2.2.1)
   function hideToast() { if (toastEl.matches(':hover') || toastEl.contains(document.activeElement)) { toastT = setTimeout(hideToast, 1500); return; } toastEl.classList.remove('show'); }
   function newEmpty() {
-    if (!sim.elements.length) return;
+    if (!sim.elements.length) { fit(); setMode('select'); return; }
     snapshot(true); load([]); sim.Tamb = 20; scope.traces = []; notes = ''; $('#notes').textContent = ''; curProject = '';
     sim.cycle = { steps: [] }; crun = null; renderCycle(); sim.reset(); clearScope(); syncMedium(); showPressUnit();
-    exampleSpeed(); fit();
+    exampleSpeed(); fit(); setMode('select'); // the examples by field show again
     toast('Circuit cleared', ['Undo', undo]);
   }
 
@@ -2217,7 +2218,7 @@
   ]);
   {
     const exItems = [];
-    for (const g of ['Compressed air and ventilation', 'Hydraulics', 'Cooling and pumps', 'Vacuum', 'Change of state'])
+    for (const g of ['Compressed air and ventilation', 'Hydraulics', 'Cooling and pumps', 'Vacuum', 'Refrigeration and boiling'])
       exItems.push({ h: g }, ...VAC_EXAMPLES.filter(ex => (ex.group || 'Vacuum') === g).map(ex => [ex.name, () => loadExample(ex)]));
     menu('#m-ex', exItems);
   }
@@ -2374,8 +2375,9 @@
   function syncPhase() {
     $('#c-ph').hidden = !sim.two;
     if (byMass() !== shownMass) { shownMass = byMass(); for (const t of scope.traces) { const e = sim.elements.find(x => x.id === t.id), u = e && traceUnit(e); if (e && u !== t.unit) { t.unit = u; t.t = []; t.v = []; } } }
-    if (sim.domain === shownPhase) return false;
-    shownPhase = sim.domain;
+    const evap = VAC.canPhase(sim.sub, sim.sel), other = sim.domain !== shownPhase;
+    if (!other && evap === shownEvap) return false;
+    shownPhase = sim.domain; shownEvap = evap;
     PRESETS = presetsNow();
     for (const t of scope.traces) { const e = sim.elements.find(x => x.id === t.id); if (e) t.unit = traceUnit(e); }
     scope.refs = []; $('#s-ref').hidden = true;
@@ -2383,7 +2385,7 @@
     buildDrawUI(); syncMedium(); renderCycle();
     const e = editFor;
     if (e) { editFor = null; const box = $('#info-edit'); if (box.contains(document.activeElement)) document.activeElement.blur(); box.innerHTML = ''; updateInfo(); } // fields change their units
-    return true;
+    return other;
   }
   let legendKey = '';
   function updateLegend(force) {
@@ -3209,7 +3211,7 @@
   let tourOpened = false; // “Cycle & analysis” unfolded by the tour
   const TOUR = [
     ['#medium', 'Substance', 'Choose what flows through the circuit, such as air, water or R134a. Pressure and temperature decide whether it is calculated as a gas or a liquid; parts and units follow.'],
-    ['#menus', 'Examples and files', 'Examples has ready-made circuits such as a pump-down and vent cycle. File has the results report (CSV, PDF) and save / load.'],
+    ['#menus', 'Examples and files', 'Examples has ready-made circuits sorted by field: compressed air, hydraulics, cooling, vacuum, refrigeration. File has the results report (CSV, PDF) and save / load.'],
     ['#tools', '1 · Build', 'Pick a part (or type its key), then drag on the grid to place it. Parts connect where their ends meet.'],
     ['#side', '2 · Set values', 'Select a part to see its live values and change its parameters here. Nothing selected: temperature, state of the substance and notes of the circuit.'],
     ['#run', '3 · Simulate', 'Run / Stop, Reset and the simulation speed. Hover a part to see its pressures and flow; click a valve or pump to switch it.'],
