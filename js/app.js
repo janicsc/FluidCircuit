@@ -130,7 +130,7 @@
   try { opts.press = localStorage.getItem('vacsim.press') || 'auto'; } catch (_) { /* storage blocked */ }
   const ventilated = () => !isLiq() && sim.elements.some(e => e.t === 'fan') && !sim.elements.some(e => TYPES[e.t].pump && e.t !== 'fan' && !e._off);
   const autoUnit = () => (ventilated() ? 'Pa(g)' : compressed() ? 'bar(g)' : 'mbar');
-  const compressed = () => !isLiq() && !sim.elements.some(e => TYPES[e.t].pump && !e._off) && sim.elements.some(e => (e.t === 'source' ? e.p : e.t === 'chamber' ? e.p0 : 0) > 2000);
+  const compressed = () => !isLiq() && !sim.elements.some(e => TYPES[e.t].pump && !e._off) && sim.elements.some(e => (e.t === 'source' ? e.p : e.t === 'chamber' ? e.p0 : 0) > 1100);
   function syncPressUnit() { // true if it changed
     const u = opts.press === 'auto' ? autoUnit() : opts.press;
     if (u === VAC.pressUnit()) return false;
@@ -766,7 +766,7 @@
         circle(x, y, 9, BG, C.leak, 1.5);
         cx.strokeStyle = C.leak; cx.lineWidth = 1.5; cx.beginPath();
         cx.moveTo(x - 5, y + 2); cx.quadraticCurveTo(x - 2, y - 5, x, y); cx.quadraticCurveTo(x + 2, y + 5, x + 5, y - 2); cx.stroke();
-        if (opts.labels) text('leak ' + VAC.fmtQ(e.QL), x, y + 18, C.label);
+        if (opts.labels) text('leak ' + (gaugeUnit() ? fmtNum(VAC.slmOf(e.QL, sim.ctx) * 1000) + ' ml/min' : VAC.fmtQ(e.QL)), x, y + 18, C.label);
         return;
       }
       if (e.t === 'mfc') {
@@ -981,6 +981,8 @@
     const st = niceStep(hi - lo, 4);
     return { log: false, lo: Math.floor(lo / st) * st, hi: Math.ceil(hi / st) * st, st, f: g };
   }
+  // as many decimals as the step of the axis needs, so that neighbouring labels differ
+  const tickText = (v, st) => (Math.abs(v) >= 1e5 || st < 1e-5 ? fmtNum(v) : v.toFixed(Math.max(0, -Math.floor(Math.log10(st) + 1e-9))));
   function drawScope() {
     const c = sx;
     c.setTransform(DPR, 0, 0, DPR, 0, 0);
@@ -1010,7 +1012,7 @@
         for (let v = ax.lo; v <= ax.hi + ax.st * 1e-6; v += ax.st) {
           const y = Y(v);
           if (!right) { c.strokeStyle = C.rule; c.lineWidth = 1; c.beginPath(); c.moveTo(L, y); c.lineTo(L + pw, y); c.stroke(); }
-          c.fillStyle = C.axis; c.fillText(fmtNum(+v.toPrecision(6)), right ? L + pw + 6 : L - 6, y);
+          c.fillStyle = C.axis; c.fillText(tickText(+v.toPrecision(6), ax.st), right ? L + pw + 6 : L - 6, y);
         }
       }
       c.save(); c.fillStyle = C.axis; c.translate(right ? SW - 8 : 10, Tp + ph / 2); c.rotate(-Math.PI / 2); c.textAlign = 'center';
