@@ -26,6 +26,20 @@ precedence over default attribution texts that contain such a link. A plain "Gen
 - The maintainer merges.
 - Do not bypass the checks (`--no-verify`).
 
+## No emails about failed runs
+
+GitHub sends the maintainer an email for every failed run, also on unfinished branches.
+
+- To test an unfinished branch on GitHub, start a trial run instead of adding the branch to `test.yml`:
+  `gh api -X POST repos/janicsc/FluidCircuit/actions/workflows/test.yml/dispatches -f ref=BRANCH`
+  It always ends as passed, so read the result from its jobs: `gh api repos/janicsc/FluidCircuit/actions/runs/RUN/jobs`
+- Do this before the commit with `Pull-Request: open`, because from then on a failed test sends an email.
+- After a further push to a branch with an open pull request, the tests only run by themselves if the last commit
+  message has the line `Pull-Request: open` again. The button "Approve workflows to run" can be ignored: it only
+  repeats these tests.
+- Temporary workflows on a branch need `continue-on-error: true` on every job. Cancel a run that waits for a free
+  machine (macOS) within 10 minutes, because GitHub ends it as failed after about 15.
+
 ## Code
 
 - `src/core` (TypeScript) is the calculation core. After a change run `npm run build` and commit `js/core.js`.
