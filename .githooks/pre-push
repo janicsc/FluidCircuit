@@ -1,0 +1,7 @@
+#!/bin/sh
+# checks the commits that the remote does not have yet
+zero=0000000000000000000000000000000000000000
+while read -r ref new remote_ref old; do
+  [ "$new" = "$zero" ] && continue # a branch is deleted
+  node tools/check-links.mjs commits "$new --not --remotes=$1" || exit 1
+done

@@ -183,6 +183,7 @@ holds old links to guard this.
 
 ```
 node test/build.test.mjs         # js/core.js matches src/core (needs npm install)
+node test/check-links.test.mjs   # no links to Claude conversations in files, commits and pull requests
 node test/physics.test.js
 node test/circuit-file.test.js     # files from outside: invalid or manipulated content
 node test/share-link.test.js     # links that were sent earlier still open
