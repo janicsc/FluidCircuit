@@ -468,7 +468,7 @@ const KV = {
     const [px, py] = await toScreen(p, ...(await mid(p, 'Pump')));
     await p.mouse.dblclick(px, py);
     await p.waitForTimeout(200);
-    const lit = await p.$eval('#f-curve', c => { const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; let n = 0; for (let i = 0; i < d.length; i += 4) if (d[i + 2] > 200 && d[i] < 120) n++; return n; });
+    const lit = await p.$eval('#f-curve', c => { const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; let n = 0; for (let i = 0; i < d.length; i += 4) if (d[i + 3] > 200 && d[i + 2] - d[i] > 100) n++; return n; });
     ok(lit > 200, `the pump dialog draws the pump curve (${lit} curve pixels)`);
     await p.click('#dlg menu button[value=ok]');
     await p.focus('#cv');
@@ -533,6 +533,19 @@ const KV = {
     });
     const lum = await p.evaluate(() => [getComputedStyle(document.body).backgroundColor, getComputedStyle(document.querySelector('#side select, #tamb')).color].map(c => +c.match(/\d+/)[0]));
     ok(colorScheme === 'dark' ? lum[0] < 80 && lum[1] > 180 : lum[0] > 180 && lum[1] < 80, `the panel follows the system setting (${colorScheme})`);
+    const scale = await p.evaluate(() => {
+      const L = c => { const f = v => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }; return 0.2126 * f(c[0]) + 0.7152 * f(c[1]) + 0.0722 * f(c[2]); };
+      const px = document.querySelector('#cv').getContext('2d').getImageData(2, 2, 1, 1).data, css = getComputedStyle(document.querySelector('#stage')).backgroundColor.match(/\d+/g).map(Number), b = L(px);
+      const cols = getComputedStyle(document.querySelector('#legend .bar')).backgroundImage.match(/rgb\([^)]*\)/g).map(c => L(c.match(/\d+/g).map(Number)));
+      return { same: css.every((v, i) => Math.abs(v - px[i]) < 2), white: px[0] > 200, min: Math.min(...cols.map(l => (Math.max(l, b) + 0.05) / (Math.min(l, b) + 0.05))) };
+    });
+    ok(scale.same && scale.white === (colorScheme === 'light'), `the drawing pane follows the system setting (${colorScheme})`);
+    ok(scale.min >= (colorScheme === 'light' ? 3 : 2.5), `every pressure colour stands out from the drawing pane (${colorScheme}, ≥ ${scale.min.toFixed(1)}:1)`);
+    if (colorScheme === 'dark') {
+      await p.emulateMedia({ colorScheme: 'light' }); await p.waitForTimeout(200);
+      ok(await p.$eval('#cv', c => c.getContext('2d').getImageData(2, 2, 1, 1).data[0]) > 200, 'a change of the system setting is taken over without a reload');
+      await p.emulateMedia({ colorScheme }); await p.waitForTimeout(200);
+    }
     let bad = await check();
     ok(!bad.length, 'text contrast ≥ 4.5:1 (gas, ' + colorScheme + ')' + (bad.length ? ' – ' + bad.slice(0, 6).join(', ') : ''));
     await menuItem(p, 'Examples', 'Water boils'); await p.waitForFunction(() => document.querySelector('#state').textContent === 'liquid + vapour', null, { timeout: 30000 }); await p.focus('#cv'); await p.keyboard.press('ArrowRight'); await p.waitForTimeout(300);
