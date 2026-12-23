@@ -4,7 +4,7 @@
 // textbook formulas (Leybold 2.36, Kv definition IEC 60534) or the headless engine, which is
 // itself validated in validation.test.js.
 const path = require('path');
-const { chromium } = require('playwright');
+const { browserType, name: engine } = require('./browser.js');
 const URL = process.env.E2E_URL || 'file://' + path.resolve(__dirname, '..', 'index.html'); // E2E_URL: test a bundled copy
 
 let fails = 0, n = 0;
@@ -67,7 +67,7 @@ const KV = {
 };
 
 (async () => {
-  const browser = await chromium.launch();
+  const browser = await browserType.launch();
 
   // 1. First visit: tour, then never again --------------------------------------------------
   {
@@ -119,7 +119,8 @@ const KV = {
     await p.keyboard.press('Escape');
     ok(!(await p.isVisible('#m-file')), 'Escape closes a menu');
     await p.keyboard.press('Escape');
-    const focusRing = await p.evaluate(() => { const b = document.querySelector('#b-reset'); b.focus(); return getComputedStyle(b).outlineStyle; });
+    await p.focus('#b-reset'); await p.keyboard.press('Shift+Tab'); await p.keyboard.press('Tab'); // focus set by script shows no ring in Firefox
+    const focusRing = await p.$eval('#b-reset', b => (document.activeElement === b ? getComputedStyle(b).outlineStyle : 'none'));
     ok(focusRing !== 'none', 'keyboard focus is visible (outline ' + focusRing + ')');
     const unnamed = await p.$$eval('button', bs => bs.filter(b => b.offsetParent && !(b.getAttribute('aria-label') || b.textContent.trim() || b.title)).length);
     ok(unnamed === 0, 'every visible button has an accessible name');
@@ -380,7 +381,7 @@ const KV = {
     ok(gasIds.includes('turbo') && gasIds.includes('chamber') && !gasIds.includes('lpump'), 'gas: vacuum pumps and chamber offered, liquid pumps not');
     await p.selectOption('#sub', 'water'); await p.waitForTimeout(200);
     const liqIds = await ids();
-    ok(await p.textContent('#state') === 'liquid' && liqIds.includes('lpump') && !liqIds.includes('turbo') && ['pipe', 'valve', 'cvalve', 'fitting', 'gauge'].every(x => gasIds.includes(x) && liqIds.includes(x)), 'water is recognised as liquid; tubes, valves, fittings and gauges are offered for both, pumps change');
+    ok(await p.textContent('#state') === 'liquid' && liqIds.includes('lpump') && !liqIds.includes('turbo') && ['pipe', 'valve', 'cvalve', 'fitting', 'gauge', 'lflow'].every(x => gasIds.includes(x) && liqIds.includes(x)), 'water is recognised as liquid; tubes, valves, fittings, gauges and flow meters are offered for both, pumps change');
     ok(await off() === 'chamber,gauge,rotary', 'parts that only work with gases stay in the circuit but are left out (' + await off() + ')');
     ok(/3 parts that only work with a gas/.test(await p.textContent('#toast-m')), 'a message says so and offers Undo');
     await p.click('#toast-a'); await p.waitForTimeout(200);
@@ -423,6 +424,35 @@ const KV = {
     await p.context().close();
   }
 
+  // 4b-1. Flow meter in a gas circuit: meter, inspector, scope, steady state, file with a cycle waiting for the flow
+  {
+    const p = await fresh(browser);
+    const LEAK = { v: 3, app: 'vacsim', sub: 'N2', elements: [
+      { id: 1, t: 'mfc', x1: 96, y1: 160, x2: 96, y2: 96, sccm: 2000, name: 'Inlet' },
+      { id: 2, t: 'lflow', x1: 96, y1: 160, x2: 224, y2: 160, name: 'Flow' },
+      { id: 3, t: 'chamber', x1: 224, y1: 160, x2: 224, y2: 64, V: 5, p0: 1, name: 'Chamber' },
+      { id: 4, t: 'rotary', x1: 224, y1: 160, x2: 352, y2: 160, S: 10, name: 'Pump' },
+      { id: 5, t: 'source', x1: 352, y1: 160, x2: 352, y2: 96, name: 'Outlet' }],
+      cycle: { steps: [{ name: 'Fill', set: [], until: { kind: 'value', id: 2, op: '>', v: 1.5, unit: 'sl/min' }, max: 60 }] } };
+    await importCircuit(p, LEAK);
+    ok(await p.inputValue('#sub') === 'N2', 'opening a file with another gas updates the substance in the top bar');
+    const flow = () => p.evaluate(() => { const r = [...document.querySelectorAll('#info tr')].find(r => r.cells[0].textContent === 'Flow'); return r ? r.cells[1].textContent : ''; });
+    await p.evaluate(() => { for (let i = 0; i < 50; i++) vacsim.sim.step(0.2); vacsim.select(vacsim.sim.elements[1]); }); await p.waitForTimeout(400);
+    ok(await flow() === '2.00 sl/min', `gas flow meter: 2000 sccm are shown as ${await flow()}`);
+    await p.click('#i-trace'); await p.waitForTimeout(300);
+    ok(await p.evaluate(() => { const t = vacsim.scope.traces.find(t => t.id === 2); return t && t.unit === 'sl/min'; }), 'gas flow meter: scope curve in sl/min');
+    await p.click('#c-ss'); await p.waitForSelector('#dlg h4');
+    ok(/Flow\s*2\.00 sl\/min/.test(await p.textContent('#dlg')), 'gas flow meter: listed in the steady state');
+    await p.click('#dlg menu button[value=ok]');
+    ok(await p.evaluate(() => vacsim.sim.cycle.steps[0].until.unit) === 'sl/min', 'a cycle step that waits for a gas flow keeps its unit');
+    await p.evaluate(() => { vacsim.sim.elements[0].sccm = 1e-4; for (let i = 0; i < 200; i++) vacsim.sim.step(0.5); }); await p.waitForTimeout(400);
+    ok(await flow() === '1.7·10⁻⁶ mbar·l/s', `gas flow meter: very small flows are shown as throughput (${await flow()})`);
+    await p.selectOption('#sub', 'eg30'); await p.waitForTimeout(300);
+    ok(await p.evaluate(() => !vacsim.sim.elements[1]._off && vacsim.scope.traces.find(t => t.id === 2).unit === 'l/min'), 'the same flow meter goes on in l/min when the substance is liquid');
+    ok(!p.errs.length, 'no console errors (gas flow meter) ' + p.errs.join(' | '));
+    await p.context().close();
+  }
+
   // 4b-2. Refrigerator: example, p–h diagram, steady state, drawing one from scratch ------------------------
   {
     const p = await fresh(browser);
@@ -460,7 +490,6 @@ const KV = {
     await p.waitForTimeout(3000);
     const own = await p.evaluate(() => { const g = t => vacsim.sim.elements.find(e => e.t === t); return [vacsim.sim.elements.length, vacsim.sim.net.nodes.length, vacsim.sim.t, g('evaporator') && g('evaporator')._r.q, g('compressor') && g('compressor')._m]; });
     ok(own[0] === 5 && own[1] === 4 && own[3] > 0 && own[4] > 0, 'five parts drawn with the mouse make a working refrigerator: ' + own.map(x => typeof x === 'number' ? +x.toPrecision(3) : x).join(', '));
-    if (process.env.SHOT) await p.screenshot({ path: process.env.SHOT });
     ok(!p.errs.length, 'no console errors (refrigerator) ' + p.errs.join(' | '));
     await p.context().close();
   }
@@ -825,7 +854,7 @@ const KV = {
     await new Promise(r => srv.listen(0, '127.0.0.1', r));
     const base = `http://127.0.0.1:${srv.address().port}/index.html`;
     const visit = async (url, store = {}) => {
-      const p = await (await browser.newContext({ viewport: { width: 1400, height: 900 }, permissions: ['clipboard-read', 'clipboard-write'] })).newPage();
+      const p = await (await browser.newContext({ viewport: { width: 1400, height: 900 }, ...(engine === 'chromium' ? { permissions: ['clipboard-read', 'clipboard-write'] } : {}) })).newPage();
       p.errs = []; p.on('pageerror', e => p.errs.push(e.message));
       await p.addInitScript(s => { if (sessionStorage.getItem('seeded')) return; sessionStorage.setItem('seeded', '1'); localStorage.setItem('vacsim.tour', '1'); for (const k in s) localStorage.setItem(k, s[k]); }, store);
       await p.goto(url); await p.waitForTimeout(400);
@@ -859,7 +888,8 @@ const KV = {
     ok(short.length < long && await names(nn) === await names(s) && !(await nn.textContent('#notes')), `without notes the link is shorter (${short.length} instead of ${long} characters) and opens`);
     await nn.context().close();
     await s.click('#ln-copy'); await s.waitForTimeout(100);
-    ok(await s.evaluate(() => navigator.clipboard.readText()) === link, 'Copy link puts the link on the clipboard');
+    // WebKit does not let a script read the clipboard: there only the message is checked
+    ok(engine === 'webkit' ? await s.textContent('#ln-m') === 'Copied.' : await s.evaluate(() => navigator.clipboard.readText()) === link, 'Copy link puts the link on the clipboard');
 
     // receiver with own work
     const state = JSON.stringify({ v: 3, speed: 0, doc: Object.assign({ sub: 'air', sel: 'auto', Tamb: 20, notes: 'mine', cycle: { steps: [] }, traces: [] }, PUMPDOWN) });

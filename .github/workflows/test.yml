@@ -1,6 +1,7 @@
 name: Tests
 on:
   pull_request:
+  workflow_call: # from open-pr.yml
   push:
     branches: [main]
 permissions:
@@ -28,7 +29,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
+        browser: [chromium, firefox, webkit]
         suite: [e2e, walkthrough, guidelines]
+    env:
+      BROWSER: ${{ matrix.browser }}
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -36,5 +40,5 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci --no-audit --no-fund
-      - run: npx playwright install --with-deps chromium
+      - run: npx playwright install --with-deps ${{ matrix.browser }}
       - run: node test/${{ matrix.suite }}.test.js

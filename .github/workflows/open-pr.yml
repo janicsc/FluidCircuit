@@ -1,0 +1,32 @@
+# Opens a pull request for a finished branch of Claude, without the conversation link that cloud sessions would add.
+# A branch is finished when its last commit message has the line "Pull-Request: open", see tools/open-pr.mjs.
+# Needs Settings > Actions > General > "Allow GitHub Actions to create and approve pull requests".
+# It starts on pushes to this repository only, so nobody without write access can use it.
+name: Open pull request
+on:
+  push:
+    branches: ['claude/**']
+permissions:
+  contents: read
+jobs:
+  open:
+    if: >-
+      github.repository == 'janicsc/FluidCircuit' && contains(github.event.head_commit.message, 'Pull-Request: open')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - run: node tools/open-pr.mjs
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BRANCH: ${{ github.ref_name }}
+  # GitHub holds back the tests of pull requests that a workflow opened until someone approves them, so they run here
+  tests:
+    needs: open
+    uses: ./.github/workflows/test.yml

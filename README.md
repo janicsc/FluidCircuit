@@ -8,13 +8,17 @@ An interactive simulator in the style of Falstad's circuit simulator, with one m
 pressure and temperature decide whether the circuit is calculated as a gas or a liquid:
 
 - **Gas and vacuum** – chambers, tubing, fittings, datasheet valves (ISO 6358 C/b,
-  Kv, Cv), pumps and gauges: pump-down and vent times (e.g. of a small vacuum chamber),
+  Kv, Cv), pumps, gauges and flow meters: pump-down and vent times (e.g. of a small vacuum chamber),
   with a cycle timer on each gauge.
 - **Liquid** – hoses, quick couplings, valves (Kv), centrifugal and gear
   pumps, supply/return, flow meters and cooled parts: flow split, pressure drop,
   coolant and part temperatures, cool-down times.
 
 Pressures/temperatures are shown in colour, flow as moving dots, with a scope.
+
+Tested in Chromium (the engine of Chrome and Edge), Firefox and WebKit (the engine of Safari) on a desktop PC.
+Safari deletes the data of a page after 7 days of use without a visit to it, so keep important circuits there as a
+file, too.
 
 Open `index.html` in a browser – no installation, no dependencies. Everything is calculated in the
 browser; circuits are stored there and in the files you save, nothing is sent to a server.
@@ -27,7 +31,7 @@ browser; circuits are stored there and in the files you save, nothing is sent to
   them starts liquid, the circuit is calculated as a liquid, otherwise as a gas. The
   state is shown next to the substance, the reason in the inspector; it can also be
   set by hand. Air, glycol mixtures, Galden and the own liquid have no change of state.
-- Tubes, valves, fittings, supplies and pressure gauges work with both. Parts that do
+- Tubes, valves, fittings, supplies, pressure gauges and flow meters work with both. Parts that do
   not fit (e.g. a turbo pump with water) stay in the circuit, greyed out and left out
   of the calculation.
 - **Evaporation and condensation are calculated** for N₂, O₂, Ar, water, CO₂, R134a and
@@ -82,7 +86,8 @@ browser; circuits are stored there and in the files you save, nothing is sent to
 Pipes, valves (gate/angle), variable leak valve, orifice, chamber (with wall
 outgassing), atmosphere/gas supply, leak, mass-flow controller, rotary vane /
 scroll / diaphragm pump, Roots pump, turbomolecular pump, diffusion pump,
-cryopump, sputter-ion pump, Pirani / ionization / capacitance / combination gauges.
+cryopump, sputter-ion pump, Pirani / ionization / capacitance / combination gauges,
+flow meter (sl/min at 20 °C and 1013 mbar, below 0.01 sl/min in mbar·l/s).
 
 ## Physics
 
@@ -187,6 +192,7 @@ holds old links to guard this.
 ```
 node test/build.test.mjs         # js/core.js matches src/core (needs npm install)
 node test/check-links.test.mjs   # no links to Claude conversations in files, commits and pull requests
+node test/open-pr.test.mjs       # when a workflow opens a pull request, and with which text
 node test/physics.test.js
 node test/drawing.test.js          # moving parts with their lines, inserting parts into tubes
 node test/circuit-file.test.js     # files from outside: invalid or manipulated content
@@ -196,16 +202,18 @@ node test/substances.test.js      # state and change of state against published 
 node test/refrigeration.test.js # evaporation, condensation, published refrigeration cycles
 node test/validation.test.js     # reference cases, see docs/VALIDATION.md
 node test/experiments.test.js    # published measurements reproduced, see docs/VALIDATION.md
-node test/e2e.test.js            # browser UI tests (Playwright + Chromium)
+node test/e2e.test.js            # browser UI tests (Playwright)
 node test/walkthrough.test.js    # every example, dialog and menu (desktop), 3 × 500 random actions, task efficiency
 node test/guidelines.test.js     # one check per applicable ux-guidelines.com rule (docs/UX.md)
+node test/safari.test.mjs        # short test in the real Safari (macOS) or WebKitGTK (Linux), no packages needed
 ```
 
 Other features: steady state with pump operating points, pump curves in the
 pump dialog, value editing in the side panel, named projects, a kept reference
 run in the scope, and complete keyboard operation of the editor.
 
-`npm test` runs all of them. The tool targets desktop PCs; phones are not tested. The browser suite drives the real UI: tour, grouped
+`npm test` runs all of them except the Safari test. `BROWSER=firefox` or `BROWSER=webkit` runs the three browser
+suites in another browser (first `npx playwright install firefox webkit`); GitHub runs them in all three. The tool targets desktop PCs; phones are not tested. The browser suite drives the real UI: tour, grouped
 toolbar and keyboard menus, drawing/undo, edit dialog validation, parts library,
 empty state, every example, substance and state, old files, persistence, reduced motion, keyboard-only editing, projects,
 reference run, WCAG AA text contrast everywhere – and checks the numbers the UI
@@ -228,7 +236,8 @@ npm run typecheck
 ```
 
 GitHub runs the tests for every pull request (`.github/workflows/test.yml`). `.github/workflows/pages.yml`
-publishes `main` to GitHub Pages after every change.
+publishes `main` to GitHub Pages after every change. `.github/workflows/open-pr.yml` opens a pull request for
+a `claude/` branch when the message of its last commit has the line `Pull-Request: open`.
 
 ## Sources and accuracy
 
