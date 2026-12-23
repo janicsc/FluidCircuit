@@ -1,4 +1,4 @@
-# Publishes the simulator to GitHub Pages. Does nothing until Pages is turned on:
+# Publishes the simulator to GitHub Pages after every change on main. In a fork it does nothing until Pages is turned on:
 # Settings > Pages > Source "GitHub Actions", then run this workflow once by hand.
 name: Publish to GitHub Pages
 on:

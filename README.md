@@ -1,5 +1,7 @@
 # FluidCircuit – circuit simulator for gases, vacuum and liquids
 
+**[Open FluidCircuit](https://janicsc.github.io/FluidCircuit/)** – free, in the browser, for desktop PCs.
+
 ![Load lock example: circuit, inspector and scope](docs/screenshot.png)
 
 An interactive simulator in the style of Falstad's circuit simulator, with one mode. Choose the substance; its
@@ -224,7 +226,7 @@ npm run typecheck
 ```
 
 GitHub runs the tests for every pull request (`.github/workflows/test.yml`). `.github/workflows/pages.yml`
-publishes `main` to GitHub Pages, once Pages is turned on for the repository.
+publishes `main` to GitHub Pages after every change.
 
 ## Sources and accuracy
 
