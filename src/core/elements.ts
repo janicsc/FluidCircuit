@@ -1,7 +1,8 @@
 /* Part types for gases, and the parts that work with gases and liquids (their liquid models: liquid.ts). */
 import { PATM, clamp, fmtBarG, fmtC, fmtNum, fmtP, fmtQ, fmtTime, timerText } from './format.ts';
 import { GASES, T0, colebrook, flowRegime, gasTube, gasTubeFwd, isoQ, kvQ, orificeC, slm, tubeC, type TubeFlow } from './gas-flow.ts';
-import type { Bend, BendSum, Ctx, CurvePoint, El, Gas, OnePort, Option, Param, PartType, Rows, TwoPort } from './types.ts';
+import { curveS } from './curves.ts';
+import type { Bend, BendSum, Ctx, El, Gas, OnePort, Option, Param, PartType, Rows, TwoPort } from './types.ts';
 
 // Outgassing rates after 1 h (Table X), mbar·l/(s·cm²), and decay exponent.
 export const MATERIALS: Record<string, Option & { q1h: number; a: number }> = {
@@ -208,38 +209,11 @@ TYPES.orifice = orifice;
 
 // Generic positive-displacement / momentum pump: Q = S·(p_in − p_out/K) + C_off·(p_in − p_out)
 function pumpQ(S: number, K: number, Coff: number, pin: number, pout: number) { return S * (pin - pout / K) + Coff * (pin - pout); }
-// Pumping speed curve from a datasheet: "p:S, p:S, …" (mbar : l/s). Returns sorted points or null (empty),
-// throws a readable error for bad input. Between points S is interpolated linearly over log p; outside it is held.
-export function parseCurve(str: string | undefined): CurvePoint[] | null {
-  const s = String(str || '').trim();
-  if (!s) return null;
-  // pairs separated by ';' or new lines (then a comma is a decimal comma), else by commas
-  const pts = s.split(/[;\n]/.test(s) ? /[;\n]/ : /,/).map(x => x.trim()).filter(Boolean).map(x => {
-    const m = /^([\d.]+(?:e[-+]?\d+)?)\s*:\s*([\d.]+(?:e[-+]?\d+)?)$/i.exec(x.replace(/,/g, '.'));
-    if (!m) throw new Error(`“${x}” is not a pair p:S`);
-    const p = +m[1], S = +m[2];
-    if (!(p > 0) || !(S >= 0)) throw new Error(`“${x}”: p must be > 0 and S ≥ 0`);
-    return [p, S] as CurvePoint;
-  }).sort((a, b) => a[0] - b[0]);
-  if (pts.length < 2) throw new Error('Enter at least two points p:S');
-  return pts;
-}
-export function curveS(e: El, p: number) {
-  if (e._cvKey !== e.curve) { e._cvKey = e.curve; try { e._cv = parseCurve(e.curve); } catch (_) { e._cv = null; } }
-  const c = e._cv;
-  if (!c) return e.S;
-  if (p <= c[0][0]) return c[0][1];
-  if (p >= c[c.length - 1][0]) return c[c.length - 1][1];
-  let i = 1; while (c[i][0] < p) i++;
-  const [p0, s0] = c[i - 1], [p1, s1] = c[i], f = Math.log(p / p0) / Math.log(p1 / p0);
-  return s0 + f * (s1 - s0);
-}
-
 TYPES.rotary = {
   only: 'gas', name: 'Backing pump', n: 2, key: 'r', toggle: 'on', pump: true,
-  params: [P('S', 'Pumping speed', 'l/s', 10), P('curve', 'Speed curve from datasheet (optional)', 'mbar:l/s', '', { type: 'curve' }),
+  params: [P('S', 'Pumping speed', 'l/s', 10), P('curve', 'Speed curve from datasheet (optional)', '', '', { type: 'curve', curve: 'speed' }),
     P('pult', 'Ultimate pressure', 'mbar', 2e-3), P('on', 'Running', '', true, { type: 'bool' })],
-  desc: 'Backing pump (rotary vane, scroll, screw, diaphragm). Q = S·(p_in − p_out/K₀) with K₀ = 1013 mbar/p_ult, so the speed falls off near the ultimate pressure. With a speed curve (pairs p:S from the datasheet, e.g. 1000:15, 100:17, 2:19, 0.1:14; with decimal commas separate the pairs by semicolons) S follows the curve instead of the constant value – dry pumps reach their nominal speed only between about 1 and 10 mbar. Inlet → outlet in drawing direction.',
+  desc: 'Backing pump (rotary vane, scroll, screw, diaphragm). Q = S·(p_in − p_out/K₀) with K₀ = 1013 mbar/p_ult, so the speed falls off near the ultimate pressure. With a speed curve (points from the datasheet) S follows the curve instead of the constant value – dry pumps reach their nominal speed only between about 1 and 10 mbar. Inlet → outlet in drawing direction.',
   flow(e, pin, pout) {
     return e.on ? pumpQ(e.curve ? curveS(e, pin) : e.S, PATM / e.pult, 1e-10, pin, pout) : 1e-9 * (pin - pout); // tiny back-conductance keeps the Jacobian regular
   },

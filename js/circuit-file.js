@@ -16,7 +16,7 @@
   // Wide on purpose: they only keep out values that stall the calculation, not unusual designs.
   const LENGTH = [1e-4, 1e4], TEMP = [-273.15, 5000];
   const RANGE = {
-    dmm: LENGTH, dia: [1e-4, 1e3], deq: LENGTH, d: LENGTH, dch: LENGTH, lmm: [1e-3, 1e6], lm: [1e-3, 1e5], Lch: [1e-3, 1e5], rough: [0, 100], eps: [0, 100],
+    dmm: LENGTH, dia: [1e-4, 1e3], deq: LENGTH, deq2: LENGTH, d: LENGTH, dch: LENGTH, lmm: [1e-3, 1e6], lm: [1e-3, 1e5], Lch: [1e-3, 1e5], rough: [0, 100], eps: [0, 100],
     T: TEMP, T0: TEMP, Tm: TEMP, target: [-273.15, 1e6], P: [0, 1e5], V: [1e-6, 1e9], p: [0, 1e7], p0: [0, 1e7], S: [1e-9, 1e7], K0: [1, 1e15], cd: [1e-3, 10],
     H0: [1e-3, 1e5], disp: [1e-3, 1e5], rpm: [1, 1e5], c: [0, 99], eta: [1, 100], UA: [1e-6, 1e5], UAi: [0, 1e5], load: [0, 1e6],
   };
@@ -28,15 +28,15 @@
     if (v === 0) return !NOT_ZERO.includes(k);
     return inRange(v, RANGE[k] || [1e-15, 1e12]);
   }
-  function curveOk(v) {
+  function curveOk(v, kind) {
     if (typeof v !== 'string' || v.length > 5000) return false;
-    try { return (parseCurve(v) || []).every(([p, S]) => p <= 1e7 && S <= 1e7); } catch (_) { return false; }
+    try { return (parseCurve(v, kind) || []).every(([p, S]) => p <= 1e7 && S <= 1e7); } catch (_) { return false; }
   }
   function paramOk(p, v) {
     switch (p.type) {
       case 'bool': return typeof v === 'boolean';
       case 'enum': return own(p.opts, v) || (!!p.optsL && own(p.optsL, v));
-      case 'curve': return curveOk(v);
+      case 'curve': return curveOk(v, p.curve);
       case 'bends': return typeof v === 'string' && v.length <= 1000 && !!parseBends(v);
       case 'optnum': return v === null || numOk(p.k, v);
       default: return numOk(p.k, v);

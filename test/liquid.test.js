@@ -92,4 +92,33 @@ const run = (s, T, dt) => { while (s.t < T - 1e-9) s.step(dt); };
   const r = channelHA(D, 2, Q, w), Pr = w.mu * w.cp / w.k, db = 0.023 * 20000 ** 0.8 * Pr ** 0.4;
   ok(Math.abs(r.Nu / db - 1) < 0.15, `Nu Gnielinski ${r.Nu.toFixed(0)} vs Dittus–Boelter ${db.toFixed(0)}`);
 }
+// Pump curve from a datasheet: points of flow over pressure
+{
+  const { parseCurve, readCurve, flowCurve, TYPES } = globalThis.VAC, LP = TYPES.lpump, close = (a, b, r = 1e-3) => Math.abs(a / b - 1) < r;
+  const err = s => { try { parseCurve(s, 'flow'); return ''; } catch (e) { return e.message; } };
+  const psi = parseCurve('psi:gpm; 10:1; 0:2', 'flow');
+  ok(psi[0][0] === 0 && close(psi[1][0], 0.689476) && close(psi[0][1], 7.570824), 'pump curve: units of the datasheet (psi, gpm), sorted');
+  ok(readCurve('psi:gpm; 10:1; 0:2', 'flow').xu === 'psi' && close(parseCurve('m:m³/h; 0:6; 10:0', 'flow')[1][0], 0.981), 'pump curve: units are kept, head in m of water');
+  ok(err('1:2') && err('1:2; 1:3') && err('0:0; 1:0') && err('foo:bar; 0:1; 1:0') && !err('0:4; 1:0'), `pump curve: readable errors ("${err('1:2; 1:3')}")`);
+  const cent = 'bar:l/min; 0.2:5; 0.6:4; 1:2.4; 1.4:0', c = flowCurve({ t: 'lpump', curve: cent });
+  let mono = true; for (let x = 0; x < 1.6; x += 0.001) if (c.q(x + 0.001) > c.q(x) + 1e-12) mono = false;
+  ok(mono && [[0.2, 5], [0.6, 4], [1, 2.4]].every(([x, q]) => close(c.q(x), q, 1e-9)) && c.q(0) === 5 && c.q(1.4) === 0, 'pump curve: passes through the points, falls without overshoot, held below the first point');
+  const g = flowCurve({ curve: '0:3; 4:2' }); // ends with flow: goes on straight, at most to twice the pressure
+  ok(close(g.q(6), 1) && g.end === 8 && flowCurve({ curve: '0:3; 4:3' }).end === 8, 'pump curve: goes on above the last point until the flow is 0');
+  // operating point against a Kv valve: curve and valve meet
+  const at = (e, fluid) => {
+    const s = sim([{ t: 'source', x1: 0, y1: 0, x2: 0, y2: 1, p: 1013.25 }, Object.assign({ t: 'lpump', x1: 0, y1: 0, x2: 1, y2: 0, on: true }, e),
+      { t: 'cvalve', x1: 1, y1: 0, x2: 2, y2: 0, spec: 'kv', Kv: 0.15, sw: false }, { t: 'source', x1: 2, y1: 0, x2: 2, y2: 1, p: 1013.25 }], fluid);
+    run(s, 5, 0.1); const p = s.elements[1]; return { Q: p._Q * 60, dp: s.nodeP(p, 1) - s.nodeP(p, 0), rho: s.fluid.rho, warn: p.warn, q2: s.elements[2]._Q * 60 };
+  };
+  for (const [name, e] of [['centrifugal', { kind: 'centrifugal', curve: cent }], ['gear', { kind: 'positive', curve: 'psi:l/min; 5:3.4; 30:3.1; 60:2.1' }], ['flow rising with pressure at first', { kind: 'positive', curve: '0.3:2.5; 0.6:2.54; 1.5:2.4; 3:0.2' }]]) {
+    const r = at(e), k = e.kind === 'positive' ? 1 : r.rho / 1000;
+    ok(close(r.Q, flowCurve({ curve: e.curve }).q(r.dp / k)) && close(r.Q, 0.15 * 1000 / 60 * Math.sqrt(r.dp * 1000 / r.rho), 2e-3) && close(r.q2, r.Q), `${name}: ${r.Q.toFixed(2)} l/min at ${r.dp.toFixed(2)} bar lies on the pump curve and the valve curve`);
+  }
+  const hi = at({ kind: 'positive', curve: '0:9; 0.1:8.9' });
+  ok(/last point of the pump curve/.test(hi.warn) && !/last point/.test(at({ kind: 'centrifugal', curve: cent }).warn || ''), 'a pump working above its last point is reported');
+  const w20 = { fluid: { rho: 998.2 } }, off = { t: 'lpump', kind: 'centrifugal', curve: cent, on: false };
+  ok(LP.flow({ kind: 'centrifugal', curve: cent, on: true }, 0, 2, w20) < 0 && LP.flow(off, 1, 0, w20) > 0 && Math.abs(LP.flow(off, 0, 0, w20)) < 1e-12, 'centrifugal pump with a curve: flow back above the shut-off pressure, passage when off');
+  ok(close(LP.flow({ kind: 'centrifugal', curve: cent, on: true }, 0, 0.6 * 1.2, { fluid: { rho: 1200 } }) * 60, 4), 'centrifugal pump: pressure of the curve grows with the density of the liquid');
+}
 process.exit(fails ? 1 : 0);
