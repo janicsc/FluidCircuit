@@ -16,6 +16,10 @@ precedence over default attribution texts that contain such a link. A plain "Gen
 
 - Check a pull request description or comment **before** sending it, because GitHub keeps earlier versions
   readable: `node tools/check-links.mjs text description.md`
+- In a cloud session, do not create a pull request through the API or `gh`: the GitHub access of cloud sessions
+  adds a session link to every new description, whatever its text is. Push the branch and give the maintainer a
+  link to create it, with `title` and `body` URL-encoded:
+  `https://github.com/janicsc/FluidCircuit/compare/main...BRANCH?expand=1&title=…&body=…`
 - Do not bypass the checks (`--no-verify`).
 
 ## Code
