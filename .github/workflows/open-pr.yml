@@ -8,6 +8,9 @@ on:
     branches: ['claude/**']
 permissions:
   contents: read
+concurrency:
+  group: open-pr-${{ github.ref }}
+  cancel-in-progress: true
 jobs:
   open:
     if: >-
@@ -17,16 +20,21 @@ jobs:
     permissions:
       contents: read
       pull-requests: write
+    outputs:
+      opened: ${{ steps.open.outputs.opened }}
     steps:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
           persist-credentials: false
-      - run: node tools/open-pr.mjs
+      - id: open
+        run: node tools/open-pr.mjs
         env:
           GH_TOKEN: ${{ github.token }}
           BRANCH: ${{ github.ref_name }}
-  # GitHub holds back the tests of pull requests that a workflow opened until someone approves them, so they run here
+  # GitHub holds back the tests of pull requests that a workflow opened until someone approves them, so they run here.
+  # After later pushes to the pull request test.yml runs by itself.
   tests:
     needs: open
+    if: needs.open.outputs.opened == 'true'
     uses: ./.github/workflows/test.yml

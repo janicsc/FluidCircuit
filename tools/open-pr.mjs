@@ -4,6 +4,7 @@
  * node tools/open-pr.mjs --dry-run   only shows title and description of the last commit
  * Needs the GitHub command line tool with GH_TOKEN, and BRANCH and GITHUB_REPOSITORY in the environment. */
 import { execFileSync } from 'node:child_process';
+import { appendFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { findLinks } from './check-links.mjs';
 
@@ -29,6 +30,7 @@ function main(dryRun) {
   const open = run('gh', 'pr', 'list', '--repo', repo, '--head', branch, '--state', 'open', '--json', 'url', '--jq', '.[].url');
   if (open) { console.log(`Already open: ${open}`); return 0; }
   console.log(run('gh', 'pr', 'create', '--repo', repo, '--base', 'main', '--head', branch, '--title', pr.title, '--body', pr.body));
+  if (process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, 'opened=true\n'); // open-pr.yml starts the tests
   return 0;
 }
 

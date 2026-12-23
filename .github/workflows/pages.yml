@@ -1,4 +1,5 @@
-# Publishes the simulator to GitHub Pages after every change on main. In a fork it does nothing until Pages is turned on:
+# Tests every change on main and publishes the simulator to GitHub Pages if the tests pass. The tests are left out if the
+# pull request was tested with exactly this content. In a fork it does nothing until Pages is turned on:
 # Settings > Pages > Source "GitHub Actions", then run this workflow once by hand.
 name: Publish to GitHub Pages
 on:
@@ -9,10 +10,34 @@ permissions:
   contents: read
 concurrency:
   group: pages
-  cancel-in-progress: false
+  cancel-in-progress: true # the newer change contains the older one
 jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      checks: read
+    outputs:
+      tested: ${{ steps.check.outputs.tested }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 2
+      - id: check
+        run: node tools/already-tested.mjs
+        env:
+          GH_TOKEN: ${{ github.token }}
+  tests:
+    needs: check
+    if: needs.check.outputs.tested != 'true'
+    uses: ./.github/workflows/test.yml
   publish:
-    if: github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || github.event.repository.has_pages)
+    needs: [check, tests]
+    if: >-
+      !cancelled() && needs.check.result == 'success'
+      && (needs.tests.result == 'success' || (needs.tests.result == 'skipped' && needs.check.outputs.tested == 'true'))
+      && github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || github.event.repository.has_pages)
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
