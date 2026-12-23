@@ -9,11 +9,11 @@
   const est = 'Estimated from the bore (C ≈ 0.1·d² l/(s·bar), b ≈ 0.3–0.45) – use the datasheet value.';
   const typ = 'Typical value – use the datasheet value.';
   const tube = (od, id, mat) => ['Tubing', `${mat} tube ${od} × ${id} mm`, 'pipe', { dmm: id, lm: 1, rough: 0.0015, ends: false, K: 0 }, 'Smooth plastic tube; set the length.'];
-  const pf = (od, bore, kind, f) => ['Fittings', `Push-in fitting ${kind}, tube ${od} mm`, 'cvalve',
+  const pf = (od, bore, kind, f) => ['Fittings & couplings', `Push-in fitting ${kind}, tube ${od} mm`, 'cvalve',
     { spec: 'iso', C: +(0.1 * bore * bore * f).toFixed(2), b: 0.4, sw: false, name: `Fitting ${od} mm` }, est];
   const sol = d => ['Valves', `Solenoid valve 2/2, orifice ${d} mm`, 'cvalve', { spec: 'iso', C: +(0.1 * d * d).toFixed(2), b: 0.3, open: false, name: 'Solenoid valve' }, est];
   const GAS = [
-    tube(4, 2.5, 'PU'), tube(6, 4, 'PU'), tube(8, 6, 'PA'), tube(10, 8, 'PA'), tube(12, 9, 'PU'),
+    tube(4, 2.5, 'PU'), tube(6, 4, 'PU'), tube(8, 6, 'PU / PA'), tube(10, 8, 'PA'), tube(12, 9, 'PU'),
     ['Tubing', 'PTFE tube 1/4" × 0.17" (6.35 × 4.35 mm)', 'pipe', { dmm: 4.35, lm: 1, rough: 0.0015, ends: false }, 'Smooth tube.'],
     ['Tubing', 'Stainless tube 1/4" × 0.035" (6.35 × 4.57 mm)', 'pipe', { dmm: 4.57, lm: 1, rough: 0.0015, ends: false }, 'Drawn, electropolished.'],
     ['Vacuum lines', 'KF16 smooth tube (ID 16 mm)', 'pipe', { dmm: 16, lm: 0.5, rough: 0.0015, ends: true }, ''],
@@ -25,8 +25,8 @@
     pf(4, 2.5, 'straight', 1), pf(4, 2.5, 'elbow', 0.7), pf(6, 4, 'straight', 1), pf(6, 4, 'elbow', 0.7),
     pf(8, 5.5, 'straight', 1), pf(8, 5.5, 'elbow', 0.7), pf(10, 7, 'straight', 1), pf(12, 9, 'straight', 1),
     sol(1), sol(1.6), sol(2.5), sol(4),
-    ['Valves', 'Soft-pump orifice ⌀0.5 mm', 'orifice', { dia: 0.5 }, ''],
-    ['Valves', 'Soft-pump orifice ⌀1 mm', 'orifice', { dia: 1 }, ''],
+    ['Fittings & couplings', 'Soft-pump orifice ⌀0.5 mm', 'orifice', { dia: 0.5 }, ''],
+    ['Fittings & couplings', 'Soft-pump orifice ⌀1 mm', 'orifice', { dia: 1 }, ''],
     ['Valves', 'Angle valve KF16', 'valve', { dmm: 16, lmm: 60, K: 0.5, angle: true, open: false }, typ],
     ['Valves', 'Angle valve KF25', 'valve', { dmm: 25, lmm: 80, K: 0.5, angle: true, open: false }, typ],
     ['Valves', 'Angle valve KF40', 'valve', { dmm: 40, lmm: 100, K: 0.5, angle: true, open: false }, typ],
@@ -46,17 +46,17 @@
     ['Supplies', 'Compressed air 7 bar(a)', 'source', { p: 7000, name: 'Compressed air' }, ''],
   ];
 
-  const qc = (dn, kv) => ['Couplings & fittings', `Quick coupling DN${dn}, valved (Kv ≈ ${kv})`, 'cvalve', { spec: 'kv', sw: false, Kv: kv, name: `Coupling DN${dn}` }, 'Typical for valved (non-spill) couplings; non-valved ones have 2–3× higher Kv. Use the datasheet value.'];
-  const fk = (n, K) => ['Couplings & fittings', n, 'cvalve', { spec: 'K', sw: false, K, d: 8, name: n }, 'Loss coefficient (Crane TP-410 / Idelchik); set the bore d.'];
+  const qc = (dn, kv) => ['Fittings & couplings', `Quick coupling DN${dn}, valved (Kv ≈ ${kv})`, 'cvalve', { spec: 'kv', sw: false, Kv: kv, name: `Coupling DN${dn}` }, 'Typical for valved (non-spill) couplings; non-valved ones have 2–3× higher Kv. Use the datasheet value.'];
+  const fk = (n, K) => ['Fittings & couplings', n, 'cvalve', { spec: 'K', sw: false, K, d: 8, name: n }, 'Loss coefficient (Crane TP-410 / Idelchik); set the bore d.'];
   const LIQ = [
-    tube(8, 6, 'PU'), tube(12, 10, 'PA'), tube(16, 13, 'PU'),
+    tube(12, 10, 'PA'), tube(16, 13, 'PU'),
     ['Tubing', 'EPDM hose 1/2" (ID 13 mm)', 'pipe', { dmm: 13, lm: 1, K: 0, ends: false, rough: 0.005 }, ''],
     ['Tubing', 'Stainless tube 3/8" × 0.035" (ID 7.75 mm)', 'pipe', { dmm: 7.75, lm: 1, K: 0, ends: false, rough: 0.0015 }, ''],
     ['Tubing', 'Drilled cooling channel ⌀6 mm', 'pipe', { dmm: 6, lm: 0.5, K: 0, ends: false, rough: 0.02 }, 'Drilled: roughness ≈ 0.01–0.05 mm; add K ≈ 1.2 per 90° drilled corner.'],
     qc(2.5, 0.12), qc(5, 0.5), qc(7.2, 1.2), qc(10, 2.4), qc(13, 4.5),
     fk('Elbow 90°, push-in', 1.2), fk('Elbow 90°, bend r/d = 1.5', 0.4), fk('Tee, flow through run', 0.4),
     fk('Tee, flow through branch', 1.3), fk('Drilled 90° corner (blind holes)', 1.2), fk('Entrance (sharp)', 0.5), fk('Exit into manifold', 1.0),
-    ['Couplings & fittings', 'Filter / strainer (clean, Kv ≈ 2)', 'cvalve', { spec: 'kv', sw: false, Kv: 2, name: 'Filter' }, typ],
+    ['Fittings & couplings', 'Filter / strainer (clean, Kv ≈ 2)', 'cvalve', { spec: 'kv', sw: false, Kv: 2, name: 'Filter' }, typ],
     ['Valves', 'Ball valve 1/4", full bore (Kv ≈ 3)', 'cvalve', { spec: 'kv', Kv: 3, pos: 100, name: 'Ball valve' }, typ],
     ['Valves', 'Ball valve 1/2", full bore (Kv ≈ 10)', 'cvalve', { spec: 'kv', Kv: 10, pos: 100, name: 'Ball valve' }, typ],
     ['Valves', 'Needle / balancing valve (Kv ≈ 0.3)', 'cvalve', { spec: 'kv', Kv: 0.3, pos: 50, name: 'Balancing valve' }, typ],
