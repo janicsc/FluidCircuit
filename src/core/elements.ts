@@ -394,8 +394,8 @@ TYPES.source = {
 
 TYPES.leak = {
   only: 'gas', name: 'Leak', n: 1, key: 'l',
-  params: [P('QL', 'Leak rate (to atmosphere)', 'mbar·l/s', 1e-6)],
-  desc: 'Leak to atmosphere: Q = Q_L·(1 − p/1013 mbar).',
+  params: [P('QL', 'Leak rate (to atmosphere)', 'mbar·l/s', 1e-6, { hint: 'At 1 bar pressure difference. From a pressure test: volume × pressure change ÷ time, e.g. 2 l × 10 mbar ÷ 60 s = 0.33 mbar·l/s. You can also type e.g. “20 ml/min”. For a hole of known size use an orifice.' })],
+  desc: 'Leak to or from the atmosphere, proportional to the pressure difference: Q = Q_L·(1 − p/1013 mbar).',
   flow(e, p) { return -e.QL * (1 - p / PATM); },
   label(e) { return fmtQ(e.QL); },
 };

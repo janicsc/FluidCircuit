@@ -1030,6 +1030,13 @@ const KV = {
     ok(/W\/K/.test(await p.textContent('#info')) && await p.locator('#tools [data-id="select"].on').count() === 1 && await p.evaluate(() => vacsim.sim.elements.length) === box[2], 'a click on a part while placing selects it');
     await place('lflow', 40, 40, 46, 40);
     ok(/belongs in the line/.test(await p.evaluate(() => vacsim.sim.elements.at(-1).warn)), 'a flow meter beside the line is explained');
+    // words from electrical engineering find the matching part
+    for (const [q, id] of [['resistor', 'pipe'], ['diode', 'check'], ['ammeter', 'lflow'], ['voltmeter', 'gauge'], ['ground', 'return'], ['current source', 'lgear']]) {
+      await p.fill('#p-q', q); await p.waitForTimeout(60);
+      ok(await p.isVisible(`#tools [data-id="${id}"]`), `“${q}” finds ${id}`);
+    }
+    await p.fill('#p-q', '');
+    ok(await p.evaluate(() => { const e = vacsim.sim.elements.find(x => x.t === 'lpart'); return !e || !e._n || Math.abs(e._Q) > 1e-7 || /keeps heating up/.test(e.warn); }), 'a heated part without flow is explained');
     // cylinder with 5/2 valve: moves, shows its stroke in mm, a click on the valve box switches it
     await p.evaluate(() => { [...document.querySelectorAll('#m-ex button')].find(b => b.textContent.startsWith('Pneumatic cylinder')).click(); });
     await p.waitForTimeout(300);

@@ -947,8 +947,8 @@
     name: "Leak",
     n: 1,
     key: "l",
-    params: [P("QL", "Leak rate (to atmosphere)", "mbar·l/s", 1e-6)],
-    desc: "Leak to atmosphere: Q = Q_L·(1 − p/1013 mbar).",
+    params: [P("QL", "Leak rate (to atmosphere)", "mbar·l/s", 1e-6, { hint: "At 1 bar pressure difference. From a pressure test: volume × pressure change ÷ time, e.g. 2 l × 10 mbar ÷ 60 s = 0.33 mbar·l/s. You can also type e.g. “20 ml/min”. For a hole of known size use an orifice." })],
+    desc: "Leak to or from the atmosphere, proportional to the pressure difference: Q = Q_L·(1 − p/1013 mbar).",
     flow(e, p) {
       return -e.QL * (1 - p / PATM);
     },
@@ -1561,6 +1561,7 @@
         ["Coolant in → out", fmtT(e._Tin) + " → " + fmtT(e._Tout)],
         ["h (channel)", fmtNum(ht.h) + " W/(m²·K)"],
         ["UA", fmtNum(e._UA || 0) + " W/K"],
+        ["Thermal resistance to coolant", e._UA ? fmtNum(1 / e._UA) + " K/W" : "—"],
         ["Time constant m·c/UA", e._UA ? fmtNum(e.m * (SOLIDS[e.mat] || SOLIDS.al).c / e._UA) + " s" : "—"]
       ].concat(tubeInfo2(Q, pa, pb, e.dch / 1e3, fl));
     }
@@ -1649,6 +1650,7 @@
         const pv = pvAt(bi), T = nodes[bi].T, tb = u2.sat ? tsat(sim.sub, bara(bi)) : NaN;
         w.push(!isFinite(pv) ? `above the critical temperature (${fmtNum(u2.d.Tc)} °C) there is no liquid – not calculated` : `would boil here: pressure ${fmtBar(Math.max(bara(bi), 0))} abs is below the vapour pressure ${fmtBar(pv)} abs at ${fmtT(T)}${isFinite(tb) ? ` (boils at ${fmtT(tb)})` : ""}; ${ends.loop(e) ? "evaporation is not calculated in a closed loop" : "no evaporation is calculated for this substance or state setting"}`);
       } else if (e.t === "lpump" && e.on && !free(e) && (bara(e._n[0]) - pvAt(e._n[0])) * 1e5 / (fl.rho * 9.81) < 2) w.push("NPSH available < 2 m – cavitation risk");
+      if (e.t === "lpart" && e.P > 0 && !(Math.abs(e._Q || 0) > 1e-7)) w.push("no flow through this part, so it keeps heating up");
       const cw = e.t === "lpump" && curveWarn(e, nodes[e._n[1]].p - nodes[e._n[0]].p, fl.rho);
       if (cw) w.push(cw);
       if (u2.sat && e._n.some((i) => nodes[i].T < u2.d.Tt)) w.push(`below the freezing point (${fmtNum(u2.d.Tt)} °C) – solid state is not calculated`);
