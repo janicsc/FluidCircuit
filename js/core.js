@@ -227,6 +227,118 @@
   var slmOf = (Q, ctx) => Q * 60 / 1013 * T0 / (ctx && ctx.gas && ctx.gas.T || T0);
   var METER_C = 1e7;
 
+  // src/core/curves.ts
+  var u = (f, name = "") => ({ f, name });
+  var CURVES = {
+    speed: {
+      xName: "Inlet pressure",
+      yName: "Pumping speed",
+      pair: "p:S",
+      def: ["mbar", "l/s"],
+      x: { mbar: u(1), hPa: u(1), Pa: u(0.01), Torr: u(1.333224) },
+      y: { "l/s": u(1), "m³/h": u(1 / 3.6), "l/min": u(1 / 60), cfm: u(0.4719474) }
+    },
+    // m: head of water with 1000 kg/m³, see lpump
+    flow: {
+      xName: "Pressure",
+      yName: "Flow",
+      pair: "p:Q",
+      def: ["bar", "l/min"],
+      x: { bar: u(1), kPa: u(0.01), MPa: u(10), psi: u(0.06894757), m: u(0.0981, "m (head)") },
+      y: { "l/min": u(1), "l/s": u(60), "m³/h": u(1e3 / 60), gpm: u(3.785412, "gpm (US)") }
+    }
+  };
+  function readCurve(str, kind) {
+    const K = CURVES[kind], s = String(str || "").trim();
+    if (!s) return null;
+    const items = s.split(/[;\n]/.test(s) ? /[;\n]/ : /,/).map((x) => x.trim()).filter(Boolean);
+    let [xu, yu] = K.def;
+    const head = /^([^\d.:\s][^:]*):(.+)$/.exec(items[0]);
+    if (head && Object.hasOwn(K.x, head[1].trim()) && Object.hasOwn(K.y, head[2].trim())) {
+      xu = head[1].trim();
+      yu = head[2].trim();
+      items.shift();
+    }
+    const liq = kind === "flow";
+    const pts = items.map((x) => {
+      const m = /^([\d.]+(?:e[-+]?\d+)?)\s*:\s*([\d.]+(?:e[-+]?\d+)?)$/i.exec(x.replace(/,/g, "."));
+      if (!m) throw new Error(`“${x}” is not a pair ${K.pair}`);
+      const p = +m[1], q = +m[2];
+      if (!(liq ? p >= 0 : p > 0) || !(q >= 0)) throw new Error(liq ? `“${x}”: pressure and flow must not be negative` : `“${x}”: p must be > 0 and S ≥ 0`);
+      return [p, q];
+    }).sort((a, b) => a[0] - b[0]);
+    if (pts.length < 2) throw new Error(`Enter at least two points ${K.pair}`);
+    if (liq) {
+      const i = pts.findIndex((p, k) => k > 0 && p[0] === pts[k - 1][0]);
+      if (i > 0) throw new Error(`Two points at the pressure ${pts[i][0]}`);
+      if (!pts.some((p) => p[1] > 0)) throw new Error("The flow must be above 0 at one point");
+    }
+    return { xu, yu, pts };
+  }
+  function parseCurve(str, kind = "speed") {
+    const c = readCurve(str, kind);
+    if (!c) return null;
+    const fx = CURVES[kind].x[c.xu].f, fy = CURVES[kind].y[c.yu].f;
+    return c.pts.map(([p, q]) => [p * fx, q * fy]);
+  }
+  function curveText(xu, yu, pts) {
+    return [`${xu}:${yu}`, ...pts.map(([p, q]) => `${p}:${q}`)].join("; ");
+  }
+  var cached = (e, kind) => {
+    if (e._cvKey !== e.curve) {
+      e._cvKey = e.curve;
+      e._fc = null;
+      try {
+        e._cv = parseCurve(e.curve, kind);
+      } catch (_) {
+        e._cv = null;
+      }
+    }
+    return e._cv;
+  };
+  function curveS(e, p) {
+    const c = cached(e, "speed");
+    if (!c) return e.S;
+    if (p <= c[0][0]) return c[0][1];
+    if (p >= c[c.length - 1][0]) return c[c.length - 1][1];
+    let i = 1;
+    while (c[i][0] < p) i++;
+    const [p0, s0] = c[i - 1], [p1, s1] = c[i], f = Math.log(p / p0) / Math.log(p1 / p0);
+    return s0 + f * (s1 - s0);
+  }
+  function flowCurve(e) {
+    const c = cached(e, "flow");
+    if (!c) return null;
+    if (e._fc) return e._fc;
+    const n = c.length, h = [], d = [], m = new Array(n).fill(0);
+    for (let i = 0; i < n - 1; i++) {
+      h.push(c[i + 1][0] - c[i][0]);
+      d.push((c[i + 1][1] - c[i][1]) / h[i]);
+    }
+    for (let i = 1; i < n - 1; i++) if (d[i - 1] * d[i] > 0) {
+      const a = 2 * h[i] + h[i - 1], b = h[i] + 2 * h[i - 1];
+      m[i] = (a + b) / (a / d[i - 1] + b / d[i]);
+    }
+    const edge = (h0, h1, d0, d1) => {
+      const s = ((2 * h0 + h1) * d0 - h0 * d1) / (h0 + h1);
+      return s * d0 <= 0 ? 0 : d0 * d1 <= 0 && Math.abs(s) > 3 * Math.abs(d0) ? 3 * d0 : s;
+    };
+    m[0] = n > 2 ? edge(h[0], h[1], d[0], d[1]) : d[0];
+    m[n - 1] = n > 2 ? edge(h[n - 2], h[n - 3], d[n - 2], d[n - 3]) : d[0];
+    const [x0, q0] = c[0], last = c[n - 1], [xn, qn] = last;
+    const end = qn > 0 ? xn + Math.min(m[n - 1] < 0 ? -qn / m[n - 1] : Infinity, xn) : xn;
+    const q = (x) => {
+      if (x <= x0) return q0;
+      if (x >= end) return 0;
+      if (x >= xn) return qn * (end - x) / (end - xn);
+      let i = 0;
+      while (c[i + 1][0] < x) i++;
+      const t = (x - c[i][0]) / h[i], s = 1 - t;
+      return s * s * ((1 + 2 * t) * c[i][1] + t * h[i] * m[i]) + t * t * ((1 + 2 * s) * c[i + 1][1] - s * h[i] * m[i + 1]);
+    };
+    return e._fc = { q, end, max: Math.max(...c.map((p) => p[1])), last };
+  }
+
   // src/core/elements.ts
   var MATERIALS = {
     ss: { name: "Stainless steel", q1h: 9e-8, a: 0.9 },
@@ -503,37 +615,6 @@
   function pumpQ(S2, K, Coff, pin, pout) {
     return S2 * (pin - pout / K) + Coff * (pin - pout);
   }
-  function parseCurve(str) {
-    const s = String(str || "").trim();
-    if (!s) return null;
-    const pts = s.split(/[;\n]/.test(s) ? /[;\n]/ : /,/).map((x) => x.trim()).filter(Boolean).map((x) => {
-      const m = /^([\d.]+(?:e[-+]?\d+)?)\s*:\s*([\d.]+(?:e[-+]?\d+)?)$/i.exec(x.replace(/,/g, "."));
-      if (!m) throw new Error(`“${x}” is not a pair p:S`);
-      const p = +m[1], S2 = +m[2];
-      if (!(p > 0) || !(S2 >= 0)) throw new Error(`“${x}”: p must be > 0 and S ≥ 0`);
-      return [p, S2];
-    }).sort((a, b) => a[0] - b[0]);
-    if (pts.length < 2) throw new Error("Enter at least two points p:S");
-    return pts;
-  }
-  function curveS(e, p) {
-    if (e._cvKey !== e.curve) {
-      e._cvKey = e.curve;
-      try {
-        e._cv = parseCurve(e.curve);
-      } catch (_) {
-        e._cv = null;
-      }
-    }
-    const c = e._cv;
-    if (!c) return e.S;
-    if (p <= c[0][0]) return c[0][1];
-    if (p >= c[c.length - 1][0]) return c[c.length - 1][1];
-    let i = 1;
-    while (c[i][0] < p) i++;
-    const [p0, s0] = c[i - 1], [p1, s1] = c[i], f = Math.log(p / p0) / Math.log(p1 / p0);
-    return s0 + f * (s1 - s0);
-  }
   TYPES.rotary = {
     only: "gas",
     name: "Backing pump",
@@ -543,11 +624,11 @@
     pump: true,
     params: [
       P("S", "Pumping speed", "l/s", 10),
-      P("curve", "Speed curve from datasheet (optional)", "mbar:l/s", "", { type: "curve" }),
+      P("curve", "Speed curve from datasheet (optional)", "", "", { type: "curve", curve: "speed" }),
       P("pult", "Ultimate pressure", "mbar", 2e-3),
       P("on", "Running", "", true, { type: "bool" })
     ],
-    desc: "Backing pump (rotary vane, scroll, screw, diaphragm). Q = S·(p_in − p_out/K₀) with K₀ = 1013 mbar/p_ult, so the speed falls off near the ultimate pressure. With a speed curve (pairs p:S from the datasheet, e.g. 1000:15, 100:17, 2:19, 0.1:14; with decimal commas separate the pairs by semicolons) S follows the curve instead of the constant value – dry pumps reach their nominal speed only between about 1 and 10 mbar. Inlet → outlet in drawing direction.",
+    desc: "Backing pump (rotary vane, scroll, screw, diaphragm). Q = S·(p_in − p_out/K₀) with K₀ = 1013 mbar/p_ult, so the speed falls off near the ultimate pressure. With a speed curve (points from the datasheet) S follows the curve instead of the constant value – dry pumps reach their nominal speed only between about 1 and 10 mbar. Inlet → outlet in drawing direction.",
     flow(e, pin, pout) {
       return e.on ? pumpQ(e.curve ? curveS(e, pin) : e.S, PATM / e.pult, 1e-10, pin, pout) : 1e-9 * (pin - pout);
     },
@@ -1010,19 +1091,19 @@
     return [i, f - i];
   }
   function psat(key, T) {
-    const u = SUBSTANCES[key], s = u && u.sat;
-    if (!s || T < u.d.Tt - 1e-6 || T > u.d.Tc) return NaN;
+    const u2 = SUBSTANCES[key], s = u2 && u2.sat;
+    if (!s || T < u2.d.Tt - 1e-6 || T > u2.d.Tc) return NaN;
     const [i, f] = satPos(s, T), l = Math.log, n = s.p.length;
     if (i === n - 2 && f > 1) {
-      const w = (1 / (T + K0) - 1 / (s.T[n - 1] + K0)) / (1 / (u.d.Tc + K0) - 1 / (s.T[n - 1] + K0));
-      return Math.exp(l(s.p[n - 1]) + w * l(u.d.pc / s.p[n - 1]));
+      const w = (1 / (T + K0) - 1 / (s.T[n - 1] + K0)) / (1 / (u2.d.Tc + K0) - 1 / (s.T[n - 1] + K0));
+      return Math.exp(l(s.p[n - 1]) + w * l(u2.d.pc / s.p[n - 1]));
     }
     return Math.exp(l(s.p[i]) + f * l(s.p[i + 1] / s.p[i]));
   }
   function tsat(key, p) {
-    const u = SUBSTANCES[key];
-    if (!u || !u.sat || !(p >= u.d.pt) || p > u.d.pc) return NaN;
-    let lo = u.d.Tt, hi = u.d.Tc;
+    const u2 = SUBSTANCES[key];
+    if (!u2 || !u2.sat || !(p >= u2.d.pt) || p > u2.d.pc) return NaN;
+    let lo = u2.d.Tt, hi = u2.d.Tc;
     for (let i = 0; i < 60; i++) {
       const m = (lo + hi) / 2;
       if (psat(key, m) < p) lo = m;
@@ -1036,32 +1117,32 @@
   };
   var hvap = (key, T) => satProp(key, "hv", T) - satProp(key, "hl", T);
   function stateAt(key, p, T) {
-    const u = SUBSTANCES[key];
-    if (!u.gas) return "liquid";
-    if (!u.sat || T >= u.d.Tc) return "gas";
-    if (T < u.d.Tt) return p > u.d.pt ? "solid" : "gas";
+    const u2 = SUBSTANCES[key];
+    if (!u2.gas) return "liquid";
+    if (!u2.sat || T >= u2.d.Tc) return "gas";
+    if (T < u2.d.Tt) return p > u2.d.pt ? "solid" : "gas";
     return p >= psat(key, T) ? "liquid" : "gas";
   }
   function liquidAt(key, T, custom) {
-    const u = SUBSTANCES[key];
-    if (u.custom) return Object.assign({ name: u.name }, CUSTOM, custom);
-    if (u.fluid) return u.fluid;
-    if (!u.sat) return Object.assign({ name: u.name }, CUSTOM);
-    const t = Math.min(Math.max(T, u.sat.T[0]), u.sat.T[u.sat.T.length - 1]);
-    return { name: u.name, rho: satProp(key, "rl", t), mu: satProp(key, "ml", t), cp: satProp(key, "cl", t), k: satProp(key, "kl", t), pv: psat(key, t) };
+    const u2 = SUBSTANCES[key];
+    if (u2.custom) return Object.assign({ name: u2.name }, CUSTOM, custom);
+    if (u2.fluid) return u2.fluid;
+    if (!u2.sat) return Object.assign({ name: u2.name }, CUSTOM);
+    const t = Math.min(Math.max(T, u2.sat.T[0]), u2.sat.T[u2.sat.T.length - 1]);
+    return { name: u2.name, rho: satProp(key, "rl", t), mu: satProp(key, "ml", t), cp: satProp(key, "cl", t), k: satProp(key, "kl", t), pv: psat(key, t) };
   }
   function gasAt(key, T) {
-    const u = SUBSTANCES[key], g = u.gas;
+    const u2 = SUBSTANCES[key], g = u2.gas;
     if (!g || T == null || T === 20) return g;
-    const r = muAt(u.d, T) / muAt(u.d, 20), sq = Math.sqrt((T + K0) / T20);
+    const r = muAt(u2.d, T) / muAt(u2.d, 20), sq = Math.sqrt((T + K0) / T20);
     return Object.assign({}, g, { T: T + K0, mu: 182e-7 / g.lam * r, mol: g.mol * sq, lam: g.lam / r, lamO: g.lam * sq });
   }
   var cools = (e) => !!TYPES[e.t] && TYPES[e.t].only === "phase";
   var canPhase = (key, sel) => !!(SUBSTANCES[key].d && SUBSTANCES[key].d.ph) && (sel || "auto") === "auto";
   function circuitPhase(key, sel, elements, Tamb) {
-    const u = SUBSTANCES[key];
-    if (!u.gas) return { phase: "liquid" };
-    if (!u.sat) return { phase: "gas" };
+    const u2 = SUBSTANCES[key];
+    if (!u2.gas) return { phase: "liquid" };
+    if (!u2.sat) return { phase: "gas" };
     const st = [];
     for (const e of elements) {
       const p = e.t === "source" ? e.p : e.t === "chamber" ? e.p0 : null;
@@ -1258,9 +1339,9 @@
       return opening(e) * (e.spec === "K" ? tubeFlow(pa, pb, e.d / 1e3, e.d / 1e3, e.K, 0, fl) : e.spec === "dia" ? tubeFlow(pa, pb, e.deq / 1e3, e.deq / 1e3, diaK(e), 0, fl) : kvFlow(pa, pb, kvOf(e), fl));
     },
     info(e, pa, pb) {
-      const K = diaK(e), kv = (x) => +x.toPrecision(3) + " m³/h";
+      const K = diaK(e), kv2 = (x) => +x.toPrecision(3) + " m³/h";
       return [["State", e.open ? "open" : "closed"], ["Δp", fmtBar(Math.abs(pa - pb))]].concat(
-        e.spec === "dia" ? [["Loss coefficient K", K.toFixed(2)], ["Estimated Kv", kv(kvD(e.deq, K))]] : e.spec === "iso" ? [["Estimated Kv", kv(kvOf(e)) + " (from C)"]] : []
+        e.spec === "dia" ? [["Loss coefficient K", K.toFixed(2)], ["Estimated Kv", kv2(kvD(e.deq, K))]] : e.spec === "iso" ? [["Estimated Kv", kv2(kvOf(e)) + " (from C)"]] : []
       );
     }
   };
@@ -1271,6 +1352,11 @@
     if (p.k === "deq") p.hintL = "Narrowest diameter anywhere in the flow path, in mm. If it is no narrower than the hose, use “Loss coefficient K” instead: this estimate would count an inlet and exit loss that do not occur.";
   }
   var PUMPS = { centrifugal: { name: "Centrifugal (head curve)" }, positive: { name: "Positive displacement (gear)" } };
+  var curveRho = (e, fl) => e.kind === "positive" ? 1 : fl.rho / 1e3;
+  function curveWarn(e, rise, rho) {
+    const c = e.on ? flowCurve(e) : null;
+    return c && c.last[1] > 0 && rise / curveRho(e, { rho }) > c.last[0] * 1.001 ? "pressure above the last point of the pump curve – flow estimated" : "";
+  }
   TYPES.lpump = {
     only: "liquid",
     name: "Pump (liquid)",
@@ -1280,26 +1366,29 @@
     pump: true,
     params: [
       P("kind", "Type", "", "centrifugal", { type: "enum", opts: PUMPS }),
+      P("curve", "Pump curve from datasheet (optional)", "", "", { type: "curve", curve: "flow" }),
       P("H0", "Shut-off head", "m", 30),
       P("Qmax", "Max. flow (zero head)", "l/min", 40),
       P("Qset", "Flow (positive displacement)", "l/min", 10),
       P("prelief", "Relief valve opens at Δp (positive displacement)", "bar", 6),
       P("on", "Running", "", true, { type: "bool" })
     ],
-    desc: "Centrifugal pump: Δp = ρ·g·H₀·(1 − (Q/Q_max)²). Positive displacement: constant flow up to the relief pressure. Drawn from inlet to outlet; click to switch.",
+    desc: "Centrifugal pump: Δp = ρ·g·H₀·(1 − (Q/Q_max)²). Positive displacement: constant flow up to the relief pressure. With a pump curve (points of flow over pressure from the datasheet) the flow follows the curve instead. Drawn from inlet to outlet; click to switch.",
     flow(e, pin, pout, ctx) {
-      const fl = fluidOf(ctx), rise = pout - pin;
+      const fl = fluidOf(ctx), rise = pout - pin, c = flowCurve(e);
+      if (c && (e.kind === "positive" || e.on && rise < c.end * curveRho(e, fl))) return (e.on ? c.q(rise / curveRho(e, fl)) / 60 : 0) + 1e-7 * (pin - pout);
       if (e.kind === "positive") {
         if (!e.on) return 1e-7 * (pin - pout);
         return e.Qset / 60 * clamp((1.1 * e.prelief - rise) / (0.1 * e.prelief), 0, 1) + 1e-7 * (pin - pout);
       }
-      const dp0 = fl.rho * 9.81 * e.H0 / 1e5, eps = 2e-3;
+      const dp0 = c ? c.end * curveRho(e, fl) : fl.rho * 9.81 * e.H0 / 1e5, eps = 2e-3;
       const r = e.on ? 1 - rise / dp0 : -rise / dp0;
       const q = r >= 0 ? (-eps + Math.sqrt(eps * eps + 4 * r)) / 2 : -(-eps + Math.sqrt(eps * eps - 4 * r)) / 2;
-      return q * e.Qmax / 60;
+      return q * (c ? c.max : e.Qmax) / 60 + (c ? 1e-7 * (pin - pout) : 0);
     },
     label(e) {
-      return e.kind === "positive" ? `${fmtNum(e.Qset)} l/min` : `${fmtNum(e.H0)} m · ${fmtNum(e.Qmax)} l/min`;
+      const c = flowCurve(e);
+      return c ? `Q(p) ≤ ${fmtNum(c.max)} l/min` : e.kind === "positive" ? `${fmtNum(e.Qset)} l/min` : `${fmtNum(e.H0)} m · ${fmtNum(e.Qmax)} l/min`;
     },
     info(e, pin, pout, Q, ctx) {
       const fl = fluidOf(ctx), rise = pout - pin;
@@ -1405,7 +1494,7 @@
   };
   function liquidThermal(sim, dt) {
     const fl = sim.fluid;
-    const nodes = sim.net.nodes, n = nodes.length, els = sim.elements;
+    const nodes = sim.net.nodes, n = nodes.length, els = sim.parts;
     for (const e of els) if (e.t === "lpart") {
       if (e.T == null) e.T = e.T0;
       const md = Math.abs(e._Q || 0) * 1e-3 * fl.rho;
@@ -1448,17 +1537,19 @@
       }
       if (md < 1e-7) break;
     }
-    const u = SUBSTANCES[sim.sub], bara = (i) => nodes[i].p + 1.01325;
-    const pvAt = (i) => !u.sat ? fl.pv || 0 : nodes[i].T >= u.d.Tc ? Infinity : psat(sim.sub, Math.max(nodes[i].T, u.d.Tt));
-    sim.boils = !!u.sat && nodes.some((x, i) => x.conn && x.T < u.d.Tc && bara(i) < pvAt(i) * (1 - 1e-9) && els.some((e) => e._n && !e._off && e.t !== "wire" && e._n.includes(i)));
+    const u2 = SUBSTANCES[sim.sub], bara = (i) => nodes[i].p + 1.01325;
+    const pvAt = (i) => !u2.sat ? fl.pv || 0 : nodes[i].T >= u2.d.Tc ? Infinity : psat(sim.sub, Math.max(nodes[i].T, u2.d.Tt));
+    sim.boils = !!u2.sat && nodes.some((x, i) => x.conn && x.T < u2.d.Tc && bara(i) < pvAt(i) * (1 - 1e-9) && els.some((e) => e._n && !e._off && e.t !== "wire" && e._n.includes(i)));
     for (const e of els) {
       if (e.t === "wire" || e._off || !e._n) continue;
       const w = [], bi = e._n.find((i) => bara(i) < pvAt(i));
       if (bi != null) {
-        const pv = pvAt(bi), T = nodes[bi].T, tb = u.sat ? tsat(sim.sub, bara(bi)) : NaN;
-        w.push(!isFinite(pv) ? `above the critical temperature (${fmtNum(u.d.Tc)} °C) there is no liquid – not calculated` : `would boil here: pressure ${fmtBar(Math.max(bara(bi), 0))} abs is below the vapour pressure ${fmtBar(pv)} abs at ${fmtT(T)}${isFinite(tb) ? ` (boils at ${fmtT(tb)})` : ""}; no evaporation is calculated for this substance or state setting`);
+        const pv = pvAt(bi), T = nodes[bi].T, tb = u2.sat ? tsat(sim.sub, bara(bi)) : NaN;
+        w.push(!isFinite(pv) ? `above the critical temperature (${fmtNum(u2.d.Tc)} °C) there is no liquid – not calculated` : `would boil here: pressure ${fmtBar(Math.max(bara(bi), 0))} abs is below the vapour pressure ${fmtBar(pv)} abs at ${fmtT(T)}${isFinite(tb) ? ` (boils at ${fmtT(tb)})` : ""}; no evaporation is calculated for this substance or state setting`);
       } else if (e.t === "lpump" && e.on && (bara(e._n[0]) - pvAt(e._n[0])) * 1e5 / (fl.rho * 9.81) < 2) w.push("NPSH available < 2 m – cavitation risk");
-      if (u.sat && e._n.some((i) => nodes[i].T < u.d.Tt)) w.push(`below the freezing point (${fmtNum(u.d.Tt)} °C) – solid state is not calculated`);
+      const cw = e.t === "lpump" && curveWarn(e, nodes[e._n[1]].p - nodes[e._n[0]].p, fl.rho);
+      if (cw) w.push(cw);
+      if (u2.sat && e._n.some((i) => nodes[i].T < u2.d.Tt)) w.push(`below the freezing point (${fmtNum(u2.d.Tt)} °C) – solid state is not calculated`);
       const D = e.t === "pipe" ? e.dmm / 1e3 : e.t === "lpart" ? e.dch / 1e3 : 0;
       if (D && e._Q) {
         const v = tubeState(e._Q, D, fl).v;
@@ -1482,7 +1573,7 @@
       e._Qh = Gc * (e.T - Tin);
     }
     const Tm = nodes.reduce((a, x) => a + x.T, 0) / n;
-    if (dt > 0 && u.sat && Math.abs(Tm - sim.propT) > 0.5) sim.propT = Tm;
+    if (dt > 0 && u2.sat && Math.abs(Tm - sim.propT) > 0.5) sim.propT = Tm;
   }
 
   // src/core/network.ts
@@ -1646,32 +1737,32 @@
     return q;
   };
   var cub = (a, b, c, d, f) => b + 0.5 * f * (c - a + f * (2 * a - 5 * b + 4 * c - d + f * (3 * (b - c) + d - a)));
-  function at(A, u, off, step2, n) {
-    const i = Math.min(Math.max(Math.floor(u), 0), n - 2), f = u - i, g = (k) => A[off + k * step2];
+  function at(A, u2, off, step2, n) {
+    const i = Math.min(Math.max(Math.floor(u2), 0), n - 2), f = u2 - i, g = (k) => A[off + k * step2];
     const b = g(i), c = g(i + 1);
     return cub(i > 0 ? g(i - 1) : 3 * b - 3 * c + g(i + 2), b, c, i < n - 2 ? g(i + 2) : 3 * c - 3 * b + g(i - 1), f);
   }
   var idx = (q, p) => Math.min(Math.max((Math.log(p) - q.l0) / q.dl, 0), q.n - 1);
-  var sat = (q, name, u) => at(q[name], u, 0, 1, q.n);
+  var sat = (q, name, u2) => at(q[name], u2, 0, 1, q.n);
   function satPh(key, p) {
     const q = tab(key), c = q.c || (q.c = /* @__PURE__ */ new Map());
     let r = c.get(p);
     if (!r) {
-      const u = idx(q, p);
-      r = { u, T: sat(q, "T", u), hl: sat(q, "hl", u), hv: sat(q, "hv", u), rl: sat(q, "rl", u), rv: sat(q, "rv", u), sl: sat(q, "sl", u), sv: sat(q, "sv", u), hm: sat(q, "hm", u) };
+      const u2 = idx(q, p);
+      r = { u: u2, T: sat(q, "T", u2), hl: sat(q, "hl", u2), hv: sat(q, "hv", u2), rl: sat(q, "rl", u2), rv: sat(q, "rv", u2), sl: sat(q, "sl", u2), sv: sat(q, "sv", u2), hm: sat(q, "hm", u2) };
       if (c.size > 400) c.clear();
       c.set(p, r);
     }
     return r;
   }
   var clampP = (q, p) => Math.min(Math.max(p, q.p0), q.p1);
-  function grid(q, name, u, y) {
-    const n = q.n, i = Math.min(Math.max(Math.floor(u), 0), n - 2), f = u - i, r = (k) => at(q[name], y, k * q.ny, 1, q.ny);
+  function grid(q, name, u2, y) {
+    const n = q.n, i = Math.min(Math.max(Math.floor(u2), 0), n - 2), f = u2 - i, r = (k) => at(q[name], y, k * q.ny, 1, q.ny);
     const b = r(i), c = r(i + 1);
     return cub(i > 0 ? r(i - 1) : 3 * b - 3 * c + r(i + 2), b, c, i < n - 2 ? r(i + 2) : 3 * c - 3 * b + r(i - 1), f);
   }
   function liqIndex(q, p, h) {
-    const f = (u) => sat(q, "hl", u) + sat(q, "dh", u) * (p - Math.exp(q.l0 + u * q.dl)) - h;
+    const f = (u2) => sat(q, "hl", u2) + sat(q, "dh", u2) * (p - Math.exp(q.l0 + u2 * q.dl)) - h;
     let lo = 0, hi = idx(q, p), fl = f(0), fh = f(hi);
     if (fl >= 0) return 0;
     if (fh <= 0) return hi;
@@ -1704,8 +1795,8 @@
       if (q.T[m] <= T) a = m;
       else b = m;
     }
-    const u = root((x) => sat(q, "T", x) - T, a, b, q.T[a] - T, q.T[b] - T, 1e-12);
-    return sat(q, "hl", u) + sat(q, "dh", u) * (p - Math.exp(q.l0 + u * q.dl));
+    const u2 = root((x) => sat(q, "T", x) - T, a, b, q.T[a] - T, q.T[b] - T, 1e-12);
+    return sat(q, "hl", u2) + sat(q, "dh", u2) * (p - Math.exp(q.l0 + u2 * q.dl));
   }
   var phCount = { n: 0 };
   function statePh(key, p, h) {
@@ -1719,8 +1810,8 @@
   function stateIn(key, q, p, h) {
     const s = satPh(key, p);
     if (h < s.hl) {
-      const u = liqIndex(q, p, h);
-      return { T: sat(q, "T", u), rho: sat(q, "rl", u) + sat(q, "dr", u) * (p - Math.exp(q.l0 + u * q.dl)), x: 0, phase: "liquid", s, u };
+      const u2 = liqIndex(q, p, h);
+      return { T: sat(q, "T", u2), rho: sat(q, "rl", u2) + sat(q, "dr", u2) * (p - Math.exp(q.l0 + u2 * q.dl)), x: 0, phase: "liquid", s, u: u2 };
     }
     if (h <= s.hv) {
       const x = (h - s.hl) / (s.hv - s.hl);
@@ -1843,9 +1934,9 @@
     const D = e.dch / 1e3, N = 12, Rc = Math.max(e.Rc, 0), pr = p / SUBSTANCES[key].d.pc;
     let UA = 0;
     for (let i = 0; i < N; i++) {
-      const st = statePh(key, p, h), hc = alpha(key, st, m, D, e.Lch, pr), u = 1 / (1 / (hc * Math.PI * D * e.Lch) + Rc) / 1e3;
-      UA += u / N;
-      h = march(key, p, h, m, Tm, u / N);
+      const st = statePh(key, p, h), hc = alpha(key, st, m, D, e.Lch, pr), u2 = 1 / (1 / (hc * Math.PI * D * e.Lch) + Rc) / 1e3;
+      UA += u2 / N;
+      h = march(key, p, h, m, Tm, u2 / N);
     }
     e._UAk = UA;
     return h;
@@ -1925,7 +2016,7 @@
     const q = sum(sim, (x) => ["evaporator", "lpart"].includes(x.t) && g[x._n[0]] === g[e._n[0]] ? Math.max(x._r.q, 0) : 0);
     return w > 0 && q > 0 ? [["Cooling power of the circuit", fmtW(q * 1e3)], ["COP (cooling power / compressor power)", fix(q / w, 2)]] : [];
   }
-  var sum = (sim, f) => sim.elements.reduce((s, x) => s + (x._off || !x._r ? 0 : f(x) || 0), 0);
+  var sum = (sim, f) => sim.parts.reduce((s, x) => s + (x._off || !x._r ? 0 : f(x) || 0), 0);
   function hxFlow(e, a, b, c, Tm) {
     const m = tubeM(c.key, a, b.p, e.dmm / 1e3, e.lm, 0, 15e-7, e._hm != null ? (a.h + e._hm) / 2 : a.h);
     return { m, h: march(c.key, (a.p + b.p) / 2, a.h, m, Tm, e.UA / 1e3) };
@@ -2023,7 +2114,7 @@
       return { m: kvM(kvK(e.dia / 1e3 * Math.sqrt(clamp(e.f, 1e-3, 1)), 2.04), a, b.p), h: a.h };
     },
     superheat(e, sim, st) {
-      const g = sim._comp, k = sim.elements.find((x) => x.t === "compressor" && !x._off && g[x._n[0]] === g[e._n[0]]);
+      const g = sim._comp, k = sim.parts.find((x) => x.t === "compressor" && !x._off && g[x._n[0]] === g[e._n[0]]);
       return k ? st[k._n[0]].T - st[k._n[0]].s.T : null;
     },
     next(e, f0, sh, dt) {
@@ -2065,7 +2156,7 @@
     return r ? [["In", r.inn || "—"], ["Out", r.out || "—"]] : [];
   };
   var pipeTwo = (D, L2, K, eps) => (e, a, b, c) => ({ m: tubeM(c.key, a, b.p, D(e), L2(e), K(e), eps(e)), h: a.h });
-  var kvTwo = (kv) => (e, a, b) => ({ m: kvM(kv(e), a, b.p), h: a.h });
+  var kvTwo = (kv2) => (e, a, b) => ({ m: kvM(kv2(e), a, b.p), h: a.h });
   pipe.vol = (e) => Math.PI * (e.dmm / 1e3) ** 2 / 4 * e.lm;
   pipe.two = pipeTwo((e) => e.dmm / 1e3, (e) => e.lm, (e) => pipe.Kt(e), (e) => (e.rough == null ? 15e-4 : e.rough) / 1e3);
   valve.two = (e, a, b, c) => e.open ? pipeTwo((x) => x.dmm / 1e3, (x) => x.lmm / 1e3, (x) => x.K + (x.angle ? 1.5 : 0), () => 15e-7)(e, a, b, c) : { m: 0, h: a.h };
@@ -2079,7 +2170,7 @@
     const m = q * 1e-3 * a.rho * (c.fwd ? 1 : -1);
     return { m: Math.max(m, 0), h: a.h + Math.max(b.p - a.p, 0) * 100 / a.rho };
   };
-  TYPES.lpump.check = (e, a) => e.on && a.vol > 0.01 ? "vapour in the pump inlet – cavitation, delivery reduced" : "";
+  TYPES.lpump.check = (e, a, _, b) => e.on && a.vol > 0.01 ? "vapour in the pump inlet – cavitation, delivery reduced" : curveWarn(e, b.p - a.p, a.rho);
   TYPES.lpart.vol = (e) => Math.PI * (e.dch / 1e3) ** 2 / 4 * e.Lch;
   TYPES.lpart.two = (e, a, b, c) => {
     const m = tubeM(c.key, a, b.p, e.dch / 1e3, e.Lch, e.K, e.eps / 1e3, e._hm != null ? (a.h + e._hm) / 2 : a.h), p = (a.p + b.p) / 2;
@@ -2143,15 +2234,15 @@
       while (sim._comp[i] !== i) i = sim._comp[i];
       return i;
     };
-    for (const e of sim.elements) if (calc(e)) sim._comp[find(e._n[0])] = find(e._n[1]);
+    for (const e of sim.parts) if (calc(e)) sim._comp[find(e._n[0])] = find(e._n[1]);
     sim._comp = nodes.map((_, i) => find(i));
     for (const x of nodes) {
       x.Vm = 2e-6;
       x.sep = null;
     }
-    for (const e of sim.elements) if (!e._off && TYPES[e.t].vol && e._n) for (const i of e._n) nodes[i].Vm += TYPES[e.t].vol(e) / e._n.length;
-    for (const e of sim.elements) if (e.t === "receiver" && !e._off) nodes[e._n[0]].sep = e.sep;
-    for (const e of sim.elements) if (e.t === "compressor" && !e._off) {
+    for (const e of sim.parts) if (!e._off && TYPES[e.t].vol && e._n) for (const i of e._n) nodes[i].Vm += TYPES[e.t].vol(e) / e._n.length;
+    for (const e of sim.parts) if (e.t === "receiver" && !e._off) nodes[e._n[0]].sep = e.sep;
+    for (const e of sim.parts) if (e.t === "compressor" && !e._off) {
       const x = nodes[e._n[0]];
       x.Vm += SHELL * e.disp * 1e-6;
       if (!x.sep) x.sep = "gas";
@@ -2160,7 +2251,7 @@
     const sigs = /* @__PURE__ */ new Set();
     for (let g = 0; g < n; g++) {
       const ids = nodes.map((_, i) => i).filter((i) => sim._comp[i] === g), src = ids.filter((i) => nodes[i].fixed != null), open = ids.filter((i) => nodes[i].fixed == null);
-      const rec2 = sim.elements.filter((e) => e.t === "receiver" && !e._off && sim._comp[e._n[0]] === g), Vt = open.reduce((a, i) => a + nodes[i].Vm, 0);
+      const rec2 = sim.parts.filter((e) => e.t === "receiver" && !e._off && sim._comp[e._n[0]] === g), Vt = open.reduce((a, i) => a + nodes[i].Vm, 0);
       const sig = src.length || !open.length ? "" : [ids.length, Vt.toExponential(6), rec2.map((e) => e.fill).join()].join("|");
       sigs.add(sig);
       if (mode === "keep" || mode === "edit" && (!sig || sim._sigs && sim._sigs.has(sig))) {
@@ -2213,7 +2304,7 @@
   var ctxOf = (sim, dt) => ({ key: sim.sub, Tamb: sim.Tamb, dt, fwd: true });
   function evaluate(sim, dt, only) {
     const key = sim.sub, st = sim._st, nodes = sim.net.nodes, out = st.map((s, i) => outState(key, s, nodes[i].sep)), c = ctxOf(sim, dt);
-    for (const e of only || sim.elements) {
+    for (const e of only || sim.parts) {
       if (!calc(e)) {
         e._Q = 0;
         e._m = 0;
@@ -2407,7 +2498,7 @@
   }
   function groups(sim) {
     const m = /* @__PURE__ */ new Map(), g = sim._comp, nodes = sim.net.nodes;
-    for (const e of sim.elements) if (calc(e)) {
+    for (const e of sim.parts) if (calc(e)) {
       const k = g[e._n[0]];
       if (!m.has(k)) m.set(k, { els: [], ix: nodes.map((_, i) => i).filter((i) => g[i] === k && nodes[i].fixed == null), h: 0, hard: 1 });
       m.get(k).els.push(e);
@@ -2416,7 +2507,7 @@
   }
   function check(sim) {
     const d = SUBSTANCES[sim.sub].d, ph = d.ph, stuck = new Set((sim._groups || []).flatMap((g) => g.stuck ? g.els : []));
-    for (const e of sim.elements) {
+    for (const e of sim.parts) {
       if (e._off || !e._n || e.t === "wire") continue;
       const T = TYPES[e.t], w = [], st = e._n.map((i) => sim._st[i]);
       if (T.check) w.push(T.check(e, st[0], sim, st[1]));
@@ -2431,10 +2522,10 @@
 
   // src/core/sim.ts
   function gasStateCheck(sim) {
-    const u = SUBSTANCES[sim.sub], T = sim.Tamb;
-    if (!u.sat || T >= u.d.Tc) return;
-    const solid = T < u.d.Tt, pc = solid ? u.d.pt : psat(sim.sub, T);
-    for (const e of sim.elements) {
+    const u2 = SUBSTANCES[sim.sub], T = sim.Tamb;
+    if (!u2.sat || T >= u2.d.Tc) return;
+    const solid = T < u2.d.Tt, pc = solid ? u2.d.pt : psat(sim.sub, T);
+    for (const e of sim.parts) {
       if (e.t === "wire" || e._off || TYPES[e.t].ownWarn) continue;
       const p = Math.max(...e._n.map((i) => sim.net.nodes[i].p)) / 1e3;
       e.warn = p < pc ? "" : solid ? "below the triple point temperature – the substance would freeze here; this is not calculated" : `would condense here: ${fmtP(p * 1e3)} is above the vapour pressure ${fmtP(pc * 1e3)} at ${fmtNum(T)} °C; phase change is not calculated`;
@@ -2456,6 +2547,7 @@
     /** a liquid is at its boiling point, set by liquidThermal */
     boils = false;
     elements = [];
+    parts = [];
     net;
     t = 0;
     /** start of the cycle timer */
@@ -2557,7 +2649,12 @@
         if (this.two) prev = null;
       }
       if (this.updatePhase()) prev = null;
-      this.net = buildNet(this.elements, prev, Object.assign({}, this.dom, { T0: this.Tamb }));
+      this.parts = this.elements.flatMap((e) => {
+        const T = TYPES[e.t];
+        return T.split ? e._parts = T.split(e) : [e];
+      });
+      this.net = buildNet(this.parts, prev, Object.assign({}, this.dom, { T0: this.Tamb }));
+      for (const e of this.elements) if (e._parts) e._n = [...e._parts[0]._n, e._parts[1]._n[1]];
       const n = this.net.nodes.length;
       this.F = new Float64Array(n);
       this.J = Array.from({ length: n }, () => new Float64Array(n));
@@ -2576,6 +2673,12 @@
         liquidThermal(this, dt);
         if (dt > 0) this.startBoiling();
       } else gasStateCheck(this);
+      for (const e of this.elements) if (e._parts) {
+        const [a, b] = e._parts;
+        e._Q = a._Q;
+        e._Q2 = b._Q;
+        e.warn = a.warn || b.warn || "";
+      }
     }
     // a liquid reached its boiling point: go on with the calculation of the change of state from the present pressures and temperatures
     startBoiling() {
@@ -2611,7 +2714,7 @@
     }
     evaluate() {
       if (this.two) evaluate(this, 0);
-      else evalFlows(this.elements, this.pressures(), this.ctx, this.F, null);
+      else evalFlows(this.parts, this.pressures(), this.ctx, this.F, null);
     }
     // One implicit (backward Euler) step from p0 by Newton; returns {p, conv}
     solve(p0, dt) {
@@ -2627,7 +2730,7 @@
       };
       let conv = false, worst = Infinity;
       for (let it = 0; it < 12 && !conv; it++) {
-        evalFlows(this.elements, p, ctx, this.F, this.J);
+        evalFlows(this.parts, p, ctx, this.F, this.J);
         const r0 = resid(p, this.F);
         const A = this.J.map((r) => {
           const a = new Float64Array(n);
@@ -2680,7 +2783,7 @@
           for (let k = 0; k < 8; k++) {
             const q = new Float64Array(n);
             for (let i = 0; i < n; i++) q[i] = pos ? p[i] * (full[i] / p[i]) ** lam : p[i] + lam * (full[i] - p[i]);
-            evalFlows(this.elements, q, ctx, Ft, null);
+            evalFlows(this.parts, q, ctx, Ft, null);
             const rq = resid(q, Ft);
             if (rq < bestR) {
               bestR = rq;
@@ -2703,6 +2806,17 @@
     }
     step(dt) {
       if (!(dt > 0)) return;
+      const moving = this.elements.filter((e) => e._parts && TYPES[e.t].maxStep(e) < Infinity);
+      if (moving.length) {
+        const h = Math.min(dt, ...moving.map((e) => TYPES[e.t].maxStep(e)));
+        for (const e of moving) TYPES[e.t].move(e, h);
+        this.advance(h);
+        if (dt - h > 1e-9 * dt) this.step(dt - h);
+        return;
+      }
+      this.advance(dt);
+    }
+    advance(dt) {
       const nodes = this.net.nodes, n = nodes.length;
       if (!n) {
         this.t += dt;
@@ -2718,7 +2832,7 @@
       const ctx = this.ctx;
       const p = this.solveAdaptive(this.pressures(), dt, 0);
       for (let i = 0; i < n; i++) nodes[i].p = p[i];
-      evalFlows(this.elements, p, ctx, this.F, null);
+      evalFlows(this.parts, p, ctx, this.F, null);
       ctx.t = this.t + dt;
       for (const e of this.elements) {
         const T = TYPES[e.t];
@@ -2759,10 +2873,10 @@
         return null;
     }
   }
-  function targetOf(u, unit) {
-    if (u.unit === "mbar" && unit === "bar") return (u.v - PATM) / 1e3;
-    if (u.unit === "bar" && unit === "mbar") return u.v * 1e3 + PATM;
-    return u.v;
+  function targetOf(u2, unit) {
+    if (u2.unit === "mbar" && unit === "bar") return (u2.v - PATM) / 1e3;
+    if (u2.unit === "bar" && unit === "mbar") return u2.v * 1e3 + PATM;
+    return u2.v;
   }
   function simOf(doc) {
     const m = docSubstance(doc), sim = new Sim(m.sub, m.sel);
@@ -2826,25 +2940,25 @@
       this.prevV = this.value(st);
     }
     value(st) {
-      const u = st.until || {};
-      if (u.kind !== "value") return null;
-      const e = this.byId(u.id), s = e && sensorOf(e, this.sim);
+      const u2 = st.until || {};
+      if (u2.kind !== "value") return null;
+      const e = this.byId(u2.id), s = e && sensorOf(e, this.sim);
       return s ? s.get(this.sim) : null;
     }
     // call after every sim.step
     tick() {
       if (this.done || this.i < 0) return;
-      const st = this.steps[this.i], u = st.until || { kind: "time", s: 0 }, t = this.sim.t;
+      const st = this.steps[this.i], u2 = st.until || { kind: "time", s: 0 }, t = this.sim.t;
       let tHit = null;
-      if (u.kind === "time") {
-        if (t - this.tStart >= (u.s || 0) - 1e-9) tHit = this.tStart + (u.s || 0);
+      if (u2.kind === "time") {
+        if (t - this.tStart >= (u2.s || 0) - 1e-9) tHit = this.tStart + (u2.s || 0);
       } else {
         const v = this.value(st);
         if (v == null) {
           this.fail("sensor missing");
           return;
         }
-        const s = sensorOf(this.byId(u.id), this.sim), tv = targetOf(u, s.unit), hit = u.op === ">" ? v >= tv : v <= tv;
+        const s = sensorOf(this.byId(u2.id), this.sim), tv = targetOf(u2, s.unit), hit = u2.op === ">" ? v >= tv : v <= tv;
         if (hit) {
           const v0 = this.prevV, lg = s.log && v > 0 && v0 > 0 && tv > 0;
           const f = lg ? Math.log(tv / v0) / Math.log(v / v0) : (tv - v0) / (v - v0);
@@ -2922,6 +3036,103 @@
     })) };
   }
 
+  // src/core/three-way.ts
+  var GRID = 16;
+  function postsOf(e) {
+    const a = { x: e.x1, y: e.y1 }, b = { x: e.x2, y: e.y2 };
+    if (TYPES[e.t].n !== 2) return [a];
+    if (!TYPES[e.t].split) return [a, b];
+    const m = middle(e), s = e.mirror ? -1 : 1, dx = e.x2 - e.x1, dy = e.y2 - e.y1;
+    return [a, b, Math.abs(dx) >= Math.abs(dy) ? { x: m.x, y: m.y + 2 * GRID * s * (dx < 0 ? -1 : 1) } : { x: m.x - 2 * GRID * s * (dy < 0 ? -1 : 1), y: m.y }];
+  }
+  function middle(e) {
+    const g = (u2, v) => {
+      const m = (u2 + v) / 2;
+      return u2 === v ? m : Math.floor(m / GRID) * GRID;
+    };
+    return { x: g(e.x1, e.x2), y: g(e.y1, e.y2) };
+  }
+  var NORMAL = {
+    nc: { name: "Normally closed (NC)", desc: "At rest the supply (1) is closed and 2 is connected with 3. Switched on: 1 with 2." },
+    no: { name: "Normally open (NO)", desc: "At rest 1 is connected with 2. Switched on: the supply (1) is closed and 2 is connected with 3." }
+  };
+  var CROSS = {
+    open: { name: "Both paths open", desc: "Usual for directly operated poppet valves: for a moment all three ports are connected and some supply is lost through port 3." },
+    closed: { name: "Both paths closed", desc: "Usual for spool valves with overlap: one path closes before the other opens." }
+  };
+  function shares(e) {
+    const f = e._f ?? (e.on ? 1 : 0), x = e.no === "no" ? 1 - f : f;
+    return e.cross === "closed" ? [clamp(2 * x - 1, 0, 1), clamp(1 - 2 * x, 0, 1)] : [clamp(2 * x, 0, 1), clamp(2 - 2 * x, 0, 1)];
+  }
+  function set(e) {
+    e._parts.forEach((q, i) => {
+      const s = shares(e)[i];
+      q.open = s > 0;
+      q.pos = s * 100;
+    });
+  }
+  var value = (e, two) => e.spec === "kv" ? "Kv " + fmtNum(two ? e.Kv2 : e.Kv) : e.spec === "cv" ? "Cv " + fmtNum(two ? e.Cv2 : e.Cv) : e.spec === "dia" ? "⌀" + fmtNum(two ? e.deq2 : e.deq) : "C " + fmtNum(two ? e.C2 : e.C);
+  var data = (k, name, unit, def2) => [P(k, name + ", 1 → 2", unit, def2), P(`${k}2`, name + ", 2 → 3", unit, def2)];
+  var { iso, kv, cv, dia } = SPECS;
+  var valve3 = {
+    name: "3/2 valve",
+    n: 2,
+    toggle: "on",
+    params: [
+      P("no", "At rest", "", "nc", { type: "enum", opts: NORMAL }),
+      P("on", "Switched on", "", false, { type: "bool" }),
+      P("spec", "Flow data", "", "iso", { type: "enum", opts: { iso, kv, cv, dia } }),
+      ...data("C", "Sonic conductance C", "dm³/(s·bar)", 0.4),
+      ...data("b", "Critical pressure ratio b", "", 0.3),
+      ...data("Kv", "Flow coefficient Kv", "m³/h", 0.1),
+      ...data("Cv", "Flow coefficient Cv", "US gpm", 0.12),
+      ...data("deq", "Smallest diameter", "mm", 2),
+      P("tsw", "Switching time (0 = at once)", "s", 0.02),
+      P("cross", "While switching", "", "open", { type: "enum", opts: CROSS }),
+      P("mirror", "Port 3 on the other side", "", false, { type: "bool" })
+    ],
+    desc: "3/2-way valve: connects port 2 either with the supply (1) or with the exhaust (3). Each path has its own flow value from the datasheet and is calculated like a valve with that value, for gases and liquids. Port 1 is the start of the drawn line, 2 its end, 3 lies beside it. Click to switch.",
+    split(e) {
+      if (e._f == null || !(e.tsw > 0)) e._f = e.on ? 1 : 0;
+      const [a, b, c] = postsOf(e), at2 = (p, q, two) => ({
+        t: "cvalve",
+        id: e.id,
+        x1: p.x,
+        y1: p.y,
+        x2: q.x,
+        y2: q.y,
+        spec: e.spec,
+        C: two ? e.C2 : e.C,
+        b: two ? e.b2 : e.b,
+        Kv: two ? e.Kv2 : e.Kv,
+        Cv: two ? e.Cv2 : e.Cv,
+        deq: two ? e.deq2 : e.deq,
+        inlet: "round",
+        shape: "straight",
+        sw: true,
+        warn: ""
+      });
+      e._parts = [at2(a, b, false), at2(b, c, true)];
+      set(e);
+      return e._parts;
+    },
+    maxStep(e) {
+      return e._f === (e.on ? 1 : 0) ? Infinity : e.tsw / 10;
+    },
+    move(e, dt) {
+      const f = e._f + (e.on ? dt : -dt) / e.tsw;
+      e._f = f > 1 - 1e-6 ? 1 : f < 1e-6 ? 0 : f;
+      set(e);
+    },
+    reset(e) {
+      delete e._f;
+    },
+    label(e) {
+      return `${value(e, false)} / ${value(e, true).replace(/^\D+ ?/, "")}`;
+    }
+  };
+  TYPES.valve3 = valve3;
+
   // src/core/index.ts
   var phase = { massFlow, init, step, evaluate, check, charge, infoTwo, results, march, share, fmtG, kvM, tubeM };
   var VAC = {
@@ -2933,12 +3144,20 @@
     SOLIDS,
     SPECS,
     opening,
+    CURVES,
+    readCurve,
     parseCurve,
+    curveText,
     curveS,
+    flowCurve,
     parseBends,
     bendK,
     bendsOf,
     liqKv,
+    // connection points, 3/2 valve
+    postsOf,
+    middle,
+    shares,
     // simulation
     Sim,
     DOMAINS,
