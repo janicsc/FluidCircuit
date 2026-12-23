@@ -994,6 +994,7 @@ const KV = {
     await menuItem(p, 'File', 'New'); await p.waitForTimeout(200);
     const find = async q => { await p.fill('#p-q', q); return p.evaluate(() => ({ l: [...document.querySelectorAll('#tools button[data-id]')].filter(b => !b.hidden && !['select', 'lib'].includes(b.dataset.id)).map(b => b.dataset.id), none: document.querySelector('#tools .none').hidden ? '' : document.querySelector('#tools .none').textContent })); };
     const has = async (q, id) => (await find(q)).l.includes(id);
+    ok(await has('vacuum generator', 'ejector') && await has('gripper', 'cup'), 'ejector and suction cup are found by other names');
     ok(await has('safety', 'relief') && await has('non-return', 'check') && await has('reducing', 'regulator') && await has('vacuum pump', 'rotary') && await has('capacitance', 'pirani') && await has('compressed air', 'bottle'), 'search finds parts by everyday names');
     ok((await find('DN25')).l.length > 0, 'search finds KF25 parts as DN25');
     const r = await find('heat exchanger');
@@ -1063,6 +1064,17 @@ const KV = {
     await p.click('#c-ss'); await p.waitForFunction(() => /force on the rod/.test(document.querySelector('#dlg').textContent), null, { timeout: 10000 }).catch(() => {});
     ok(/Cylinder, force on the rod\s*4\d\d N/.test(await p.textContent('#dlg')), 'steady state lists the force of a cylinder');
     await p.keyboard.press('Escape'); await p.waitForTimeout(150);
+    // a new step that waits for a sensor starts with the cylinder, not with the constant supply
+    await p.click('#c-edit'); await p.click('#dlg [data-a=add]'); await p.locator('#dlg .step').last().locator('.u-kind').selectOption('value');
+    const st = p.locator('#dlg .step').last();
+    ok(/^(1|99)$/.test(await st.locator('.u-v').inputValue()) && await st.locator('.u-el option:checked').textContent() === 'Cylinder' && !/Shop air/.test(await st.textContent()), 'cycle: a new sensor step starts with the end of the cylinder stroke');
+    await p.click('#dlg [data-a=cancel]');
+    // vacuum gripper: force and state of the cups, workpiece taken away by a click
+    await menuItem(p, 'Examples', 'Vacuum gripper'); await p.waitForTimeout(400); await p.mouse.click(...await at('valve', 0, 0));
+    await p.waitForFunction(() => { const e = vacsim.sim.elements.find(e => e.t === 'cup'); return vacsim.sim.nodeP(e) < 220; }, null, { timeout: 20000 });
+    ok(/Holding force\s*1\d\d N/.test(await info('cup')) && /workpiece held/.test(await info('cup')) && /Vacuum at V\s*8\d %/.test(await info('ejector')), 'vacuum gripper: holding force and vacuum are shown');
+    await p.click('#c-ss'); await p.waitForFunction(() => /holding force/.test(document.querySelector('#dlg').textContent), null, { timeout: 10000 }).catch(() => {});
+    ok(/Suction cups, holding force\s*1\d\d N/.test(await p.textContent('#dlg')), 'steady state lists the holding force'); await p.keyboard.press('Escape');
     // compressed air in bar above the atmosphere
     await menuItem(p, 'Examples', 'Compressed air'); await p.waitForTimeout(400);
     ok(/bar\(g\)/.test(await info('regulator')) && await p.inputValue('#i_pset') === '5' && await p.textContent('#legend .unit') === 'bar(g)', 'compressed air: pressures and fields in bar(g)');

@@ -1042,12 +1042,14 @@
     nodes.forEach((x, i) => {
       if (x.fixed != null) held[find(i)]++;
     });
-    return { free: (e) => !held[find(e._n[0])], loop: (e) => held[find(e._n[0])] === 1, alone: (i) => used[i] < 2 };
+    return { free: (e) => !held[find(e._n[0])], loop: (e) => held[find(e._n[0])] === 1, alone: (i, own = 1) => used[i] <= own };
   }
   function pumpEnds(e, sim, x) {
     const T = TYPES[e.t];
     if (e.t === "cyl" && !e._off && x.alone(e._n[0])) return "the piston end is not connected";
     if (e.t === "cyl" && !e._off && e.act !== "single" && x.alone(e._n[1])) return "the rod end is not connected, so nothing can flow out of it there";
+    if (e.t === "ejector" && !e._off && x.alone(e._n[1], 2)) return "the exhaust R is not connected: put an atmosphere there";
+    if (e.t === "ejector" && !e._off && x.alone(e._n[0])) return "no compressed air at P";
     if (e.t === "lflow" && !e._off && (x.alone(e._n[0]) || x.alone(e._n[1]))) return "one end is not connected – a flow meter belongs in the line, not beside it";
     if (!T.pump || T.n !== 2 || T.only === "phase" || !e.on || e._off) return "";
     if (x.alone(e._n[1])) return sim.domain === "gas" ? "the outlet is not connected" : "not connected at the outlet";
@@ -2592,98 +2594,6 @@
   };
   TYPES.fan = fan;
 
-  // src/core/cylinder.ts
-  var ACT = {
-    double: { name: "Double-acting", desc: "Pressure moves the piston both ways. Connect both ends, e.g. to a 4/2 valve." },
-    single: { name: "Single-acting, spring return", desc: "Pressure extends the rod, a spring brings it back. The rod end is open to the atmosphere and needs no connection." }
-  };
-  var area = (d) => Math.PI * d * d / 4e6;
-  var areas = (e) => [area(e.dbore), Math.max(area(e.dbore) - area(e.drod), 0)];
-  var DEAD = 0.05;
-  var DAMP = 3e4;
-  var STOP = 1e-9;
-  var position = (e) => clamp(e._x ?? e.start / 100 * e.stroke / 1e3, 0, e.stroke / 1e3);
-  function volumes(e, x) {
-    const [a, b] = areas(e), s = e.stroke / 1e3;
-    return [(a * x + DEAD * a * s) * 1e3, (b * (s - x) + DEAD * b * s) * 1e3];
-  }
-  function pistonForce(e, pa, pb, liq) {
-    const g = (p) => liq ? p * 1e5 : (p - PATM) * 100, [a, b] = areas(e);
-    return e.act === "single" ? g(pa) * a - e.spring : g(pa) * a - g(pb) * b;
-  }
-  function next(e, pa, pb, c) {
-    const dt = c.dt, m = Math.max(e.mass, 0) / dt, f = pistonForce(e, pa, pb, !!c.fluid) - e.load + m * (e._v || 0);
-    return clamp(position(e) + dt * Math.sign(f) * Math.max(Math.abs(f) - e.fric, 0) / (DAMP * areas(e)[0] + m), 0, e.stroke / 1e3);
-  }
-  var cylinder = {
-    name: "Cylinder",
-    n: 2,
-    params: [
-      P("act", "Type", "", "double", { type: "enum", opts: ACT }),
-      P("dbore", "Bore", "mm", 32),
-      P("drod", "Rod diameter", "mm", 12),
-      P("stroke", "Stroke", "mm", 100),
-      P("load", "Load against extending", "N", 0, { hint: "Constant force that pushes the rod in, e.g. a weight to be lifted: 10 kg ≈ 98 N. Negative: the load pulls the rod out." }),
-      P("mass", "Moving mass", "kg", 1, { hint: "Piston, rod and everything they move." }),
-      P("spring", "Spring force", "N", 50),
-      P("fric", "Friction", "N", 20, { hint: "Force needed to move the piston without a load. Usual: 3 to 10 % of the force at the working pressure." }),
-      P("start", "Start position (0 = retracted)", "%", 0)
-    ],
-    desc: "Pneumatic or hydraulic cylinder. The drawn start is the end at the piston (pressure there extends the rod), the end of the line is the rod end. The speed follows from the flow through tubes and valves, the load and the moving mass. Without end cushioning; gas keeps its temperature, so real strokes with compressed air differ a little.",
-    reset(e) {
-      delete e._x;
-      e._v = 0;
-      e._Q = e._Q2 = 0;
-      e._out = e._in = null;
-      e._ts = null;
-    },
-    store(e, pa, pb, c) {
-      const x0 = position(e), x = next(e, pa, pb, c), dt = c.dt, [a, b] = areas(e), one = e.act === "single";
-      if (c.fluid) return [a * (x - x0) * 1e3 / dt, one ? 0 : b * (x - x0) * 1e3 / dt];
-      const V0 = volumes(e, x0), V = volumes(e, x);
-      return [(pa * V[0] - c.p0[e._n[0]] * V0[0]) / dt, one ? 0 : -(pb * V[1] - c.p0[e._n[1]] * V0[1]) / dt];
-    },
-    coarse(e, pa, pb, c) {
-      const d = Math.abs(next(e, pa, pb, c) - position(e)) / (e.stroke / 1e3), jump = (p, i) => Math.abs(p - c.p0[e._n[i]]) > 0.1 * p;
-      return d > 0.02 || !c.fluid && (jump(pa, 0) || e.act !== "single" && jump(pb, 1));
-    },
-    commit(e, pa, pb, c) {
-      [e._Q, e._Q2] = this.store(e, pa, pb, c);
-      const s = e.stroke / 1e3, x0 = position(e), x = next(e, pa, pb, c), v = (x - x0) / c.dt, at2 = (y) => y < STOP ? 0 : y > s - STOP ? 1 : null;
-      if (at2(x0) != null && at2(x) !== at2(x0)) e._ts = { from: at2(x0), t: 0 };
-      if (e._ts) {
-        const end = at2(x), v0 = Math.abs(e._v || v);
-        e._ts.t += end != null && v0 > 0 ? Math.min(c.dt, Math.abs(x - x0) / v0) : c.dt;
-        if (end != null) {
-          if (end !== e._ts.from) {
-            if (end) e._out = e._ts.t;
-            else e._in = e._ts.t;
-          }
-          e._ts = null;
-        }
-      }
-      e._x = x;
-      e._v = at2(x) == null ? v : 0;
-    },
-    label(e) {
-      return `⌀${fmtNum(e.dbore)} × ${fmtNum(e.stroke)} mm`;
-    },
-    info(e, pa, pb, _, c) {
-      const s = e.stroke / 1e3, x = position(e), v = e._v || 0, liq = !!c.fluid, q = (y) => liq ? fmtLmin(y) : fmtSlm(slmOf(y, c), c.gas.T);
-      const rows = [
-        ["State", Math.abs(v) > 1e-6 ? v > 0 ? "extending" : "retracting" : x < STOP ? "retracted" : x > s - STOP ? "extended" : "stopped between the ends"],
-        ["Position", `${fix(x * 1e3, 1)} mm`],
-        ["Speed", `${fix(Math.abs(v) * 1e3, 0)} mm/s`],
-        ["Force on the rod", `${fmtNum(pistonForce(e, pa, pb, liq))} N`],
-        ["Flow", q(e._Q || 0)]
-      ];
-      if (e._out) rows.push(["Last stroke out", `${fmtNum(e._out)} s`]);
-      if (e._in) rows.push(["Last stroke back", `${fmtNum(e._in)} s`]);
-      return rows;
-    }
-  };
-  TYPES.cyl = cylinder;
-
   // src/core/three-way.ts
   var GRID = 16;
   function postsOf(e) {
@@ -2704,7 +2614,7 @@
     };
     return { x: g(e.x1, e.x2), y: g(e.y1, e.y2) };
   }
-  var PATHS = { valve3: [[0, 1], [1, 2]], valve4: [[0, 1], [0, 2], [1, 3], [2, 3]] };
+  var PATHS = { valve3: [[0, 1], [1, 2]], ejector: [[0, 1], [2, 1]], valve4: [[0, 1], [0, 2], [1, 3], [2, 3]] };
   var HALF = 20;
   function leadsOf(e) {
     const l = postsOf(e), m = middle(e);
@@ -2845,6 +2755,181 @@
     label: (e) => value2(e, false)
   };
   TYPES.valve4 = valve4;
+
+  // src/core/vacuum-handling.ts
+  var NOZZLE_B = 0.5;
+  var perSlm = (c) => 1 / slmOf(1, c);
+  var drive = (e, pp, pr) => clamp((pp - pr) / Math.max(e.pnom - PATM, 1), 0, 1);
+  var ultimate = (e, pp, pr) => Math.max(pr - drive(e, pp, pr) * e.vac / 100 * PATM, 1);
+  var ejector = {
+    only: "gas",
+    name: "Vacuum ejector",
+    n: 2,
+    params: [
+      P("pnom", "Supply pressure of the data below", "mbar", 6013, { press: true, hint: "The datasheet gives consumption, suction flow and vacuum at this pressure. At a lower supply pressure all three fall." }),
+      P("cons", "Air consumption", "sl/min", 60),
+      P("qs", "Suction flow (without vacuum)", "sl/min", 35),
+      P("vac", "Highest vacuum", "%", 85, { hint: "85 % means 0.86 bar below the atmosphere. Then nothing more is drawn in." }),
+      P("mirror", "Vacuum port on the other side", "", false, { type: "bool" })
+    ],
+    desc: "Vacuum generator without moving parts: compressed air flows from P through a nozzle to the exhaust R and draws in air at V, for example from suction cups. The suction flow falls evenly from its full value to zero at the highest vacuum. Without compressed air, V is open to the exhaust and the vacuum is lost; a check valve at V holds it. Connect an atmosphere to R.",
+    split(e) {
+      const l = postsOf(e);
+      e._parts = PATHS.ejector.map(([i, j], k) => ({ t: "ejector", id: e.id, x1: l[i].x, y1: l[i].y, x2: l[j].x, y2: l[j].y, pnom: e.pnom, cons: e.cons, qs: e.qs, vac: e.vac, suck: k === 1, _off: e._off, warn: "" }));
+      e._parts[1]._nozzle = e._parts[0];
+      return e._parts;
+    },
+    maxStep: () => Infinity,
+    flow(e, pa, pb, c) {
+      if (!e.suck) {
+        const f = e.cons * perSlm(c) / Math.max(e.pnom, 1);
+        return pa >= pb ? isoQ(f, NOZZLE_B, pa, pb, c.gas) : -isoQ(f, NOZZLE_B, pb, pa, c.gas);
+      }
+      const n = e._nozzle._n;
+      if (c.p0 && n) e._pp = c.p0[n[0]];
+      return e.qs * perSlm(c) * (pa - ultimate(e, e._pp ?? pb, pb)) / Math.max(e.vac / 100 * PATM, 1);
+    },
+    label: (e) => `${fmtNum(e.qs)} sl/min · ${fmtNum(e.vac)} %`
+  };
+  TYPES.ejector = ejector;
+  var area = (e) => Math.PI / 4 * (e.dcup / 1e3) ** 2 * e.cups;
+  var holdingForce = (e, p) => e.on ? Math.max(0, PATM - p) * 100 * area(e) : 0;
+  var weight = (e) => e.mwork * 9.81;
+  var cup = {
+    only: "gas",
+    name: "Suction cup",
+    n: 1,
+    toggle: "on",
+    ownWarn: true,
+    params: [
+      P("dcup", "Cup diameter", "mm", 40, { hint: "Diameter of the sealed area. Under vacuum it is often 5 to 10 % smaller than the diameter in the catalogue." }),
+      P("cups", "Number of cups", "", 1),
+      P("mwork", "Mass of the workpiece", "kg", 2),
+      P("on", "Workpiece on the cup", "", true, { type: "bool" }),
+      P("qleak", "Leakage at the lip (all cups)", "sl/min", 0.5, { hint: "At full vacuum. Smooth and dense: almost 0. Rough or porous, e.g. cardboard: many sl/min; measure it with a flow meter." }),
+      P("vcup", "Inner volume per cup", "cm³", 10),
+      P("dopen", "Bore of the cup fitting", "mm", 4, { hint: "Air flows in through it while no workpiece covers the cup." })
+    ],
+    desc: "Suction cup with a workpiece. Holding force = pressure below the atmosphere × area. For lifting straight up, the force should be at least twice the weight; for fast or sideways movement four times or more. Click to put the workpiece on or take it away.",
+    flow(e, p, c) {
+      if (e.on) return -e.qleak * perSlm(c) * (1 - p / PATM);
+      const d = e.dopen / 10, a = Math.PI / 4 * d * d * e.cups;
+      return -orificeC(a, d, PATM, p, c.gas) * (PATM - p);
+    },
+    volume: (e) => [Math.max(e.vcup * e.cups / 1e3, 1e-4)],
+    step(e, _dt, p) {
+      const f = holdingForce(e, p);
+      e.warn = e.on && p < PATM - 20 && f < weight(e) ? `holding force ${fmtNum(f)} N is below the weight of ${fmtNum(weight(e))} N` : "";
+    },
+    reset(e) {
+      e.warn = "";
+    },
+    label: (e) => `${e.cups > 1 ? fmtNum(e.cups) + " × " : ""}⌀${fmtNum(e.dcup)} mm`,
+    info(e, p) {
+      if (!e.on) return [["State", "no workpiece"]];
+      const f = holdingForce(e, p), w = weight(e), s = w > 0 ? f / w : Infinity;
+      return [
+        ["State", s < 1 ? "workpiece not held" : s < 2 ? "held, but less than twice the weight" : "workpiece held"],
+        ["Vacuum", `${fix(Math.max(0, 1 - p / PATM) * 100, 0)} %`],
+        ["Holding force", `${fmtNum(f)} N`],
+        ["Weight of the workpiece", `${fmtNum(w)} N`],
+        ...w > 0 ? [["Force ÷ weight", fix(s, 1)]] : []
+      ];
+    }
+  };
+  TYPES.cup = cup;
+
+  // src/core/cylinder.ts
+  var ACT = {
+    double: { name: "Double-acting", desc: "Pressure moves the piston both ways. Connect both ends, e.g. to a 4/2 valve." },
+    single: { name: "Single-acting, spring return", desc: "Pressure extends the rod, a spring brings it back. The rod end is open to the atmosphere and needs no connection." }
+  };
+  var area2 = (d) => Math.PI * d * d / 4e6;
+  var areas = (e) => [area2(e.dbore), Math.max(area2(e.dbore) - area2(e.drod), 0)];
+  var DEAD = 0.05;
+  var DAMP = 3e4;
+  var STOP = 1e-9;
+  var position = (e) => clamp(e._x ?? e.start / 100 * e.stroke / 1e3, 0, e.stroke / 1e3);
+  function volumes(e, x) {
+    const [a, b] = areas(e), s = e.stroke / 1e3;
+    return [(a * x + DEAD * a * s) * 1e3, (b * (s - x) + DEAD * b * s) * 1e3];
+  }
+  function pistonForce(e, pa, pb, liq) {
+    const g = (p) => liq ? p * 1e5 : (p - PATM) * 100, [a, b] = areas(e);
+    return e.act === "single" ? g(pa) * a - e.spring : g(pa) * a - g(pb) * b;
+  }
+  function next(e, pa, pb, c) {
+    const dt = c.dt, m = Math.max(e.mass, 0) / dt, f = pistonForce(e, pa, pb, !!c.fluid) - e.load + m * (e._v || 0);
+    return clamp(position(e) + dt * Math.sign(f) * Math.max(Math.abs(f) - e.fric, 0) / (DAMP * areas(e)[0] + m), 0, e.stroke / 1e3);
+  }
+  var cylinder = {
+    name: "Cylinder",
+    n: 2,
+    params: [
+      P("act", "Type", "", "double", { type: "enum", opts: ACT }),
+      P("dbore", "Bore", "mm", 32),
+      P("drod", "Rod diameter", "mm", 12),
+      P("stroke", "Stroke", "mm", 100),
+      P("load", "Load against extending", "N", 0, { hint: "Constant force that pushes the rod in, e.g. a weight to be lifted: 10 kg ≈ 98 N. Negative: the load pulls the rod out." }),
+      P("mass", "Moving mass", "kg", 1, { hint: "Piston, rod and everything they move." }),
+      P("spring", "Spring force", "N", 50),
+      P("fric", "Friction", "N", 20, { hint: "Force needed to move the piston without a load. Usual: 3 to 10 % of the force at the working pressure." }),
+      P("start", "Start position (0 = retracted)", "%", 0)
+    ],
+    desc: "Pneumatic or hydraulic cylinder. The drawn start is the end at the piston (pressure there extends the rod), the end of the line is the rod end. The speed follows from the flow through tubes and valves, the load and the moving mass. Without end cushioning; gas keeps its temperature, so real strokes with compressed air differ a little.",
+    reset(e) {
+      delete e._x;
+      e._v = 0;
+      e._Q = e._Q2 = 0;
+      e._out = e._in = null;
+      e._ts = null;
+    },
+    store(e, pa, pb, c) {
+      const x0 = position(e), x = next(e, pa, pb, c), dt = c.dt, [a, b] = areas(e), one = e.act === "single";
+      if (c.fluid) return [a * (x - x0) * 1e3 / dt, one ? 0 : b * (x - x0) * 1e3 / dt];
+      const V0 = volumes(e, x0), V = volumes(e, x);
+      return [(pa * V[0] - c.p0[e._n[0]] * V0[0]) / dt, one ? 0 : -(pb * V[1] - c.p0[e._n[1]] * V0[1]) / dt];
+    },
+    coarse(e, pa, pb, c) {
+      const d = Math.abs(next(e, pa, pb, c) - position(e)) / (e.stroke / 1e3), jump = (p, i) => Math.abs(p - c.p0[e._n[i]]) > 0.1 * p;
+      return d > 0.02 || !c.fluid && (jump(pa, 0) || e.act !== "single" && jump(pb, 1));
+    },
+    commit(e, pa, pb, c) {
+      [e._Q, e._Q2] = this.store(e, pa, pb, c);
+      const s = e.stroke / 1e3, x0 = position(e), x = next(e, pa, pb, c), v = (x - x0) / c.dt, at2 = (y) => y < STOP ? 0 : y > s - STOP ? 1 : null;
+      if (at2(x0) != null && at2(x) !== at2(x0)) e._ts = { from: at2(x0), t: 0 };
+      if (e._ts) {
+        const end = at2(x), v0 = Math.abs(e._v || v);
+        e._ts.t += end != null && v0 > 0 ? Math.min(c.dt, Math.abs(x - x0) / v0) : c.dt;
+        if (end != null) {
+          if (end !== e._ts.from) {
+            if (end) e._out = e._ts.t;
+            else e._in = e._ts.t;
+          }
+          e._ts = null;
+        }
+      }
+      e._x = x;
+      e._v = at2(x) == null ? v : 0;
+    },
+    label(e) {
+      return `⌀${fmtNum(e.dbore)} × ${fmtNum(e.stroke)} mm`;
+    },
+    info(e, pa, pb, _, c) {
+      const s = e.stroke / 1e3, x = position(e), v = e._v || 0, liq = !!c.fluid, q = (y) => liq ? fmtLmin(y) : fmtSlm(slmOf(y, c), c.gas.T);
+      const rows = [
+        ["State", Math.abs(v) > 1e-6 ? v > 0 ? "extending" : "retracting" : x < STOP ? "retracted" : x > s - STOP ? "extended" : "stopped between the ends"],
+        ["Position", `${fix(x * 1e3, 1)} mm`],
+        ["Speed", `${fix(Math.abs(v) * 1e3, 0)} mm/s`],
+        ["Force on the rod", `${fmtNum(pistonForce(e, pa, pb, liq))} N`],
+        ["Flow", q(e._Q || 0)]
+      ];
+      if (e._out) rows.push(["Last stroke out", `${fmtNum(e._out)} s`]);
+      if (e._in) rows.push(["Last stroke back", `${fmtNum(e._in)} s`]);
+      return rows;
+    }
+  };
+  TYPES.cyl = cylinder;
 
   // src/core/line-flow.ts
   var NOISE = 1e-6;
@@ -3278,7 +3363,7 @@
         e.warn = e._parts.map((x2) => x2.warn).find(Boolean) || "";
       }
       const x = openEnds(this);
-      for (const e of this.elements) if (TYPES[e.t].pump || e.t === "lflow" || e.t === "cyl") {
+      for (const e of this.elements) if (TYPES[e.t].pump || e.t === "lflow" || e.t === "cyl" || e.t === "ejector") {
         if (e._ends && e.warn === e._ends) e.warn = "";
         e._ends = pumpEnds(e, this, x);
         if (e._ends) e.warn = e._ends;
@@ -3465,6 +3550,7 @@
     switch (e.t) {
       case "gauge":
       case "chamber":
+      case "cup":
       case "source":
         return sim.domain === "liquid" ? { unit: "bar", get: (sim2) => sim2.nodeP(e) } : { unit: "mbar", log: true, get: (sim2) => sim2.nodeP(e) };
       case "ltemp":
@@ -3583,7 +3669,7 @@
         this.next();
         return;
       }
-      if (t - this.tStart > (st.max || 3600)) this.fail("timeout");
+      if (u2.kind === "value" && t - this.tStart > (st.max || 3600)) this.fail("timeout");
     }
     fail(why) {
       this.res.push({ name: this.steps[this.i].name, start: this.tStart, dur: this.sim.t - this.tStart, fail: why });
@@ -3601,7 +3687,7 @@
     if (opts.settle) for (let t = 0; t < opts.settle; t += dt * 5) sim.step(dt * 5);
     const run = new CycleRun(sim, doc.cycle);
     run.start();
-    const tEnd = sim.t + (doc.cycle.steps || []).reduce((a, s) => a + (s.max || 3600), 0) + 1;
+    const tEnd = sim.t + (doc.cycle.steps || []).reduce((a, s) => a + (s.until && s.until.kind === "time" ? s.until.s || 0 : s.max || 3600), 0) + 1;
     let n = 0;
     while (!run.done && sim.t < tEnd && n++ < (opts.maxSteps || 2e6)) {
       sim.step(dt);
@@ -3677,6 +3763,7 @@
     portFlows,
     position,
     pistonForce,
+    holdingForce,
     // simulation
     Sim,
     DOMAINS,
