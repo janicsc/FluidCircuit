@@ -70,7 +70,7 @@
     { id: 'cryo', t: 'cryo', label: 'Cryo', key: 'c' },
     { id: 'ion', t: 'ion', label: 'Ion pump', key: 'i' },
     { g: 'Cooling' },
-    { id: 'lpart', t: 'lpart', label: 'Cooled part', key: 'k', q: 1, find: 'heat sink, cold plate, heat load, heater, heat source, motor, drive, inverter, power electronics, brake, housing', p: { dch: 8 } },
+    { id: 'lpart', t: 'lpart', label: 'Cooled part', key: 'k', q: 1, find: 'heat sink, cold plate, heat load, heater, heat source, motor, drive, inverter, power electronics, brake, housing', p: { dch: 10 } },
     { id: 'radiator', t: 'radiator', label: 'Radiator', find: 'heat exchanger, cooler, chiller, fan, blower, thermal resistance' },
     { g: 'Drives' },
     { id: 'speed', t: 'needle', label: 'Speed controller', find: 'one-way flow control valve, throttle check valve, exhaust throttle, meter-out', p: { back: true, amax: 5, open: 20, name: 'Speed controller' } },
@@ -104,14 +104,14 @@
     warn: '#ff6b5b', note: '#ffb38a', leak: '#ff9b7a', channel: '#cfe8ff', acc: '#46c8ff', dot: '#ffd23f', sel: 'rgba(70,200,255,.35)', hov: 'rgba(255,255,255,.12)',
     lcd: '#1a1405', lcdLine: '#5c4a12', lcdInk: '#ffc94a', lcdDim: '#a08440', timer: '#06121a', timerLine: '#1b5a78', timerInk: '#46c8ff', timerDim: '#7fa8bd',
     axis: '#93a4a8', rule: '#223037', frame: '#33454c', cross: '#ffffff55', area: 'rgba(70,200,255,.09)',
-    traces: ['#ffc94a', '#46c8ff', '#ff6b9a', '#7cf29c', '#c99bff', '#ff9b4a'], light: () => 58,
+    traces: ['#ffc94a', '#46c8ff', '#ff6b9a', '#7cf29c', '#c99bff', '#ff9b4a'], light: () => 58, cvd: [60, 75],
   };
   const LIGHT = {
     screen: '#ffffff', plate: 'rgba(255,255,255,.88)', grid: '#d3dad9', ink: '#1c2528', body: '#3f4b50', label: '#4f5c61', off: '#8b979b',
     warn: '#b3261e', note: '#a8430f', leak: '#b8431a', channel: '#2f4a5c', acc: '#0a6fb8', dot: '#1c2528', sel: 'rgba(10,111,184,.25)', hov: 'rgba(28,37,40,.1)',
     lcd: '#fff4d1', lcdLine: '#d2ab4c', lcdInk: '#6b4600', lcdDim: '#8a6a2a', timer: '#e8f4fb', timerLine: '#8fbdd8', timerInk: '#0a5f9e', timerDim: '#456a80',
     axis: '#4f5c61', rule: '#e1e6e5', frame: '#b3bcba', cross: '#1c252866', area: 'rgba(10,111,184,.08)',
-    traces: ['#946200', '#0a6fb8', '#c2255c', '#1c7c3a', '#7a3fc4', '#cc4408'], light: h => lightOf[Math.round(h)],
+    traces: ['#946200', '#0a6fb8', '#c2255c', '#1c7c3a', '#7a3fc4', '#cc4408'], light: h => lightOf[Math.round(h)], cvd: [25, 50],
   };
   // yellow, green and cyan are bright: on white every hue is darkened until it reaches a contrast of 3.2 : 1
   const lightOf = Array.from({ length: 361 }, (_, h) => {
@@ -141,14 +141,18 @@
   const shown = (v, u) => (u === 'mbar' && typeof v === 'number' ? +VAC.toPress(v).toPrecision(8) : v);
   const prange = { lo: PATM, hi: PATM + 1000 }; // gauge pressures: linear scale over the pressures in the circuit
   const hueOf = p => gaugeUnit() ? 270 * (1 - clamp((p - prange.lo) / (prange.hi - prange.lo), 0, 1)) : 270 * (1 - clamp((Math.log10(Math.max(p, 1e-14)) + 10) / 13, 0, 1));
-  const pcol = (p, a) => `hsl(${hueOf(p).toFixed(0)} 85% ${C.light(hueOf(p))}%${a != null ? ' / ' + a : ''})`;
+  try { opts.cvd = localStorage.getItem('vacsim.cvd') === '1'; } catch (_) { /* storage blocked */ }
+  // Colour of a value; h from 0 (highest) to top (lowest value). For colour-blind users from dark blue over magenta to bright orange:
+  // simulated red- or green-blindness, values 30 % of the scale apart differ at least twice as much as with the rainbow
+  const shade = (h, top, a) => { const s = 1 - h / top, x = opts.cvd ? (240 + 165 * s) % 360 : h, l = opts.cvd ? Math.min(C.cvd[0] + (C.cvd[1] - C.cvd[0]) * s, C === LIGHT ? C.light(x) : 100) : C.light(x); return `hsl(${x.toFixed(0)} 85% ${l.toFixed(0)}%${a != null ? ' / ' + a : ''})`; };
+  const pcol = (p, a) => shade(hueOf(p), 270, a);
   const trange = { lo: 18, hi: 22 };
   const thue = t => 235 * (1 - clamp((t - trange.lo) / (trange.hi - trange.lo), 0, 1));
-  const tcol = (t, a) => `hsl(${thue(t).toFixed(0)} 85% ${C.light(thue(t))}%${a != null ? ' / ' + a : ''})`;
+  const tcol = (t, a) => shade(thue(t), 235, a);
   const tOf = (e, i = 0) => (sim.net && e._n ? sim.net.nodes[e._n[i]].T : 20);
   // liquids: temperature, but pressure while everything has the same temperature
   let byP = false;
-  const lcol = (p, a) => { const h = 235 * (1 - clamp((p - prange.lo) / (prange.hi - prange.lo), 0, 1)); return `hsl(${h.toFixed(0)} 85% ${C.light(h)}%${a != null ? ' / ' + a : ''})`; };
+  const lcol = (p, a) => { const h = 235 * (1 - clamp((p - prange.lo) / (prange.hi - prange.lo), 0, 1)); return shade(h, 235, a); };
   const ncol = (e, i, a) => (isLiq() ? (byP ? lcol(pOf(e, i), a) : tcol(tOf(e, i), a)) : pcol(pOf(e, i), a));
   function updateTRange() {
     if (!isLiq() && sim.net && gaugeUnit()) {
@@ -209,7 +213,7 @@
     if (ny < -0.01 || (Math.abs(ny) < 0.01 && nx < 0)) { nx = -nx; ny = -ny; }
     return { dx, dy, L, ux, uy, nx, ny, mx: (e.x1 + e.x2) / 2, my: (e.y1 + e.y2) / 2 };
   }
-  const typeName = e => (VAC.isValve(e) ? (e.sw === false ? 'Fitting' : 'Valve') : TYPES[e.t].name);
+  const typeName = e => (VAC.isValve(e) ? (e.sw === false ? 'Fitting' : 'Valve') : e.t === 'lpump' ? (e.kind === 'positive' ? 'Gear pump' : 'Centrifugal pump') : TYPES[e.t].name);
   const elName = e => e.name || typeName(e);
   const pOf = (e, i = 0) => (sim.net && e._n ? sim.net.nodes[e._n[i]].p : (isLiq() ? 0 : 1013));
   const labelOf = e => TYPES[e.t].label(e, isLiq());
@@ -1175,6 +1179,7 @@
     if (sim.two && sim._st) { if (T.n === 2 && T.two) rows.push(...VAC.phase.infoTwo(e, pa, pb, sim)); else if (T.info1) rows.push(...T.info1(e, sim._st[e._n[0]])); } else if (T.info && !(isLiq() && T.n === 1)) { const c = sim.ctx, M = VAC.modelOf(T, c); rows.push(...M.info(e, pa, pb, Q, c)); }
     if (gaugeUnit() && !isLiq()) { const i = rows.findIndex(r => r[0] === 'Flow'), j = rows.findLastIndex(r => r[0] === 'Flow'); if (j > i) rows.splice(j, 1); } // pipes and valves list it themselves too
     if (e.t !== 'wire') { const st = stateText(e._n ? e._n[0] : 0); if (st) rows.push(['State of substance', st]); }
+    if (e.t === 'lpart') { const i = rows.findIndex(r => r[0] === 'Part temperature'); if (i > 0) rows.unshift(...rows.splice(i, 1)); } // what one looks for first
     return rows;
   }
   // values that a first design rarely needs are folded away in the side panel, unless one of them was changed
@@ -1442,18 +1447,21 @@
   ];
   const remedies = w => REMEDIES.filter(([re]) => re.test(w)).map(r => r[1]);
   let tipAt = null; // last pointer position on the canvas, for the hover tooltip
-  function liveHtml(e) {
-    const T = TYPES[e.t], rows = infoRows(e);
+  // readings for experts, folded away under the others
+  const EXPERT = new Set(['Reynolds', 'Heat transfer coefficient h', 'Heat transfer U·A', 'Time constant', 'State of substance', 'Mean free path']);
+  const expert = ([k]) => EXPERT.has(k) && !(k === 'State of substance' && sim.two);
+  const rowsHtml = rows => '<table>' + rows.map(([k, v]) => `<tr><td>${esc(k)}</td><td>${esc(v)}</td></tr>`).join('') + '</table>';
+  function liveHtml(e, rows) {
     return `<h4>${esc(elName(e))}</h4>` + (e.name && e.name !== typeName(e) ? `<p class="d">${esc(typeName(e))}</p>` : '') + (e.part ? `<p class="d">Part: ${esc(e.part)}</p>` : '') +
       (warnOf(e) ? `<p class="w">⚠ ${esc(warnOf(e))}</p>` + remedies(warnOf(e)).map(r => `<p class="d fix">→ ${esc(r)}</p>`).join('') : '') +
-      '<table>' + rows.map(([k, v]) => `<tr><td>${esc(k)}</td><td>${esc(v)}</td></tr>`).join('') + '</table>';
+      rowsHtml(rows.filter(r => !expert(r)));
   }
   function updateTip() {
     const tip = $('#tip');
     let html = '';
     if (!drag && tipAt && mode === 'select') { // not in the way while drawing
       if (hover && !selection.has(hover)) {
-        const rows = infoRows(hover).slice(0, 5);
+        const rows = infoRows(hover).filter(r => !expert(r)).slice(0, 5);
         html = `<h4>${esc(elName(hover))}</h4>` + (warnOf(hover) ? `<p class="w">⚠ ${esc(warnOf(hover))}</p>` : '') + '<table>' + rows.map(([k, v]) => `<tr><td>${esc(k)}</td><td>${esc(v)}</td></tr>`).join('') + '</table>';
       } else if (!hover && hoverPost && sim.net) {
         const n = sim.net.nodes[sim.net.idx.get(hoverPost.x + ',' + hoverPost.y)];
@@ -1472,7 +1480,9 @@
     const e = selection.size === 1 ? [...selection][0] : null; // the inspector follows the selection, not the mouse
     if (editFor && editFor !== e) buildPanelEdit(null);
     $('#circ').hidden = !!e;
+    const more = $('#info-more');
     if (!e) {
+      more.hidden = true;
       const nP = sim.elements.filter(x => TYPES[x.t].pump).length;
       el.innerHTML = selection.size > 1
         ? `<h4>${selection.size} parts selected</h4><p class="d">Move them together, or press Delete. Select a single part to see and change its values.</p>`
@@ -1482,7 +1492,10 @@
     if (e !== editFor) buildPanelEdit(e);
     const on = document.getElementById('i_' + TYPES[e.t].toggle); // switched in the circuit or by a cycle
     if (on) on.checked = !!e[TYPES[e.t].toggle];
-    el.innerHTML = liveHtml(e);
+    const rows = infoRows(e), rest = rows.filter(expert);
+    el.innerHTML = liveHtml(e, rows);
+    more.hidden = !rest.length;
+    if (rest.length) more.lastElementChild.innerHTML = rowsHtml(rest);
   }
 
   // ---- Interaction -----------------------------------------------------------------------
@@ -2249,7 +2262,8 @@
     const press = [['auto', `Automatic (${auto})`], ...units.map(u => [u, u + (/\(g\)/.test(u) ? ' – above the atmosphere' : ' absolute')])];
     menu('#m-opt', [[tick(panels.shown('tools'), 'Show parts'), () => panels.toggle('tools'), '1'], [tick(panels.shown('scope'), 'Show scope'), () => panels.toggle('scope'), '2'],
       [tick(panels.shown('side'), 'Show properties'), () => panels.toggle('side'), '3'], [tick(panels.isOnly(), 'Drawing only'), panels.only, '0'], [tick(false, 'Reset panels'), panels.reset], '-',
-      [lbl('dots', 'Show flow dots'), flipOpt('dots')], [lbl('labels', 'Show labels'), flipOpt('labels')], [lbl('grid', 'Show grid'), flipOpt('grid')], '-',
+      [lbl('dots', 'Show flow dots'), flipOpt('dots')], [lbl('labels', 'Show labels'), flipOpt('labels')], [lbl('grid', 'Show grid'), flipOpt('grid')],
+      [lbl('cvd', 'Colours for red-green colour blindness'), () => { flipOpt('cvd')(); try { localStorage.setItem('vacsim.cvd', opts.cvd ? '1' : '0'); } catch (_) { /* storage blocked */ } updateLegend(true); }], '-',
       ...(isLiq() ? [] : [{ h: 'Gas pressures in' }, ...press.map(([u, l]) => [tick(opts.press === u, l), () => { opts.press = u; try { localStorage.setItem('vacsim.press', u); } catch (_) { /* storage blocked */ } syncPressUnit(); showPressUnit(); }]), '-']),
       [isLiq() ? 'Restart gauge timers' : 'Restart gauge cycle timers', () => { sim.startTimer(); toast('Timers restarted'); }]]);
   }
@@ -2361,8 +2375,8 @@
     const lin = !liq && gaugeUnit(), key = liq && byP ? 'p' + fmtBarG(prange.lo) + fmtBarG(prange.hi) : liq ? trange.lo.toFixed(1) + '/' + trange.hi.toFixed(1) : VAC.pressUnit() + (lin ? fmtP(prange.lo) + fmtP(prange.hi) : '');
     if (!force && key === legendKey) return;
     legendKey = key;
-    const stops = Array.from({ length: 13 }, (_, i) => (liq ? 235 : 270) * i / 12);
-    $('#legend .bar').style.background = `linear-gradient(${stops.map(h => `hsl(${h.toFixed(0)} 85% ${C.light(h)}%)`)})`;
+    const top = liq ? 235 : 270, stops = Array.from({ length: 13 }, (_, i) => shade(top * i / 12, top));
+    $('#legend .bar').style.background = `linear-gradient(${stops})`;
     $('#legend .unit').textContent = liq ? (byP ? 'bar(g)' : 'Temperature') : VAC.pressUnit();
     // highest value on top; the pressure marks sit where hueOf() puts their colour
     $('#legend .ticks').innerHTML = (liq && byP ? [[0, fmtNum(prange.hi)], [1, fmtNum(prange.lo)]] : liq ? [[0, fmtT(trange.hi)], [1, fmtT(trange.lo)]] : lin ? [[0, fmtNum(shown(prange.hi, 'mbar'))], [1, fmtNum(shown(prange.lo, 'mbar'))]] : (VAC.pressUnit() === 'Pa' ? [5, 2, -1, -4, -8] : [VAC.pressUnit() === 'Torr' ? 2 : 3, 0, -3, -6, -10]).map(d => [(3 - Math.log10(VAC.fromPress(10 ** d))) / 13, d ? '10' + sup(d) : '1']))

@@ -241,8 +241,8 @@ TYPES.lpart = {
   info(e, pa, pb, Q, ctx) {
     const fl = fluidOf(ctx), ht = channelHA(e.dch / 1000, e.Lch, Q, fl);
     return ([['Part temperature', fmtT(e.T)], ['Heat to coolant', fmtW(e._Qh || 0)],
-      ['Coolant in → out', fmtT(e._Tin) + ' → ' + fmtT(e._Tout)], ['h (channel)', fmtNum(ht.h) + ' W/(m²·K)'],
-      ['UA', fmtNum(e._UA || 0) + ' W/K'], ['Thermal resistance to coolant', e._UA ? fmtNum(1 / e._UA) + ' K/W' : '—'], ['Time constant m·c/UA', e._UA ? fmtNum(e.m * (SOLIDS[e.mat] || SOLIDS.al).c / e._UA) + ' s' : '—']] as Rows)
+      ['Coolant in → out', fmtT(e._Tin) + ' → ' + fmtT(e._Tout)], ['Heat transfer coefficient h', fmtNum(ht.h) + ' W/(m²·K)'],
+      ['Heat transfer U·A', fmtNum(e._UA || 0) + ' W/K'], ['Thermal resistance to coolant', e._UA ? (+(1 / e._UA).toPrecision(2)) + ' K/W' : '—'], ['Time constant', e._UA ? fmtNum(e.m * (SOLIDS[e.mat] || SOLIDS.al).c / e._UA) + ' s' : '—']] as Rows)
       .concat(tubeInfo(Q, pa, pb, e.dch / 1000, fl));
   },
 };
