@@ -162,6 +162,7 @@ tools and published cases: see `docs/VALIDATION.md`.
 Pick a component (parts list on the left, the Parts library or its key), drag on the grid. Click valves/pumps to switch,
 double-click to edit, right-click for more (scope, reverse, duplicate). Ctrl+S = save as project, Ctrl+Z/Y,
 Ctrl+C/V, Del, Space = run/stop, wheel = zoom, Alt/middle-drag = pan.
+Keys 1, 2, 3 hide and show parts, scope and properties, 0 shows the drawing only; the borders between the panels can be dragged.
 A moved part takes its lines along (Ctrl-drag: without them). A valve, pump or fitting drawn or dropped on a tube is inserted into it.
 
 ## Design report (PDF)
