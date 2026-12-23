@@ -3,6 +3,7 @@
 | What | Where | Source and terms |
 |---|---|---|
 | Sofia Sans Semi Condensed | `fonts/` | © The Sofia Sans Project Authors, SIL Open Font License 1.1 (`fonts/OFL-SofiaSans.txt`); files from the Fontsource packages |
+| Oxanium (title) | `fonts/` | © The Oxanium Project Authors, SIL Open Font License 1.1 (`fonts/OFL-Oxanium.txt`); file from the Fontsource packages |
 | IBM Plex Mono | `fonts/` | © IBM Corp., SIL Open Font License 1.1 (`fonts/OFL.txt`); files from the Fontsource packages |
 | Substance data | `js/substance-data.js` | calculated with [CoolProp](https://github.com/CoolProp/CoolProp) (MIT licence) by `validation/substance_tables.py`; Bell et al., Ind. Eng. Chem. Res. 53 (2014) 2498 |
 | Comparison values of the tools `fluids`, `ht` and CoolProp | `validation/results.md` | calculated with these libraries (MIT licence); their code is not included |
