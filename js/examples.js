@@ -86,6 +86,26 @@
       ],
     },
     {
+      id: 'grip', group: 'Compressed air and ventilation', speed: 0, name: 'Vacuum gripper: ejector and suction cups',
+      notes: 'Shop air 5 bar → valve → ejector, which draws the air out of two suction cups through a tube. The gauge shows the vacuum, the cups their holding force. Click the valve to switch the compressed air on and off, click the cups to take the workpiece away. ' +
+        'Run cycle measures how long it takes to grip (0.6 bar below the atmosphere) and to release. Try a longer tube, more leakage at the lip or a heavier workpiece.',
+      els: [
+        E('source', 5, 8, 5, 4, { p: barg(5), name: 'Shop air' }),
+        E('valve', 5, 8, 12, 8, { dmm: 3, open: false, name: 'Valve' }),
+        E('ejector', 12, 8, 20, 8, { pnom: barg(5), cons: 50, qs: 28, vac: 85, name: 'Ejector' }),
+        E('source', 20, 8, 23, 8, { name: 'Exhaust' }),
+        E('wire', 16, 10, 16, 12),
+        E('gauge', 16, 12, 12, 12, { kind: 'mano', name: 'Vacuum' }),
+        E('pipe', 16, 12, 25, 12, { dmm: 4, lm: 1, name: 'Tube' }),
+        E('cup', 25, 12, 25, 15, { dcup: 36, cups: 2, vcup: 6, mwork: 5, qleak: 1, name: 'Suction cups' }),
+      ],
+      scope: ['Vacuum', 'Suction cups'],
+      cycle: [
+        { name: 'Grip', set: [['Valve', true]], until: { kind: 'value', el: 'Vacuum', op: '<', v: barg(-0.6) } },
+        { name: 'Release', set: [['Valve', false]], until: { kind: 'value', el: 'Vacuum', op: '>', v: barg(-0.05) } },
+      ],
+    },
+    {
       id: 'fan', group: 'Compressed air and ventilation', name: 'Cabinet ventilation: fan, filter and duct',
       notes: 'A fan (170 m³/h free flow, 60 Pa) draws air through a filter mat and a control cabinet and blows it through 3 m of duct. Pressures are shown in Pa against the surroundings, as in the fan datasheet. ' +
         'Select the fan to see the flow that is left and the heat it carries off when the air warms up by 10 K. Try a clogged filter (loss coefficient K 40), a wider duct or another fan.',

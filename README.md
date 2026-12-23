@@ -85,7 +85,7 @@ browser; circuits are stored there and in the files you save, nothing is sent to
 ## Components
 
 Pipes, valves and fittings (one part: bore, C/b, Kv, Cv, K or smallest diameter; switched
-or not), 3/2 valve, 4/2 or 5/2 valve, cylinder, speed controller, fan, check valve, pressure regulator, relief / safety valve, needle / leak valve, orifice, chamber (with wall
+or not), 3/2 valve, 4/2 or 5/2 valve, cylinder, speed controller, vacuum ejector, suction cup, fan, check valve, pressure regulator, relief / safety valve, needle / leak valve, orifice, chamber (with wall
 outgassing), atmosphere/gas supply, leak, mass-flow controller, backing pump (rotary
 vane, scroll, diaphragm; typical ones in the library), Roots pump, turbomolecular pump, diffusion pump,
 cryopump, sputter-ion pump, Pirani / ionization / capacitance / combination gauges,
@@ -140,13 +140,16 @@ Not covered: adiabatic cooling during fast pump-down, water hammer, heat conduct
 Pump curves are generic – enter datasheet values. Validation against reference
 tools and published cases: see `docs/VALIDATION.md`.
 
-### Cylinder, 4/2 valve and fan
+### Cylinder, 4/2 valve, ejector, suction cup and fan
 
 - Cylinder: mass × acceleration = pressure forces − load − spring − friction, solved with the pressures in one implicit
   step; the step is divided while the piston moves. Gas keeps its temperature (isothermal), p·V is kept exactly. Seals:
   constant friction plus 0.3 bar per m/s. No end cushioning. Not available while a substance evaporates.
 - 4/2 valve: four paths (P–A, P–B, A–R, B–R), each calculated like a valve. The exhausts 3 and 5 of a 5/2 valve are one port.
 - Speed controller: needle valve with a check valve beside it, fully open against the drawing direction.
+- Vacuum ejector: consumption as through a nozzle with b = 0.5; suction flow falls in a straight line from its datasheet value
+  to zero at the highest vacuum, which is proportional to the supply pressure (gauge). Without supply V is open to the exhaust.
+- Suction cup: holding force = (1013 mbar − p) · area; leakage proportional to the vacuum; without a workpiece open through its bore.
 - Fan: Δp = p_max·(1 − (V/V_max)²) from the two ends of the datasheet curve; stopped, the same resistance.
 
 ## Parts that open by themselves
@@ -241,6 +244,7 @@ node test/circuit-file.test.js     # files from outside: invalid or manipulated 
 node test/share-link.test.js     # links that were sent earlier still open
 node test/liquid.test.js
 node test/cylinder.test.js       # cylinder, 4/2 valve, speed controller, fan
+node test/vacuum-handling.test.js # vacuum ejector, suction cup
 node test/control.test.js        # check valve, regulator, relief valve, radiator, closed cooling loops, open pump ends
 node test/substances.test.js      # state and change of state against published values, old files
 node test/refrigeration.test.js # evaporation, condensation, published refrigeration cycles

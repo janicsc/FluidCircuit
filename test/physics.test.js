@@ -260,4 +260,8 @@ function station(backing) {
   const old = { elements: [L('pipe', 0, 1), L('lflow', 1, 2)] };
   ok(docSubstance(old).sub === 'water' && simOf(old).domain === 'liquid', 'an old file with a flow meter and no substance still opens as a liquid');
 }
+{ // the timeout belongs to a sensor condition: a step that only waits lasts as long as entered
+  const r = VAC.runCycle({ sub: 'air', elements: [{ id: 1, t: 'chamber', x1: 0, y1: 0, x2: 0, y2: 32, V: 1 }], cycle: { steps: [{ name: 'Wait', max: 2, set: [], until: { kind: 'time', s: 5 } }] } });
+  ok(!r.failed && Math.abs(r.total - 5) < 1e-6, `a step of 5 s is not stopped by a timeout of 2 s (${r.failed || r.total + ' s'})`);
+}
 process.exit(fails ? 1 : 0);

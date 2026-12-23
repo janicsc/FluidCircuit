@@ -18,7 +18,7 @@ export interface Sensor { unit: string; /** plotted and interpolated logarithmic
 export function sensorOf(e: El, sim: SimState): Sensor | null {
   if (e._off) return null;
   switch (e.t) {
-    case 'gauge': case 'chamber': case 'source': return sim.domain === 'liquid' ? { unit: 'bar', get: sim => sim.nodeP(e) } : { unit: 'mbar', log: true, get: sim => sim.nodeP(e) };
+    case 'gauge': case 'chamber': case 'cup': case 'source': return sim.domain === 'liquid' ? { unit: 'bar', get: sim => sim.nodeP(e) } : { unit: 'mbar', log: true, get: sim => sim.nodeP(e) };
     case 'ltemp': return { unit: '°C', get: sim => sim.nodeT(e) };
     case 'cyl': return { unit: 'mm', get: () => position(e) * 1000 };
     case 'lpart': return { unit: '°C', get: () => e.T };
@@ -91,7 +91,7 @@ export class CycleRun {
       this.prevT = t; this.prevV = v;
     }
     if (tHit != null) { this.res.push({ name: st.name, start: this.tStart, dur: tHit - this.tStart }); this.next(); return; }
-    if (t - this.tStart > (st.max || 3600)) this.fail('timeout');
+    if (u.kind === 'value' && t - this.tStart > (st.max || 3600)) this.fail('timeout');
   }
   fail(why: string) { this.res.push({ name: this.steps[this.i].name, start: this.tStart, dur: this.sim.t - this.tStart, fail: why }); this.done = true; this.failed = why; }
   get total() { return this.res.reduce((a, r) => a + r.dur, 0); }
@@ -105,7 +105,7 @@ export function runCycle(doc: Doc, opts?: { dt?: number; settle?: number; maxSte
   if (opts.settle) for (let t = 0; t < opts.settle; t += dt * 5) sim.step(dt * 5);
   const run = new CycleRun(sim, doc.cycle);
   run.start();
-  const tEnd = sim.t + (doc.cycle!.steps || []).reduce((a, s) => a + (s.max || 3600), 0) + 1;
+  const tEnd = sim.t + (doc.cycle!.steps || []).reduce((a, s) => a + (s.until && s.until.kind === 'time' ? s.until.s || 0 : s.max || 3600), 0) + 1;
   let n = 0;
   while (!run.done && sim.t < tEnd && n++ < (opts.maxSteps || 2e6)) { sim.step(dt); run.tick(); if (opts.onStep) opts.onStep(sim, run); }
   return { res: run.res, total: run.total, failed: run.failed || (run.done ? null : 'not finished'), sim };

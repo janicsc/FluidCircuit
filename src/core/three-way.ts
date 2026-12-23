@@ -24,7 +24,7 @@ export function middle(e: Pick<El, 'x1' | 'y1' | 'x2' | 'y2'>) {
 }
 
 /** the paths of a valve with several ports: numbers of the connection points they join */
-export const PATHS: Record<string, [number, number][]> = { valve3: [[0, 1], [1, 2]], valve4: [[0, 1], [0, 2], [1, 3], [2, 3]] };
+export const PATHS: Record<string, [number, number][]> = { valve3: [[0, 1], [1, 2]], ejector: [[0, 1], [2, 1]], valve4: [[0, 1], [0, 2], [1, 3], [2, 3]] };
 const HALF = 20; // half of the length of the symbol of the 4/2 valve
 /** where the line from each connection point meets the symbol */
 export function leadsOf(e: El) {

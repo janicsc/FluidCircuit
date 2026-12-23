@@ -15,13 +15,15 @@ export function openEnds(sim: SimState) {
   }
   const held = nodes.map(() => 0);
   nodes.forEach((x, i) => { if (x.fixed != null) held[find(i)]++; });
-  return { free: (e: El) => !held[find(e._n[0])], loop: (e: El) => held[find(e._n[0])] === 1, alone: (i: number) => used[i] < 2 };
+  return { free: (e: El) => !held[find(e._n[0])], loop: (e: El) => held[find(e._n[0])] === 1, alone: (i: number, own = 1) => used[i] <= own };
 }
 /** Warning for a running pump whose ends are not connected, or without a tank; '' if all is well */
 export function pumpEnds(e: El, sim: SimState, x: ReturnType<typeof openEnds>): string {
   const T = TYPES[e.t];
   if (e.t === 'cyl' && !e._off && x.alone(e._n[0])) return 'the piston end is not connected';
   if (e.t === 'cyl' && !e._off && e.act !== 'single' && x.alone(e._n[1])) return 'the rod end is not connected, so nothing can flow out of it there';
+  if (e.t === 'ejector' && !e._off && x.alone(e._n[1], 2)) return 'the exhaust R is not connected: put an atmosphere there';
+  if (e.t === 'ejector' && !e._off && x.alone(e._n[0])) return 'no compressed air at P';
   if (e.t === 'lflow' && !e._off && (x.alone(e._n[0]) || x.alone(e._n[1]))) return 'one end is not connected – a flow meter belongs in the line, not beside it';
   if (!T.pump || T.n !== 2 || T.only === 'phase' || !e.on || e._off) return '';
   if (x.alone(e._n[1])) return sim.domain === 'gas' ? 'the outlet is not connected' : 'not connected at the outlet';
