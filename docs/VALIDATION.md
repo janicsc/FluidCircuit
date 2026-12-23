@@ -141,4 +141,4 @@ The same limits are checked in whole circuits: water at 20 °C drawn into vacuum
    - The property correction (Pr/Pr_w)^0.11 is omitted. This is conservative when the coolant is being heated.
 6. **Fluid properties** of water, CO₂, R134a, propane and the other table substances follow the mean temperature of the circuit. Water–glycol, Galden and own liquids are constant at the stated temperature.
 7. **Vacuum pumps:** enter the datasheet speed curve. The nominal speed alone makes pump-down times of dry pumps 20–30 % too short.
-8. **Pump curves** are a parabola through the shut-off head and the maximum flow. Enter points from the datasheet, and check NPSH.
+8. **Liquid pumps:** enter points of the datasheet curve. Without them the curve of a centrifugal pump is a parabola through the shut-off head and the maximum flow. Check NPSH.

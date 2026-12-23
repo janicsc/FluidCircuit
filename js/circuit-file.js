@@ -28,15 +28,15 @@
     if (v === 0) return !NOT_ZERO.includes(k);
     return inRange(v, RANGE[k] || [1e-15, 1e12]);
   }
-  function curveOk(v) {
+  function curveOk(v, kind) {
     if (typeof v !== 'string' || v.length > 5000) return false;
-    try { return (parseCurve(v) || []).every(([p, S]) => p <= 1e7 && S <= 1e7); } catch (_) { return false; }
+    try { return (parseCurve(v, kind) || []).every(([p, S]) => p <= 1e7 && S <= 1e7); } catch (_) { return false; }
   }
   function paramOk(p, v) {
     switch (p.type) {
       case 'bool': return typeof v === 'boolean';
       case 'enum': return own(p.opts, v) || (!!p.optsL && own(p.optsL, v));
-      case 'curve': return curveOk(v);
+      case 'curve': return curveOk(v, p.curve);
       case 'bends': return typeof v === 'string' && v.length <= 1000 && !!parseBends(v);
       case 'optnum': return v === null || numOk(p.k, v);
       default: return numOk(p.k, v);

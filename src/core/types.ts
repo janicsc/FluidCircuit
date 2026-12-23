@@ -1,5 +1,7 @@
 /* Shared types of the calculation core. Units: see the file that uses them. */
 
+import type { FlowCurve } from './curves.ts';
+
 /** Gas data at the temperature of the circuit; mol/lam/lamO are factors relative to air at 20 °C. */
 export interface Gas {
   name: string;
@@ -95,7 +97,7 @@ export interface El {
   // results and caches of the calculation
   _off?: string; _n: number[]; _Q?: number; _m?: number; _r?: TwoResult | null; _hm?: number;
   _b?: BendSum; _bKey?: string;
-  _vPrev?: number; _tcFix?: number; _cv?: CurvePoint[] | null; _cvKey?: string;
+  _vPrev?: number; _tcFix?: number; _cv?: CurvePoint[] | null; _cvKey?: string; _fc?: FlowCurve | null;
   _UA?: number; _UAk?: number; _md: number; _eps: number; _Tin?: number; _Tout?: number; _Qh?: number;
   _sl?: number; _sh?: number | null;
   // parameters of earlier versions
@@ -105,6 +107,8 @@ export interface El {
 export interface Bend { n: number; a: number; r: number }
 /** Bends of a pipe together: angle in °, loss coefficient without wall friction, length of the centre line in m */
 export interface BendSum { a: number; K: number; l: number }
+/** speed over inlet pressure (vacuum pump) or flow over pressure rise (liquid pump) */
+export type CurveKind = 'speed' | 'flow';
 export type CurvePoint = [p: number, S: number];
 export type Separation = 'liquid' | 'gas' | 'mix';
 
@@ -145,6 +149,7 @@ export interface Option { name: string; desc?: string }
 export interface Param {
   k: keyof El; label: string; unit: string; def: number | string | boolean | null | undefined;
   type?: 'bool' | 'enum' | 'curve' | 'optnum' | 'bends';
+  /** meaning of the points of a curve */ curve?: CurveKind;
   opts?: Record<string, Option>; hint?: string;
   /** choices and hint shown for liquids */ optsL?: Record<string, Option>; hintL?: string;
   /** stored in mbar absolute, shown in the unit of the present state */ press?: boolean;

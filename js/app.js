@@ -1012,7 +1012,9 @@
   }
   // datasheet parts carry all alternative flow values; only the chosen one is used
   const SPEC_KEYS = { valve3: { iso: ['C', 'C2', 'b', 'b2'], kv: ['Kv', 'Kv2'], cv: ['Cv', 'Cv2'], dia: ['deq', 'deq2'] }, cvalve: { iso: ['C', 'b'], kv: ['Kv'], cv: ['Cv'], K: ['K', 'd'], dia: ['deq', 'inlet', 'shape'] } };
-  const usedParam = (e, p) => { if (e.t === 'evaporator' && ['T0', 'C', 'UAi', 'load'].includes(p.k)) return e.med !== 'fixed'; if (e.t === 'evaporator' && p.k === 'Tm') return e.med === 'fixed'; if (e.sw === false && (p.k === 'pos' || (p.k === 'open' && e.open))) return false; if (e.t === 'gauge' && isLiq() && (p.k === 'target' || p.k === 'tdir')) return false; if (isLiq() && ((e.t === 'orifice' && p.k === 'cd') || (e.t === 'pipe' && p.k === 'bend'))) return false; if (e.t === 'pipe' && p.k === 'bend' && !e.bend) return false; const m = SPEC_KEYS[e.t]; if (!m || !m[e.spec]) return true; const all = [].concat(...Object.values(m)); return !all.includes(p.k) || m[e.spec].includes(p.k); };
+  // a pump curve replaces the single values; otherwise only those of the chosen type count
+  const PUMP_KEYS = { H0: 'centrifugal', Qmax: 'centrifugal', Qset: 'positive', prelief: 'positive' };
+  const usedParam = (e, p) => { if (e.t === 'lpump' && PUMP_KEYS[p.k]) return !e.curve && PUMP_KEYS[p.k] === e.kind; if (e.t === 'rotary' && p.k === 'S') return !e.curve; if (e.t === 'evaporator' && ['T0', 'C', 'UAi', 'load'].includes(p.k)) return e.med !== 'fixed'; if (e.t === 'evaporator' && p.k === 'Tm') return e.med === 'fixed'; if (e.sw === false && (p.k === 'pos' || (p.k === 'open' && e.open))) return false; if (e.t === 'gauge' && isLiq() && (p.k === 'target' || p.k === 'tdir')) return false; if (isLiq() && ((e.t === 'orifice' && p.k === 'cd') || (e.t === 'pipe' && p.k === 'bend'))) return false; if (e.t === 'pipe' && p.k === 'bend' && !e.bend) return false; const m = SPEC_KEYS[e.t]; if (!m || !m[e.spec]) return true; const all = [].concat(...Object.values(m)); return !all.includes(p.k) || m[e.spec].includes(p.k); };
   // valves and fittings: whether it can be switched and the kind of flow data come first. The bore is one more kind of flow
   // data here, although it is a part type of its own in files (js/valve.js); only switchable parts have it
   const BORE = { bore: { name: 'Bore and body', desc: 'Nominal bore, body length and loss coefficient K. Valid from high vacuum to several bar; the usual choice for vacuum valves.' } };
@@ -1034,10 +1036,10 @@
   function fieldHtml(e, p, pre) {
     const id = pre + p.k;
     let inp;
+    if (p.type === 'curve') return curveHtml(e, p, id);
     if (p.type === 'bool') inp = `<input type="checkbox" id="${id}" ${valueOf(e, p) ? 'checked' : ''}>`;
     else if (p.type === 'enum') inp = `<select id="${id}">${Object.entries(optsOf(p)).map(([k, o]) => `<option value="${k}" ${valueOf(e, p) === k ? 'selected' : ''}>${esc(o.name)}</option>`).join('')}</select>`;
     else if (p.type === 'bends') inp = `<div class="bends" id="${id}" role="group" aria-label="Bends"></div>`;
-    else if (p.type === 'curve') inp = `<input type="text" id="${id}" value="${esc(e[p.k] || '')}" placeholder="e.g. 1000:15, 100:17, 2:19, 0.1:14" spellcheck="false">`;
     else inp = `<input type="text" inputmode="decimal" id="${id}" value="${esc(toUi(p, e[p.k]) ?? '')}"${p.type === 'optnum' ? ' placeholder="as the circuit"' : ''}>`;
     const hint = hintText(e, p);
     return `<div class="f"><label for="${id}">${esc(p.label)}${unitOf(p) ? ` <span class="u">${esc(unitOf(p))}</span>` : ''}</label>${inp}<small class="err" id="${id}-err" role="alert" hidden></small>` +
@@ -1101,6 +1103,7 @@
   }
   function bindField(e, p, root, pre, commit) {
     if (p.type === 'bends') { bindBends(e, p, root, pre, commit); return; }
+    if (p.type === 'curve') { bindCurve(e, p, root, pre, commit); return; }
     const inp = root.querySelector('#' + pre + p.k), er = root.querySelector('#' + pre + p.k + '-err');
     const ev = (p.type && p.type !== 'optnum') || commit || p.press ? 'change' : 'input';
     const bound = sim.domain; // state for whose unit the field was drawn
@@ -1109,15 +1112,7 @@
       let v;
       if (p.type === 'bool') v = inp.checked;
       else if (p.type === 'enum') v = inp.value;
-      else if (p.type === 'curve') {
-        v = inp.value.trim();
-        let msg = '';
-        try { VAC.parseCurve(v); } catch (ex) { msg = ex.message; }
-        inp.setAttribute('aria-invalid', msg ? 'true' : 'false');
-        if (msg) inp.setAttribute('aria-describedby', er.id); else inp.removeAttribute('aria-describedby');
-        er.textContent = msg; er.hidden = !msg;
-        if (msg) return;
-      } else {
+      else {
         const empty = p.type === 'optnum' && !inp.value.trim();
         v = parseNum(inp.value);
         const msg = empty ? '' : numError(p, v);
@@ -1143,7 +1138,7 @@
         if (e.t !== t) toast('Values converted to about the same flow – enter the real ones');
         return;
       }
-      if (p.k === 'spec' || p.k === 'med') syncSpec(e, root, pre);
+      if (p.k === 'spec' || p.k === 'med' || p.k === 'kind') syncSpec(e, root, pre);
       const bd = e.t === 'pipe' && root.querySelector('#' + pre + 'bends');
       if (bd) bd._sums();
       const h = root.querySelector('#' + pre + p.k + '-hint');
@@ -1151,7 +1146,73 @@
       changed();
       if (!commit && sim.domain !== ph && dlg.open) openEdit(e, true); // gas ↔ liquid: other units and choices
     });
-    if (commit && (numeric(p) || p.type === 'curve')) inp.addEventListener('keydown', k => { if (k.key === 'Enter') inp.dispatchEvent(new Event('change')); });
+    if (commit && numeric(p)) inp.addEventListener('keydown', k => { if (k.key === 'Enter') inp.dispatchEvent(new Event('change')); });
+  }
+
+  // ---- Points of a pump curve: a table in the dialog, a button to it in the inspector ----
+  const readCurve = (e, p) => { try { return VAC.readCurve(e[p.k], p.curve); } catch (_) { return null; } };
+  const curveRow = ([a, b], i, K) => `<tr>${[[a, K.xName], [b, K.yName]].map(([v, l]) => `<td><input type="text" inputmode="decimal" value="${esc(v)}" aria-label="${l}, point ${i + 1}"></td>`).join('')}</tr>`;
+  function curveHtml(e, p, id) {
+    const c = readCurve(e, p), K = VAC.CURVES[p.curve];
+    if (id[0] === 'i') return `<div class="f"><span>${esc(p.label.replace(' (optional)', ''))}</span><button type="button" id="${id}">${c ? `Edit ${c.pts.length} points…` : 'Enter…'}</button></div>`;
+    const sel = (ax, cur, l) => `<select data-ax="${ax}" aria-label="Unit: ${l}">${Object.entries(K[ax]).map(([k, x]) => `<option value="${esc(k)}" ${k === cur ? 'selected' : ''}>${esc(x.name || k)}</option>`).join('')}</select>`;
+    const pts = c ? c.pts.concat([['', '']]) : Array.from({ length: 4 }, () => ['', '']);
+    return `<div class="f cvf"><div class="cvh"><span>${esc(p.label)}</span><button type="button" id="${id}-clear"${c ? '' : ' hidden'}>Remove curve</button></div>
+      <table id="${id}" class="cvt"><thead><tr><th>${K.xName} ${sel('x', c ? c.xu : K.def[0], K.xName)}</th><th>${K.yName} ${sel('y', c ? c.yu : K.def[1], K.yName)}</th></tr></thead><tbody>${pts.map((q, i) => curveRow(q, i, K)).join('')}</tbody></table>
+      <small class="err" id="${id}-err" role="alert" hidden></small><small class="hint">Read a few points off the datasheet chart, or paste two columns from a spreadsheet. ${p.curve === 'flow' ? 'Pressure is the rise from inlet to outlet, measured with water.' : 'Replaces the constant pumping speed.'}</small></div>`;
+  }
+  function bindCurve(e, p, root, pre, commit) {
+    const id = pre + p.k, box = root.querySelector('#' + id);
+    if (commit) { box.onclick = () => { openEdit(e); const i = dlg.querySelector('#f_' + p.k + ' input'); if (i) i.focus(); }; return; }
+    const K = VAC.CURVES[p.curve], er = root.querySelector('#' + id + '-err'), clear = root.querySelector('#' + id + '-clear'), body = box.tBodies[0];
+    const cells = () => [...body.rows].map(r => [...r.querySelectorAll('input')]);
+    const addRow = () => body.insertAdjacentHTML('beforeend', curveRow(['', ''], body.rows.length, K));
+    // applies the points as soon as they are complete; an unfinished table is only reported when a field is left (final)
+    const apply = final => {
+      const rows = cells(), last = rows[rows.length - 1], unit = ax => box.querySelector(`[data-ax=${ax}]`).value;
+      if (last.some(i => i.value.trim())) addRow();
+      const bad = [], pts = [];
+      let half = 0;
+      for (const [r, inp] of rows.entries()) {
+        const t = inp.map(i => i.value.trim());
+        if (!t[0] && !t[1]) continue;
+        const v = inp.map((i, k) => { const x = t[k] ? num(t[k]) : null; if (t[k] && !(x >= 0)) bad.push(i); return x; });
+        if (!t[0] || !t[1]) half = half || r + 1;
+        pts.push(v);
+      }
+      let msg = bad.length ? 'Enter numbers that are not negative, e.g. 4.5' : half ? `Point ${half} needs both values` : '', v = '';
+      if (!msg && pts.length) { v = VAC.curveText(unit('x'), unit('y'), pts); try { VAC.parseCurve(v, p.curve); } catch (ex) { msg = ex.message; } }
+      if (final || !msg) {
+        for (const i of rows.flat()) i.setAttribute('aria-invalid', bad.includes(i) ? 'true' : 'false');
+        er.textContent = msg; er.hidden = !msg;
+      }
+      if (msg || (e[p.k] || '') === v) return;
+      if (e.part && !e.part.endsWith('(modified)')) e.part += ' (modified)';
+      e[p.k] = v;
+      clear.hidden = !v;
+      syncSpec(e, root, pre);
+      changed();
+    };
+    const num = s => (/^\+?(\d+([.,]\d*)?|[.,]\d+)(e[-+]?\d+)?$/i.test(s) ? parseNum(s) : NaN);
+    box.addEventListener('input', () => apply(false));
+    // the table is finished once the focus leaves it; a wrong number is reported at its own field
+    box.addEventListener('focusout', ev => { if (!box.contains(ev.relatedTarget)) apply(true); });
+    box.addEventListener('keydown', ev => { // Enter goes to the next point instead of closing the dialog
+      if (ev.key !== 'Enter' || ev.target.tagName !== 'INPUT') return;
+      ev.preventDefault();
+      const all = cells().flat(), n = all[all.indexOf(ev.target) + 1];
+      if (n) n.focus();
+    });
+    box.addEventListener('paste', ev => {
+      const lines = ev.clipboardData.getData('text').trim().split(/\r?\n/).map(l => l.trim().split(/\t|;|\s+/).filter(Boolean));
+      if (ev.target.tagName !== 'INPUT' || !lines.some(l => l.length > 1) && lines.length < 2) return; // a single value
+      ev.preventDefault();
+      const r0 = ev.target.closest('tr').rowIndex - 1, c0 = ev.target.closest('td').cellIndex;
+      lines.forEach((l, k) => { while (body.rows.length <= r0 + k) addRow(); l.slice(0, 2 - c0).forEach((x, j) => { cells()[r0 + k][c0 + j].value = x; }); });
+      box.dispatchEvent(new Event('input', { bubbles: true }));
+      apply(true);
+    });
+    clear.onclick = () => { for (const i of cells().flat()) i.value = ''; box.dispatchEvent(new Event('input', { bubbles: true })); cells()[0][0].focus(); };
   }
 
   // what to do about a design warning
@@ -1163,6 +1224,7 @@
     [/critical pressure/, 'Reduce the filling, improve the condenser (U·A, cooler air) or use a smaller compressor.'],
     [/ice is not/, 'Raise the pressure or the temperature at this point.'],
     [/vapour in the pump/, 'Raise the suction pressure or keep the liquid colder.'],
+    [/last point of the pump curve/, 'Add points at higher pressure from the datasheet, or reduce the resistance of the circuit.'],
     [/NPSH/, 'Place the pump lower or closer to the tank, use a wider / shorter suction line, or raise the suction pressure.'],
     [/velocity/, 'Use a larger inner diameter or less flow; aim for 1–3 m/s in hoses.'],
     [/fore-vacuum too high|backing pressure above critical/, 'Use a larger backing pump or a wider / shorter foreline, or wait until the backing pump has pumped down.'],
@@ -1527,7 +1589,7 @@
       <div class="f"><label for="f__name">Label</label><input type="text" id="f__name" value="${esc(e.name || '')}" placeholder="${esc(typeName(e))}"></div>
       ${fieldsOf(e).map(field).join('')}
       ${e.t === 'chamber' ? '<p class="desc">Initial pressure applies on Reset.</p>' : ''}
-      ${hasCurve(e) ? `<h4 class="ch">${isLiq() ? 'Pump curve – head over flow' : 'Pumping speed over inlet pressure'}</h4><canvas id="f-curve" class="curve" role="img" aria-label="Pump curve with the current operating point"></canvas><p class="d">Curve: pump running at full speed${isLiq() ? '' : ', at the present fore-vacuum (outlet) pressure'}. Dot: current operating point${isLiq() ? ' – where the circuit’s resistance meets the curve' : ''}.</p>` : ''}
+      ${hasCurve(e) ? `<h4 class="ch">${isLiq() ? 'Pump curve – flow over pressure rise' : 'Pumping speed over inlet pressure'}</h4><canvas id="f-curve" class="curve" role="img" aria-label="Pump curve with the current operating point"></canvas><p class="d">Curve: pump running at full speed${isLiq() ? '' : ', at the present fore-vacuum (outlet) pressure'}. Dot: current operating point${isLiq() ? ' – where the circuit’s resistance meets the curve' : ''}. Rings: points from the table.</p>` : ''}
       <menu><button type="button" id="f-del">Delete</button><button value="ok" class="primary">Done</button></menu></form>`;
     dlg.querySelector('#f__name').addEventListener('input', ev => { e.name = ev.target.value; dirty = true; });
     for (const p of fieldsOf(e)) bindField(e, p, dlg, 'f_', false);
@@ -1826,7 +1888,7 @@
 </ul>
 <p><b>Physics</b> (Leybold, <i>Fundamentals of Vacuum Technology</i>): tubes: molecular/transition flow with the Clausing transmission probability and the Knudsen factor of eq. 1.26; viscous flow as compressible isothermal pipe flow (Crane TP-410) with exact Colebrook friction, loss coefficients and choking; elbows add effective length (1.32); orifices use 11.6·A l/s (molecular) and Prandtl's choked-flow formulas (1.29); valves and fittings use their datasheet C, b, Kv or Cv – without a datasheet, enter the <b>smallest diameter</b> of the flow path and choose the edge there (rounded Cd 1.0 / sharp-edged 0.85) and the flow path (straight / 90° elbow × 0.85); the inspector explains each choice, accuracy about ±10–15 %; conversion factors for other gases from Table 1.1; ionization-gauge correction factors from Table 3.2. Pumps follow Q = S(p_in − p_out/K) with a pressure-dependent compression K, so ultimate pressure, backing requirements and turbo/diffusion breakdown emerge naturally. The network is solved implicitly (backward Euler, Newton), so stiff systems spanning 13 decades of pressure stay stable at any simulation speed.</p>
 <p><b>Liquids</b>: pressure in bar (gauge), flow in l/min, colours show temperature. Tubes use Darcy–Weisbach (laminar 64/Re, turbulent exact Colebrook–White with roughness) plus K·ρv²/2; fittings and valves use their datasheet Kv – for a fitting without a datasheet, enter the <b>smallest diameter</b> and choose the edge there (rounded K 1.05 / sharp-edged 1.5) and the flow path (straight / 90° elbow + 0.9), a rough textbook estimate; centrifugal pumps follow a head curve. A cooled part is a thermal mass with heat load and a cooling channel (VDI Heat Atlas G1: Gnielinski, laminar entrance; ε-NTU); the coolant temperature is carried with the flow and mixed at junctions. The properties follow the mean temperature of the circuit. Red labels flag design checks (velocity &gt; 3 m/s, boiling, NPSH). The models are validated against Crane TP-410, VDI Heat Atlas, IEC 60534 and Clausing (see docs/VALIDATION.md in the repository).</p>
-<p class="desc">Built-in parts and pump curves carry typical values. For dimensioning, enter the datasheet values of your components (and save them under My parts). For backing pumps enter the datasheet speed curve (pairs p:S, e.g. 1000:15, 100:17, 2:19, 0.1:14): dry pumps reach their nominal speed only around 1–10 mbar, and with the nominal value alone pump-down times come out 20–30 % short. Help › Quick tour shows the main controls again.</p></div>`;
+<p class="desc">Built-in parts and pump curves carry typical values. For dimensioning, enter the datasheet values of your components (and save them under My parts). For pumps enter points of the datasheet curve (double-click the pump), in the units of the datasheet. This matters most for backing pumps: dry pumps reach their nominal speed only around 1–10 mbar, and with the nominal value alone pump-down times come out 20–30 % short. Help › Quick tour shows the main controls again.</p></div>`;
 
   // ---- Menus & toolbar --------------------------------------------------------------------------
   function closeMenus() {
@@ -2215,25 +2277,30 @@
   function pumpCurve(c, e) {
     if (!c) return;
     const T = TYPES[e.t], ctx = sim.ctx, pts = [];
-    let op = null, xl, yl, logx = false, logy = false;
+    const cp = T.params.find(p => p.type === 'curve'), cv = cp && readCurve(e, cp), K = cv && VAC.CURVES[cp.curve];
+    let op = null, xl, yl, logx = false, logy = false, dots = [];
     if (isLiq()) {
-      const fl = sim.fluid, hOf = dp => dp * 1e5 / (fl.rho * 9.81);
+      // axes in the units of the datasheet; a centrifugal pump reaches the same head with every liquid (points: water)
+      const fl = sim.fluid, k = e.kind === 'positive' ? 1 : fl.rho / 1000, xu = cv ? cv.xu : 'bar', yu = cv ? cv.yu : 'l/min';
+      const X = dp => (cv ? dp / K.x[xu].f / (xu === 'm' ? k : 1) : dp), Y = q => (cv ? q / K.y[yu].f : q), fc = cv && VAC.flowCurve(e);
       const on = Object.assign({}, e, { on: true });
-      const dpMax = e.kind === 'positive' ? 1.15 * e.prelief : fl.rho * 9.81 * e.H0 / 1e5;
-      for (let i = 0; i <= 60; i++) { const dp = dpMax * i / 60, q = T.flow(on, 0, dp, ctx) * 60; if (q >= 0) pts.push([q, hOf(dp)]); }
-      if (e.on && e._n) { const pa = pOf(e, 0), pb = pOf(e, 1); op = [(e._Q || 0) * 60, hOf(pb - pa)]; }
-      xl = 'flow [l/min]'; yl = 'head [m]';
+      const dpMax = fc ? fc.end * k : e.kind === 'positive' ? 1.15 * e.prelief : fl.rho * 9.81 * e.H0 / 1e5;
+      for (let i = 0; i <= 60; i++) { const dp = dpMax * i / 60, q = T.flow(on, 0, dp, ctx) * 60; if (q > -1e-3) pts.push([X(dp), Y(Math.max(q, 0))]); }
+      if (e.on && e._n) { const pa = pOf(e, 0), pb = pOf(e, 1); op = [X(pb - pa), Y((e._Q || 0) * 60)]; }
+      if (cv) dots = cv.pts.map(([p, q]) => [xu === 'm' ? p : p * k, q]);
+      xl = `pressure rise [${xu}]`; yl = `flow [${yu}]`;
     } else {
       const pout = e._n ? pOf(e, 1) : 1013, nom = Object.assign({}, e, { on: true, f: 1 }); // curve: running at full speed
       for (let k = -110; k <= 30; k++) { const pin = 10 ** (k / 10); const S = T.flow(nom, pin, pout, ctx) / pin; if (S > 1e-6) pts.push([pin, S]); }
       if (e._n) { const pa = pOf(e, 0); const S = (e._Q || 0) / pa; if (S > 1e-6) op = [pa, S]; }
+      if (cv) dots = VAC.parseCurve(e[cp.k], cp.curve);
       xl = 'inlet pressure [mbar]'; yl = 'effective speed [l/s]'; logx = true; logy = true;
     }
-    plotXY(c, pts, op, xl, yl, logx, logy);
+    plotXY(c, pts, op, xl, yl, logx, logy, dots);
   }
   // line plot with optional log axes and a marked point
-  function plotXY(c, pts, mark, xl, yl, logx, logy) {
-    c._redraw = () => plotXY(c, pts, mark, xl, yl, logx, logy);
+  function plotXY(c, pts, mark, xl, yl, logx, logy, dots = []) {
+    c._redraw = () => plotXY(c, pts, mark, xl, yl, logx, logy, dots);
     const dpr = window.devicePixelRatio || 1, w = c.clientWidth, h = c.clientHeight;
     c.width = w * dpr; c.height = h * dpr;
     const g = c.getContext('2d'); g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, w, h);
@@ -2259,6 +2326,7 @@
     g.save(); g.translate(12, (Tp + h - B) / 2); g.rotate(-Math.PI / 2); g.textAlign = 'center'; g.fillText(yl, 0, 0); g.restore();
     g.strokeStyle = C.acc; g.lineWidth = 2; g.beginPath();
     P.forEach(([x, y], i) => (i ? g.lineTo(X(x), Y(y)) : g.moveTo(X(x), Y(y)))); g.stroke();
+    for (const [x, y] of dots) if (isFinite(fx(x)) && isFinite(fy(y)) && fy(y) >= y0 && fx(x) >= x0 && fx(x) <= x1) { g.fillStyle = C.screen; g.lineWidth = 1.5; g.beginPath(); g.arc(X(x), Y(y), 3.5, 0, 7); g.fill(); g.stroke(); }
     if (mark && all.length > P.length) { g.fillStyle = C.dot; g.beginPath(); g.arc(X(mark[0]), Y(mark[1]), 5, 0, 7); g.fill(); }
   }
 
@@ -2492,7 +2560,7 @@
     const v = e[p.k];
     if (p.type === 'bool') return p.label + ': ' + (v ? 'yes' : 'no');
     if (p.type === 'enum') return p.label + ': ' + ((optsOf(p)[v] || {}).name || v);
-    if (p.type === 'curve') return v ? p.label.replace(' (optional)', '') + ' [' + p.unit + ']: ' + v : '';
+    if (p.type === 'curve') { const c = readCurve(e, p); return c ? `${p.label.replace(' (optional)', '')} [${c.xu} : ${c.yu}]: ` + c.pts.map(q => q.join(' : ')).join('; ') : ''; }
     if (p.type === 'bends') { const s = VAC.bendsOf(e); return v ? `${p.label}: ${VAC.parseBends(v).map(b => `${b.n} × ${b.a}° R ${b.r} mm`).join(', ')} (K ${s.K.toFixed(2)})` : ''; }
     if (v == null) return ''; // supply at the temperature of the circuit
     return p.label + ' = ' + toUi(p, v) + (unitOf(p) ? ' ' + unitOf(p) : '');
