@@ -1,0 +1,305 @@
+/* Liquid cooling circuits: hydraulics (incompressible) + coolant temperature
+ * transport + thermal mass of cooled parts.
+ * Units in the network: pressure bar (gauge), flow l/s (shown as l/min),
+ * temperature °C, power W.
+ */
+import { SPECS, P, TYPES, cvalve, needle, opening, orifice, pipe, valve } from './elements.ts';
+import { clamp, fix, fmtBar, fmtNum, fmtT, fmtW, timerText } from './format.ts';
+import { GASES, fricF, kvQ, regimeOf } from './gas-flow.ts';
+import { SUBSTANCES, psat, tsat } from './substances.ts';
+import type { Ctx, El, Hyd, Option, Rows, SimState, Thermal } from './types.ts';
+
+export const SOLIDS: Record<string, Option & { c: number }> = {
+  al: { name: 'Aluminium', c: 900 }, ss: { name: 'Stainless steel', c: 500 }, steel: { name: 'Steel', c: 470 },
+  cu: { name: 'Copper', c: 385 }, invar: { name: 'Invar', c: 515 }, cer: { name: 'Al₂O₃ ceramic', c: 880 },
+  granite: { name: 'Granite', c: 790 },
+};
+
+// ---- Hydraulics (SI) ---------------------------------------------------------
+// Darcy friction factor: laminar / exact Colebrook (shared with the gas model, gas-flow.ts)
+// Pressure drop [Pa] for volume flow Q [m³/s]: Darcy–Weisbach + minor losses
+export function tubeDp(Q: number, D: number, L: number, K: number, eps: number, fl: Hyd) {
+  const A = Math.PI * D * D / 4, v = Math.abs(Q) / A, Re = fl.rho * v * D / fl.mu;
+  if (!(Re > 0)) return 0;
+  return (fricF(Re, eps / D) * L / D + K) * fl.rho * v * v / 2;
+}
+// Inverse: flow [m³/s] for pressure drop [Pa] ≥ 0 (bisection, Poiseuille upper bound)
+export function tubeQ(dp: number, D: number, L: number, K: number, eps: number, fl: Hyd) {
+  if (!(dp > 0)) return 0;
+  const A = Math.PI * D * D / 4;
+  let hi = Infinity;
+  if (L > 0) hi = dp * Math.PI * D ** 4 / (128 * fl.mu * L);
+  if (K > 0) hi = Math.min(hi, A * Math.sqrt(2 * dp / (fl.rho * K)));
+  if (!isFinite(hi)) return 0;
+  let lo = 0;
+  for (let i = 0; i < 80; i++) {
+    const m = (lo + hi) / 2;
+    if (tubeDp(m, D, L, K, eps, fl) > dp) hi = m; else lo = m;
+    if (hi - lo <= 1e-13 * hi) break;
+  }
+  return (lo + hi) / 2;
+}
+// Signed flow [l/s] from pressures [bar]
+function tubeFlow(pa: number, pb: number, D: number, L: number, K: number, eps: number, fl: Hyd) {
+  const q = tubeQ(Math.abs(pa - pb) * 1e5, D, L, K, eps, fl) * 1000;
+  return pa >= pb ? q : -q;
+}
+function tubeState(Q: number, D: number, fl: Hyd) {
+  const v = Math.abs(Q) * 1e-3 / (Math.PI * D * D / 4), Re = fl.rho * v * D / fl.mu;
+  return { v, Re, regime: regimeOf(Re) };
+}
+// Kv element: Δp[bar] = (ρ/1000)·(Q/Kv)² with Q in m³/h; small linear part near Q = 0
+export function kvFlow(pa: number, pb: number, Kv: number, fl: Hyd) {
+  if (!(Kv > 0)) return 0;
+  const b = fl.rho / 1000 / (Kv * Kv), a = 2 * Math.sqrt(b * 1e-6), dp = Math.abs(pa - pb);
+  const q = (-a + Math.sqrt(a * a + 4 * b * dp)) / (2 * b) / 3.6; // m³/h → l/s
+  return pa >= pb ? q : -q;
+}
+
+// ---- Heat transfer in a cooling channel ---------------------------------------
+// Mean Nusselt number for a tube at constant wall temperature, VDI Heat Atlas
+// chapter G1 (Gnielinski): laminar incl. thermal + hydrodynamic entrance,
+// turbulent Gnielinski (Re − 1000 form, the lower/conservative variant) with
+// entrance factor 1 + (d/L)^⅔ for Re ≥ 10⁴, linear in γ between Re 2300 and 10⁴. The property correction (Pr/Pr_w)^0.11 is omitted (≥ 1 when
+// the coolant is heated, so omitting it is conservative).
+function nuLam(Re: number, Pr: number, dL: number) {
+  const x = Re * Pr * dL, n2 = 1.615 * Math.cbrt(x), n3 = (2 / (1 + 22 * Pr)) ** (1 / 6) * Math.sqrt(x);
+  return Math.cbrt(3.66 ** 3 + 0.7 ** 3 + (n2 - 0.7) ** 3 + n3 ** 3);
+}
+function nuTurb(Re: number, Pr: number, dL: number) {
+  const xi = (1.8 * Math.log10(Re) - 1.5) ** -2;
+  return (xi / 8) * (Re - 1000) * Pr / (1 + 12.7 * Math.sqrt(xi / 8) * (Pr ** (2 / 3) - 1)) * (1 + dL ** (2 / 3));
+}
+export function nuTube(Re: number, Pr: number, dL: number) {
+  if (Re <= 2300) return nuLam(Re, Pr, dL);
+  if (Re >= 1e4) return nuTurb(Re, Pr, dL);
+  const gm = (Re - 2300) / (1e4 - 2300);
+  return (1 - gm) * nuLam(2300, Pr, dL) + gm * nuTurb(1e4, Pr, dL);
+}
+export function channelHA(D: number, L: number, Q: number, fl: Thermal) {
+  const { Re } = tubeState(Q, D, fl);
+  const Pr = fl.mu * fl.cp / fl.k;
+  const Nu = Re > 0 ? nuTube(Re, Pr, D / L) : 3.66;
+  const h = Nu * fl.k / D;
+  return { h, hA: h * Math.PI * D * L, Nu, Re };
+}
+
+// ---- Element types ----------------------------------------------------------------
+const fluidOf = (ctx: Ctx) => ctx.fluid;
+
+// shared parts (elements.ts): liquid model. Tube roughness: PE/PA/PTFE hose ≈ 0.0015 mm, drawn steel ≈ 0.015 mm, machined channel ≈ 0.01–0.05 mm
+pipe.liq = {
+  flow(e, pa, pb, ctx) { return tubeFlow(pa, pb, e.dmm / 1000, e.lm, pipe.Kt(e), (e.rough == null ? 0.0015 : e.rough) / 1000, fluidOf(ctx)); },
+  info(e, pa, pb, Q, ctx) { return hydInfo(Q, pa, pb, e.dmm / 1000, fluidOf(ctx)); },
+};
+valve.liq = {
+  flow(e, pa, pb, ctx) { return e.open ? tubeFlow(pa, pb, e.dmm / 1000, e.lmm / 1000, e.K + (e.angle ? 1.5 : 0), 1.5e-6, fluidOf(ctx)) : 0; },
+  info(e, pa, pb, Q, ctx) { return ([['State', e.open ? 'open' : 'closed']] as Rows).concat(e.open ? hydInfo(Q, pa, pb, e.dmm / 1000, fluidOf(ctx)) : []); },
+};
+// thin sharp-edged aperture: contraction 0.61 → K ≈ 2.7
+const K_ORIFICE = 2.7;
+orifice.liq = {
+  flow(e, pa, pb, ctx) { return tubeFlow(pa, pb, e.dia / 1000, e.dia / 1e4, K_ORIFICE, 0, fluidOf(ctx)); },
+  info(e, pa, pb, Q, ctx) { return hydInfo(Q, pa, pb, e.dia / 1000, fluidOf(ctx)).concat([['Loss coefficient K', K_ORIFICE + ' (thin plate, estimate)']]); },
+};
+const needleD = (e: El) => Math.sqrt(4 * Math.max(e.amax, 0) * clamp(e.open as number, 0, 100) / 100 / Math.PI) / 1000; // m
+needle.liq = {
+  flow(e, pa, pb, ctx) { const d = needleD(e); return d > 0 ? tubeFlow(pa, pb, d, d / 10, K_ORIFICE, 0, fluidOf(ctx)) : 0; },
+  info(e, pa, pb, Q, ctx) { const d = needleD(e); return d > 0 ? hydInfo(Q, pa, pb, d, fluidOf(ctx)) : [['State', 'closed']]; },
+};
+function hydInfo(Q: number, pa: number, pb: number, Dm: number, fl: Hyd): Rows {
+  const s = tubeState(Q, Dm, fl);
+  return [['Δp', fmtBar(Math.abs(pa - pb))], ['Velocity', s.v.toFixed(2) + ' m/s'], ['Reynolds', fmtNum(s.Re) + ' (' + s.regime + (s.regime === 'transitional' ? ', Δp ±30 %' : '') + ')']];
+}
+
+const FSPEC: Record<string, Option> = {
+  iso: { name: 'ISO 6358: C, b (gas data)', desc: 'Only the gas values are known: the Kv for liquid is estimated from the sonic conductance C with the gas formula of VDI/VDE 2173. Rough estimate – a datasheet Kv is always better.' },
+  kv: { name: 'Kv (m³/h)', desc: 'Flow coefficient Kv from the datasheet (most accurate).' },
+  cv: SPECS.cv,
+  K: { name: 'Loss coefficient K at bore d', desc: 'Loss coefficient K from a table or datasheet, with the bore it refers to: Δp = K·ρv²/2. Also the right choice for a fitting that is no narrower than the hose (90° elbow K ≈ 0.9).' },
+  dia: { name: 'Smallest diameter (no datasheet)', desc: 'No flow data available: enter the narrowest diameter of the flow path (from a drawing, the CAD model or measured). The pressure drop is estimated with textbook loss coefficients for the choices below. Rough estimate, not checked against measured fittings; prefer Kv from a datasheet when one exists.' },
+};
+// Estimate from the smallest diameter (spec 'dia'): K at that bore = inlet loss + exit loss 1 (the jet's velocity head
+// is lost in the wider passage behind) + bend. Crane TP-410: inlet sharp 0.5, well rounded 0.04; exit 1.
+// Sharp: K = 1.5, i.e. Cd = 1/√K = 0.82, the textbook value of a short sharp-edged tube.
+const FINLETS: Record<string, Option & { K: number }> = {
+  round: { name: 'Rounded / smooth (K 1.05)', K: 1.05, desc: 'The flow is led into the narrowest point without a sharp edge, e.g. a chamfered, tapered or rounded bore. Almost only the exit loss remains: K = 0.05 inlet + 1.0 exit.' },
+  sharp: { name: 'Sharp-edged bore (K 1.5)', K: 1.5, desc: 'The narrowest point is a drilled hole with a sharp inlet edge, e.g. a restrictor or a manifold port: K = 0.5 inlet + 1.0 exit. Valid for bores about 2 diameters long or more; a thin orifice plate loses more (K ≈ 2.7).' },
+};
+const FSHAPES: Record<string, Option & { K: number }> = {
+  straight: { name: 'Straight through', K: 0, desc: 'Inlet and outlet in line (straight fitting, coupling). No additional loss.' },
+  elbow: { name: '90° elbow (K + 0.9)', K: 0.9, desc: 'The flow turns 90° inside the part (elbow fitting, angled port): adds K = 0.9, a typical value for a 90° elbow. Two elbows in series: model them as two parts.' },
+};
+const diaK = (e: El) => (FINLETS[e.inlet] || FINLETS.round).K + (FSHAPES[e.shape] || FSHAPES.straight).K;
+// Kv for liquids of a datasheet part; from C: the Kv that passes the same choked air flow
+const KV_PER_C = 1000 / kvQ(1, 1000, 0, GASES.air);
+const kvOf = (e: El) => (e.spec === 'cv' ? 0.865 * e.Cv : e.spec === 'kv' ? e.Kv : e.C * KV_PER_C);
+const kvD = (d: number, K: number) => 3600 * Math.PI * d * d / 4e6 * Math.sqrt(200 / K); // Kv [m³/h] of a loss coefficient at bore d [mm]
+export const liqKv = (e: El) => (e.spec === 'K' ? kvD(e.d, e.K) : e.spec === 'dia' ? kvD(e.deq, diaK(e)) : kvOf(e));
+cvalve.liq = {
+  flow(e, pa, pb, ctx) {
+    if (!e.open) return 0;
+    const fl = fluidOf(ctx);
+    return opening(e) * (e.spec === 'K' ? tubeFlow(pa, pb, e.d / 1000, e.d / 1000, e.K, 0, fl)
+      : e.spec === 'dia' ? tubeFlow(pa, pb, e.deq / 1000, e.deq / 1000, diaK(e), 0, fl) : kvFlow(pa, pb, kvOf(e), fl));
+  },
+  info(e, pa, pb) {
+    const K = diaK(e), kv = (x: number) => +x.toPrecision(3) + ' m³/h'; // Kv = 3600·A·√(200/K), A in m²
+    return ([['State', e.open ? 'open' : 'closed'], ['Δp', fmtBar(Math.abs(pa - pb))]] as Rows).concat(
+      e.spec === 'dia' ? [['Loss coefficient K', K.toFixed(2)], ['Estimated Kv', kv(kvD(e.deq, K))]]
+        : e.spec === 'iso' ? [['Estimated Kv', kv(kvOf(e)) + ' (from C)']] : []);
+  },
+};
+// choices and hints that read differently for liquids
+for (const p of cvalve.params) {
+  if (p.k === 'spec') p.optsL = FSPEC;
+  if (p.k === 'inlet') p.optsL = FINLETS;
+  if (p.k === 'shape') p.optsL = FSHAPES;
+  if (p.k === 'deq') p.hintL = 'Narrowest diameter anywhere in the flow path, in mm. If it is no narrower than the hose, use “Loss coefficient K” instead: this estimate would count an inlet and exit loss that do not occur.';
+}
+
+const PUMPS = { centrifugal: { name: 'Centrifugal (head curve)' }, positive: { name: 'Positive displacement (gear)' } };
+TYPES.lpump = {
+  only: 'liquid',
+  name: 'Pump (liquid)', n: 2, key: 'u', toggle: 'on', pump: true,
+  params: [P('kind', 'Type', '', 'centrifugal', { type: 'enum', opts: PUMPS }),
+    P('H0', 'Shut-off head', 'm', 30), P('Qmax', 'Max. flow (zero head)', 'l/min', 40),
+    P('Qset', 'Flow (positive displacement)', 'l/min', 10), P('prelief', 'Relief valve opens at Δp (positive displacement)', 'bar', 6),
+    P('on', 'Running', '', true, { type: 'bool' })],
+  desc: 'Centrifugal pump: Δp = ρ·g·H₀·(1 − (Q/Q_max)²). Positive displacement: constant flow up to the relief pressure. Drawn from inlet to outlet; click to switch.',
+  flow(e, pin, pout, ctx) {
+    const fl = fluidOf(ctx), rise = pout - pin;
+    if (e.kind === 'positive') {
+      if (!e.on) return 1e-7 * (pin - pout);
+      return e.Qset / 60 * clamp((1.1 * e.prelief - rise) / (0.1 * e.prelief), 0, 1) + 1e-7 * (pin - pout);
+    }
+    const dp0 = fl.rho * 9.81 * e.H0 / 1e5, eps = 0.002;
+    const r = e.on ? 1 - rise / dp0 : -rise / dp0;
+    const q = r >= 0 ? (-eps + Math.sqrt(eps * eps + 4 * r)) / 2 : -(-eps + Math.sqrt(eps * eps - 4 * r)) / 2;
+    return q * e.Qmax / 60;
+  },
+  label(e) { return e.kind === 'positive' ? `${fmtNum(e.Qset)} l/min` : `${fmtNum(e.H0)} m · ${fmtNum(e.Qmax)} l/min`; },
+  info(e, pin, pout, Q, ctx) {
+    const fl = fluidOf(ctx), rise = pout - pin;
+    return [['State', e.on ? 'running' : 'off'], ['Pressure rise', fmtBar(rise)], ['Head', fix(rise * 1e5 / (fl.rho * 9.81), 1) + ' m'],
+      ['NPSH available', ((pin + 1.01325 - (fl.pv || 0)) * 1e5 / (fl.rho * 9.81)).toFixed(1) + ' m (compare with the pump’s NPSHr)'],
+      ['Hydraulic power', fmtW(Math.max(0, rise * 1e5 * Q * 1e-3))]];
+  },
+};
+
+TYPES.lflow = {
+  only: 'liquid',
+  name: 'Flow meter', n: 2, key: 'q',
+  params: [],
+  desc: 'Measures the volume flow (negligible pressure drop).',
+  flow(e, pa, pb) { return (pa - pb) * 1e3; },
+  label() { return ''; },
+  info() { return []; },
+};
+
+TYPES.ltemp = {
+  only: 'liquid',
+  name: 'Temperature sensor', n: 1, key: 'h',
+  params: [P('target', 'Timer target (0 = off)', '°C', 0),
+    P('tdir', 'Timer counts', '', 'any', { type: 'enum', opts: { down: { name: 'cooling (falling)' }, up: { name: 'heating (rising)' }, any: { name: 'either direction' } } })],
+  desc: 'Coolant temperature at its connection point (mixed temperature at junctions).',
+  timerVal(e, sim) { return sim.nodeT(e); },
+  timer(e, ctx) { return timerText(e, ctx, fmtT); },
+  label() { return ''; },
+};
+
+TYPES.lpart = {
+  only: 'liquid',
+  name: 'Cooled part', n: 2, key: 'k',
+  params: [P('P', 'Heat load', 'W', 300), P('m', 'Mass', 'kg', 5), P('mat', 'Material', '', 'al', { type: 'enum', opts: SOLIDS }),
+    P('dch', 'Cooling channel diameter', 'mm', 6), P('Lch', 'Cooling channel length', 'm', 1),
+    P('K', 'Channel loss coefficient K (bends)', '', 3), P('eps', 'Channel roughness', 'mm', 0.02),
+    P('Rc', 'Extra wall/contact resistance', 'K/W', 0), P('hamb', 'Heat loss to ambient h·A', 'W/K', 0),
+    P('T0', 'Initial temperature', '°C', 20),
+    P('target', 'Timer target (0 = off)', '°C', 0),
+    P('tdir', 'Timer counts', '', 'any', { type: 'enum', opts: { down: { name: 'cooling (falling)' }, up: { name: 'heating (rising)' }, any: { name: 'either direction' } } })],
+  state: { T: null },
+  desc: 'Structural part (lumped thermal mass m·c) with a heat load and a drilled/milled cooling channel. Channel hydraulics as a tube; heat transfer h from Nu (VDI Heat Atlas G1: laminar with entrance effects, Gnielinski turbulent, interpolated 2300–10⁴), coolant heating by ε-NTU. Fluid flows from the first to the second terminal (or reverse).',
+  reset(e) { e.T = e.T0; },
+  flow(e, pa, pb, ctx) { return tubeFlow(pa, pb, e.dch / 1000, e.Lch, e.K, e.eps / 1000, fluidOf(ctx)); },
+  timerVal(e) { return e.T!; },
+  timer(e, ctx) { return timerText(e, ctx, fmtT); },
+  label(e) { return `${fmtW(e.P)} · ${fmtNum(e.m)} kg`; },
+  info(e, pa, pb, Q, ctx) {
+    const fl = fluidOf(ctx), ht = channelHA(e.dch / 1000, e.Lch, Q, fl);
+    return ([['Part temperature', fmtT(e.T)], ['Heat to coolant', fmtW(e._Qh || 0)],
+      ['Coolant in → out', fmtT(e._Tin) + ' → ' + fmtT(e._Tout)], ['h (channel)', fmtNum(ht.h) + ' W/(m²·K)'],
+      ['UA', fmtNum(e._UA || 0) + ' W/K'], ['Time constant m·c/UA', e._UA ? fmtNum(e.m * (SOLIDS[e.mat] || SOLIDS.al).c / e._UA) + ' s' : '—']] as Rows)
+      .concat(hydInfo(Q, pa, pb, e.dch / 1000, fl));
+  },
+};
+
+// ---- Coolant temperature transport + part heat balance --------------------------------
+export function liquidThermal(sim: SimState, dt: number) {
+  const fl = sim.fluid;
+  const nodes = sim.net.nodes, n = nodes.length, els = sim.elements;
+  for (const e of els) if (e.t === 'lpart') {
+    if (e.T == null) e.T = e.T0;
+    const md = Math.abs(e._Q || 0) * 1e-3 * fl.rho;
+    const ht = channelHA(e.dch / 1000, e.Lch, e._Q || 0, fl);
+    const UA = 1 / (1 / ht.hA + Math.max(e.Rc, 0));
+    e._UA = UA; e._md = md;
+    e._eps = md > 0 ? 1 - Math.exp(-UA / (md * fl.cp)) : 0;
+  }
+  // net supply from fixed-pressure sources
+  const supply = new Float64Array(n);
+  for (const e of els) {
+    const T = TYPES[e.t];
+    if (T.n !== 2 || !T.flow || e._off) continue;
+    const Q = e._Q || 0, [a, b] = e._n;
+    supply[a] += Q; supply[b] -= Q; // net outflow of each node
+  }
+  for (let it = 0; it < n + 2; it++) {
+    const sQ = new Float64Array(n), sQT = new Float64Array(n);
+    for (let i = 0; i < n; i++) if (nodes[i].fixedT != null && supply[i] > 0) { sQ[i] += supply[i]; sQT[i] += supply[i] * nodes[i].fixedT!; }
+    for (const e of els) {
+      const T = TYPES[e.t];
+      if (T.n !== 2 || !T.flow || e._off) continue;
+      const Q = e._Q || 0;
+      if (Math.abs(Q) < 1e-12) continue;
+      const [a, b] = e._n, from = Q > 0 ? a : b, to = Q > 0 ? b : a;
+      const Tin = nodes[from].T;
+      const Tout = e.t === 'lpart' ? Tin + e._eps * (e.T! - Tin) : Tin;
+      sQ[to] += Math.abs(Q); sQT[to] += Math.abs(Q) * Tout;
+    }
+    let md = 0;
+    for (let i = 0; i < n; i++) if (sQ[i] > 1e-12) { const nt = sQT[i] / sQ[i]; md = Math.max(md, Math.abs(nt - nodes[i].T)); nodes[i].T = nt; }
+    if (md < 1e-7) break;
+  }
+  // design checks: boiling / cavitation, freezing, flow velocity
+  const u = SUBSTANCES[sim.sub], bara = (i: number) => nodes[i].p + 1.01325;
+  const pvAt = (i: number) => (!u.sat ? fl.pv || 0 : nodes[i].T >= u.d.Tc ? Infinity : psat(sim.sub, Math.max(nodes[i].T, u.d.Tt)));
+  sim.boils = !!u.sat && nodes.some((x, i) => x.conn && x.T < u.d.Tc && bara(i) < pvAt(i) * (1 - 1e-9) && els.some(e => e._n && !e._off && e.t !== 'wire' && e._n.includes(i)));
+  for (const e of els) {
+    if (e.t === 'wire' || e._off || !e._n) continue;
+    const w: string[] = [], bi = e._n.find(i => bara(i) < pvAt(i));
+    if (bi != null) {
+      const pv = pvAt(bi), T = nodes[bi].T, tb = u.sat ? tsat(sim.sub, bara(bi)) : NaN;
+      w.push(!isFinite(pv) ? `above the critical temperature (${fmtNum(u.d!.Tc)} °C) there is no liquid – not calculated`
+        : `would boil here: pressure ${fmtBar(Math.max(bara(bi), 0))} abs is below the vapour pressure ${fmtBar(pv)} abs at ${fmtT(T)}${isFinite(tb) ? ` (boils at ${fmtT(tb)})` : ''}; no evaporation is calculated for this substance or state setting`);
+    } else if (e.t === 'lpump' && e.on && (bara(e._n[0]) - pvAt(e._n[0])) * 1e5 / (fl.rho * 9.81) < 2) w.push('NPSH available < 2 m – cavitation risk');
+    if (u.sat && e._n.some(i => nodes[i].T < u.d.Tt)) w.push(`below the freezing point (${fmtNum(u.d.Tt)} °C) – solid state is not calculated`);
+    const D = e.t === 'pipe' ? e.dmm / 1000 : e.t === 'lpart' ? e.dch / 1000 : 0;
+    if (D && e._Q) { const v = tubeState(e._Q, D, fl).v; if (v > 3) w.push(`velocity ${v.toFixed(1)} m/s > 3 m/s (erosion, noise, pressure surges)`); }
+    e.warn = w.join('; ');
+  }
+  for (const e of els) if (e.t === 'lpart') {
+    const Q = e._Q || 0, from = Q >= 0 ? e._n[0] : e._n[1];
+    const Tin = nodes[from].T, Gc = e._md * fl.cp * e._eps;
+    const C = e.m * (SOLIDS[e.mat] || SOLIDS.al).c;
+    if (dt > 0) { // exact exponential step for constant inlet temperature
+      const g = Gc + e.hamb;
+      if (g > 0) { const Teq = (e.P + Gc * Tin + e.hamb * sim.Tamb) / g; e.T = Teq + (e.T! - Teq) * Math.exp(-g * dt / C); }
+      else e.T! += e.P * dt / C;
+    }
+    e._Tin = Tin; e._Tout = Tin + e._eps * (e.T! - Tin); e._Qh = Gc * (e.T! - Tin);
+  }
+  // liquid properties follow the mean temperature of the circuit (in steps, so that a steady state settles)
+  const Tm = nodes.reduce((a, x) => a + x.T, 0) / n;
+  if (dt > 0 && u.sat && Math.abs(Tm - sim.propT) > 0.5) sim.propT = Tm;
+}

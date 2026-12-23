@@ -1,0 +1,2649 @@
+/* Editor, renderer and scope of FluidCircuit.
+ * The internal id stays "vacsim" (localStorage keys, app field in files, window.vacsim):
+ * renaming it would lose circuits and parts already saved in browsers. */
+(function () {
+  'use strict';
+  const { TYPES, GAUGES, MATERIALS, Sim, fmtP, fmtQ, fmtNum, fmtTime, clamp, SUBSTANCES, CUSTOM, PATM, fmtBar, fmtBarG, fmtLmin, fmtT, fmtW } = VAC;
+  const GRID = 16;
+  const $ = s => document.querySelector(s);
+  const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+  const sim = new Sim('air');
+  // gas or liquid follows from substance, pressure and temperature (Sim.updatePhase); the interface shows the matching parts and units
+  const isLiq = () => sim.domain === 'liquid';
+  let shownPhase = 'gas'; // state the interface is built for
+  let running = true;
+  let speedExp = 1;
+  const view = { ox: 40, oy: 40, s: 1 };
+  let mode = 'select';
+  let selection = new Set();
+  let hover = null, hoverPost = null;
+  let drag = null;
+  let nextId = 1;
+  const reduceMotion = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const opts = { dots: !reduceMotion, labels: true, grid: true }; // moving flow dots off when the user asked for less motion
+  let notes = '';
+  let undoStack = [], redoStack = [];
+  let dirty = true;
+  let clipboard = null;
+
+  // ---- Presets (toolbar + Draw menu) ---------------------------------------
+  // ph: offered only while the substance is gaseous / liquid; parts whose type fits one state only follow from TYPES[t].only
+  const ALL_PRESETS = [
+    { id: 'select', label: 'Select', key: 'Escape' },
+    { id: 'lib', label: 'Parts library…', key: 'y' },
+    { g: 'Lines & valves' },
+    { id: 'wire', t: 'wire', label: 'Connection', key: 'w', q: 1 },
+    { id: 'pipe', t: 'pipe', label: 'Pipe / hose', key: 'p', q: 1 },
+    { id: 'valve', t: 'valve', label: 'Valve (bore)', key: 'v', q: 1 },
+    { id: 'anglevalve', t: 'valve', label: 'Angle valve', p: { angle: true } },
+    { id: 'cvalve', t: 'cvalve', label: 'Datasheet valve', key: 'x', ph: 'gas', p: { name: 'Solenoid valve', C: 0.4, b: 0.3, open: false } },
+    { id: 'cvalve', t: 'cvalve', label: 'Datasheet valve', key: 'x', ph: 'liquid', p: { name: 'Valve', spec: 'kv', Kv: 1.5 } },
+    { id: 'fitting', t: 'cvalve', label: 'Fitting / coupling', ph: 'gas', p: { name: 'Push-in fitting', C: 1.2, b: 0.4, sw: false } },
+    { id: 'fitting', t: 'cvalve', label: 'Fitting / coupling', ph: 'liquid', p: { name: 'Quick coupling', spec: 'kv', Kv: 0.8, sw: false } },
+    { id: 'elbow', t: 'cvalve', label: 'Elbow (K value)', p: { name: 'Elbow 90°', spec: 'K', K: 0.9, d: 8, sw: false } },
+    { id: 'needle', t: 'needle', label: 'Needle / leak valve', key: 'n' },
+    { id: 'orifice', t: 'orifice', label: 'Orifice', key: 'o' },
+    { g: 'Volumes & supplies' },
+    { id: 'chamber', t: 'chamber', label: 'Chamber', key: 'k' },
+    { id: 'atm', t: 'source', label: 'Atmosphere', key: 'a', ph: 'gas' },
+    { id: 'bottle', t: 'source', label: 'Gas supply', ph: 'gas', p: { p: 1500, name: 'Gas supply' } },
+    { id: 'supply', t: 'source', label: 'Supply', key: 'a', ph: 'liquid', p: { p: 5013, name: 'Supply' } },
+    { id: 'return', t: 'source', label: 'Return / open tank', ph: 'liquid', p: { name: 'Return' } },
+    { id: 'leak', t: 'leak', label: 'Leak', key: 'l' },
+    { id: 'mfc', t: 'mfc', label: 'Gas inlet (MFC)', key: 'm' },
+    { g: 'Pumps' },
+    { id: 'rotary', t: 'rotary', label: 'Rotary vane', key: 'r' },
+    { id: 'scroll', t: 'rotary', label: 'Scroll pump', p: { S: 5, pult: 1e-2, name: 'Scroll pump' } },
+    { id: 'diaphragm', t: 'rotary', label: 'Diaphragm pump', p: { S: 0.6, pult: 2, name: 'Diaphragm pump' } },
+    { id: 'roots', t: 'roots', label: 'Roots', key: 'b' },
+    { id: 'turbo', t: 'turbo', label: 'Turbo', key: 't' },
+    { id: 'diffusion', t: 'diffusion', label: 'Diffusion', key: 'f' },
+    { id: 'cryo', t: 'cryo', label: 'Cryo', key: 'c' },
+    { id: 'ion', t: 'ion', label: 'Ion pump', key: 'i' },
+    { id: 'lpump', t: 'lpump', label: 'Centrifugal pump', key: 'u' },
+    { id: 'lgear', t: 'lpump', label: 'Gear pump', p: { kind: 'positive', name: 'Gear pump' } },
+    { g: 'Cooling' },
+    { id: 'lpart', t: 'lpart', label: 'Cooled part', key: 'k', q: 1 },
+    { g: 'Refrigeration' },
+    { id: 'compressor', t: 'compressor', label: 'Compressor' },
+    { id: 'condenser', t: 'condenser', label: 'Condenser' },
+    { id: 'txv', t: 'txv', label: 'Expansion valve' },
+    { id: 'evaporator', t: 'evaporator', label: 'Evaporator' },
+    { id: 'receiver', t: 'receiver', label: 'Receiver / filling' },
+    { g: 'Gauges & sensors' },
+    { id: 'gauge', t: 'gauge', label: 'Pressure gauge', key: 'g', p: { kind: 'mano' } },
+    { id: 'cdg', t: 'gauge', label: 'Diaphragm gauge', p: { kind: 'cdg' }, ph: 'gas' },
+    { id: 'pirani', t: 'gauge', label: 'Pirani', p: { kind: 'pirani' } },
+    { id: 'iongauge', t: 'gauge', label: 'Ion gauge', p: { kind: 'ion' } },
+    { id: 'combi', t: 'gauge', label: 'Combi gauge', p: { kind: 'combi' } },
+    { id: 'lflow', t: 'lflow', label: 'Flow meter', key: 'q' },
+    { id: 'ltemp', t: 'ltemp', label: 'Temperature sensor', key: 'h' },
+  ];
+  const fits = (t, params) => !VAC.offReason(Object.assign({ t }, params), sim.domain, VAC.canPhase(sim.sub, sim.sel));
+  function presetsNow() {
+    const l = ALL_PRESETS.filter(p => !p.t || ((!p.ph || p.ph === sim.domain) && fits(p.t, p.p)));
+    return l.filter((p, i) => !p.g || (l[i + 1] && !l[i + 1].g)); // no empty groups
+  }
+  let PRESETS = presetsNow();
+  const presetById = id => PRESETS.find(p => p.id === id) || libPresets.get(id);
+
+  // ---- Pressure colours ----------------------------------------------------
+  const hueOf = p => 270 * (1 - clamp((Math.log10(Math.max(p, 1e-14)) + 10) / 13, 0, 1));
+  const pcol = (p, a) => `hsl(${hueOf(p).toFixed(0)} 85% 58%${a != null ? ' / ' + a : ''})`;
+  const trange = { lo: 18, hi: 22 };
+  const tcol = (t, a) => `hsl(${(235 * (1 - clamp((t - trange.lo) / (trange.hi - trange.lo), 0, 1))).toFixed(0)} 85% 58%${a != null ? ' / ' + a : ''})`;
+  const tOf = (e, i = 0) => (sim.net && e._n ? sim.net.nodes[e._n[i]].T : 20);
+  const ncol = (e, i, a) => (isLiq() ? tcol(tOf(e, i), a) : pcol(pOf(e, i), a));
+  function updateTRange() {
+    if (!isLiq() || !sim.net) return;
+    let lo = Infinity, hi = -Infinity;
+    for (const n of sim.net.nodes) { lo = Math.min(lo, n.T); hi = Math.max(hi, n.T); }
+    for (const e of sim.elements) if (e.t === 'lpart' && e.T != null) { lo = Math.min(lo, e.T); hi = Math.max(hi, e.T); }
+    for (const e of sim.elements) if (e.t === 'evaporator' && sim.two) { const t = TYPES.evaporator.T(e, sim); lo = Math.min(lo, t); hi = Math.max(hi, t); }
+    if (!isFinite(lo)) { lo = 18; hi = 22; }
+    if (hi - lo < 2) { const m = (hi + lo) / 2; lo = m - 1; hi = m + 1; }
+    trange.lo = lo; trange.hi = hi;
+  }
+
+  // ---- Canvas setup -------------------------------------------------------
+  const cv = $('#cv'), cx = cv.getContext('2d');
+  const sc = $('#sc'), sx = sc.getContext('2d');
+  let W = 0, H = 0, SW = 0, SH = 0, DPR = 1;
+  function resize() {
+    DPR = window.devicePixelRatio || 1;
+    const r = cv.getBoundingClientRect();
+    W = r.width; H = r.height;
+    cv.width = Math.round(W * DPR); cv.height = Math.round(H * DPR);
+    const r2 = sc.getBoundingClientRect();
+    SW = r2.width; SH = r2.height;
+    sc.width = Math.round(SW * DPR); sc.height = Math.round(SH * DPR);
+  }
+  const ro = new ResizeObserver(resize);
+  ro.observe(cv); ro.observe(sc);
+
+  const toWorld = (mx, my) => ({ x: (mx - view.ox) / view.s, y: (my - view.oy) / view.s });
+  const snap = v => Math.round(v / GRID) * GRID;
+  const sup = n => String(n).replace(/./g, c => '⁰¹²³⁴⁵⁶⁷⁸⁹'['0123456789'.indexOf(c)] || (c === '-' ? '⁻' : c));
+
+  // ---- Element helpers -----------------------------------------------------
+  function newElement(preset, x1, y1, x2, y2) {
+    const T = TYPES[preset.t];
+    const e = { id: nextId++, t: preset.t, x1, y1, x2, y2 };
+    for (const p of T.params) e[p.k] = p.def;
+    Object.assign(e, preset.p || {});
+    return e;
+  }
+  function geom(e) {
+    const dx = e.x2 - e.x1, dy = e.y2 - e.y1, L = Math.hypot(dx, dy) || 1;
+    const ux = dx / L, uy = dy / L;
+    let nx = -uy, ny = ux;
+    if (ny < -0.01 || (Math.abs(ny) < 0.01 && nx < 0)) { nx = -nx; ny = -ny; }
+    return { dx, dy, L, ux, uy, nx, ny, mx: (e.x1 + e.x2) / 2, my: (e.y1 + e.y2) / 2 };
+  }
+  const elName = e => e.name || TYPES[e.t].name;
+  const pOf = (e, i = 0) => (sim.net && e._n ? sim.net.nodes[e._n[i]].p : (isLiq() ? 0 : 1013));
+  const labelOf = e => TYPES[e.t].label(e, isLiq());
+  // a part that is switched out (does not fit the state) or its design warning
+  const warnOf = e => e._off || e.warn || '';
+
+  function serialize(els) {
+    return JSON.stringify(els, (k, v) => (k[0] === '_' || k === 'warn' || k === 'wait' ? undefined : v));
+  }
+  function load(elements, keepIds) {
+    sim.elements = elements.map(VAC.migrateEl).filter(e => TYPES[e.t]);
+    for (const e of sim.elements) {
+      if (!keepIds || !e.id) e.id = nextId++;
+    }
+    nextId = Math.max(nextId, ...sim.elements.map(e => e.id + 1), 1);
+    selection.clear(); hover = null;
+    sim.rebuild(false); syncPhase();
+    dirty = true;
+  }
+  // undo steps hold the parts and the substance with its settings
+  const medium = () => ({ sub: sim.sub, sel: sim.sel, custom: sim.custom, Tamb: sim.Tamb });
+  const undoState = () => `{"m":${JSON.stringify(medium())},"els":${serialize(sim.elements)}}`;
+  function snapshot() { undoStack.push(undoState()); if (undoStack.length > 100) undoStack.shift(); redoStack = []; }
+  function undo() {
+    if (!undoStack.length) return;
+    redoStack.push(undoState());
+    restore(undoStack.pop());
+  }
+  function redo() {
+    if (!redoStack.length) return;
+    undoStack.push(undoState());
+    restore(redoStack.pop());
+  }
+  function restore(json) {
+    const o = JSON.parse(json), els = o.els, ids = new Set([...selection].map(e => e.id));
+    Object.assign(sim, o.m);
+    sim.elements = els; hover = null;
+    selection = new Set(els.filter(e => ids.has(e.id))); // undo keeps what was selected
+    changed(); syncMedium();
+  }
+  function changed() {
+    sim.rebuild(true); dirty = true;
+    if (syncPhase()) toast(sim.two ? 'Now calculated with evaporation and condensation' : `Now calculated as a ${isLiq() ? 'liquid' : 'gas'} – parts and units follow`);
+  }
+
+  // ---- Hit testing -----------------------------------------------------------
+  function distSeg(px, py, x1, y1, x2, y2) {
+    const dx = x2 - x1, dy = y2 - y1, l2 = dx * dx + dy * dy;
+    const t = l2 ? clamp(((px - x1) * dx + (py - y1) * dy) / l2, 0, 1) : 0;
+    return Math.hypot(px - x1 - t * dx, py - y1 - t * dy);
+  }
+  function bodyDist(e, w) {
+    if (TYPES[e.t].n !== 1) return Infinity;
+    if (e.t === 'chamber') {
+      const ddx = Math.abs(w.x - e.x2) - 42, ddy = Math.abs(w.y - e.y2) - 24;
+      return Math.max(ddx, ddy, 0) === 0 ? 0 : Math.hypot(Math.max(ddx, 0), Math.max(ddy, 0));
+    }
+    return Math.max(0, Math.hypot(w.x - e.x2, w.y - e.y2) - 16);
+  }
+  function hitElement(w) {
+    let best = null, bd = 9 / view.s + 2;
+    for (let i = sim.elements.length - 1; i >= 0; i--) {
+      const e = sim.elements[i];
+      const d = Math.min(distSeg(w.x, w.y, e.x1, e.y1, e.x2, e.y2), bodyDist(e, w));
+      if (d < bd) { bd = d; best = e; }
+    }
+    return best;
+  }
+  function hitPost(w, e) {
+    const r = 7 / view.s + 2;
+    if (Math.hypot(w.x - e.x1, w.y - e.y1) < r) return 1;
+    if (Math.hypot(w.x - e.x2, w.y - e.y2) < r) return 2;
+    return 0;
+  }
+  function postAt(w) {
+    const r = 7 / view.s + 2;
+    for (const e of sim.elements) {
+      if (Math.hypot(w.x - e.x1, w.y - e.y1) < r) return { x: e.x1, y: e.y1, e, i: 0 };
+      if (TYPES[e.t].n === 2 && Math.hypot(w.x - e.x2, w.y - e.y2) < r) return { x: e.x2, y: e.y2, e, i: 1 };
+    }
+    return null;
+  }
+
+  // ---- Rendering --------------------------------------------------------------
+  function line(x1, y1, x2, y2, col, w) {
+    cx.strokeStyle = col; cx.lineWidth = w;
+    cx.beginPath(); cx.moveTo(x1, y1); cx.lineTo(x2, y2); cx.stroke();
+  }
+  function text(s, x, y, col, align, font, base) {
+    cx.fillStyle = col; cx.textAlign = align || 'center'; cx.textBaseline = base || 'middle';
+    cx.font = font || '11px "IBM Plex Sans", sans-serif';
+    cx.fillText(s, x, y);
+  }
+  function circle(x, y, r, fill, stroke, lw) {
+    cx.beginPath(); cx.arc(x, y, r, 0, Math.PI * 2);
+    if (fill) { cx.fillStyle = fill; cx.fill(); }
+    if (stroke) { cx.strokeStyle = stroke; cx.lineWidth = lw || 2; cx.stroke(); }
+  }
+  const BG = '#0b0d10';
+
+  function bodyHalf(e) {
+    switch (e.t) {
+      case 'valve': case 'needle': return 11;
+      case 'cvalve': return e.sw === false ? 7 : 11;
+      case 'orifice': return 4;
+      case 'rotary': case 'roots': case 'turbo': case 'diffusion': case 'lpump': case 'compressor': return 17;
+      case 'txv': return 11;
+      case 'lflow': return 11;
+      case 'lpart': case 'condenser': case 'evaporator': return 30;
+      default: return 0;
+    }
+  }
+
+  function drawPumpGlyph(e, x, y, r, ux, uy, col, rot) {
+    // DIN-style pump: circle with converging lines pointing to the outlet
+    circle(x, y, r, BG, col, 2);
+    if (ux != null) {
+      const nx = -uy, ny = ux;
+      cx.strokeStyle = col; cx.lineWidth = 1.5; cx.beginPath();
+      cx.moveTo(x + nx * r * 0.98 - ux * 2, y + ny * r * 0.98 - uy * 2);
+      cx.lineTo(x + ux * r, y + uy * r);
+      cx.lineTo(x - nx * r * 0.98 - ux * 2, y - ny * r * 0.98 - uy * 2);
+      cx.stroke();
+    }
+    cx.save(); cx.translate(x, y); cx.rotate(rot || 0);
+    cx.strokeStyle = col; cx.fillStyle = col; cx.lineWidth = 1.5;
+    const g = r * 0.45;
+    switch (e.t) {
+      case 'compressor': // piston in its cylinder
+        cx.beginPath(); cx.arc(0, 0, g * 0.75, 0, Math.PI * 2); cx.stroke(); circle(g * 0.35, 0, g * 0.25, col);
+        break;
+      case 'rotary':
+        cx.beginPath(); cx.arc(g * 0.3, 0, g * 0.7, 0, Math.PI * 2); cx.stroke();
+        cx.beginPath(); cx.moveTo(-g * 0.4, 0); cx.lineTo(g, 0); cx.stroke();
+        break;
+      case 'roots':
+        for (const s of [-1, 1]) { cx.beginPath(); cx.ellipse(0, s * g * 0.45, g * 0.75, g * 0.35, 0, 0, Math.PI * 2); cx.stroke(); }
+        break;
+      case 'turbo':
+        for (let k = 0; k < 5; k++) { cx.rotate(Math.PI * 2 / 5); cx.beginPath(); cx.moveTo(0, 0); cx.quadraticCurveTo(g * 0.6, -g * 0.3, g, 0); cx.stroke(); }
+        break;
+      case 'diffusion':
+        for (const s of [-1, 0, 1]) { cx.beginPath(); cx.moveTo(-g * 0.6, s * g * 0.6 + g * 0.2); cx.lineTo(0, s * g * 0.6 - g * 0.2); cx.lineTo(g * 0.6, s * g * 0.6 + g * 0.2); cx.stroke(); }
+        break;
+      case 'cryo':
+        for (let k = 0; k < 3; k++) { cx.rotate(Math.PI / 3); cx.beginPath(); cx.moveTo(-g, 0); cx.lineTo(g, 0); cx.stroke(); }
+        break;
+      case 'lpump':
+        for (let k = 0; k < 4; k++) { cx.rotate(Math.PI / 2); cx.beginPath(); cx.moveTo(g * 0.2, 0); cx.quadraticCurveTo(g * 0.7, g * 0.1, g, g * 0.5); cx.stroke(); }
+        circle(0, 0, g * 0.22, null, cx.strokeStyle, 1.5);
+        break;
+      case 'ion':
+        cx.beginPath(); cx.rect(-g * 0.8, -g * 0.8, g * 1.6, g * 1.6); cx.stroke();
+        cx.beginPath(); cx.moveTo(-g * 0.8, 0); cx.lineTo(g * 0.8, 0); cx.stroke();
+        break;
+    }
+    cx.restore();
+  }
+
+  const isOn = e => (TYPES[e.t].toggle ? !!e[TYPES[e.t].toggle] : true);
+  const canToggle = e => !!TYPES[e.t].toggle && e.sw !== false;
+
+  function drawLCD(s, ax, ay, nx, ny, dim) {
+    cx.font = '600 12px "IBM Plex Mono", monospace';
+    const tw = cx.measureText(s).width + 10;
+    let lx, ly;
+    if (Math.abs(nx) > 0.5) { lx = nx > 0 ? ax : ax - tw; ly = ay - 9; } else { lx = ax - tw / 2; ly = ny > 0 ? ay : ay - 18; }
+    cx.fillStyle = '#1a1405'; cx.fillRect(lx, ly, tw, 18);
+    cx.strokeStyle = '#5c4a12'; cx.lineWidth = 1; cx.strokeRect(lx, ly, tw, 18);
+    text(s, lx + 5, ly + 9, dim ? '#a08440' : '#ffc94a', 'left', '600 12px "IBM Plex Mono", monospace');
+    return { lx, ly, tw };
+  }
+  function drawTimer(tm, tx, ty, done) {
+    cx.font = '600 11px "IBM Plex Mono", monospace';
+    const w2 = cx.measureText(tm).width + 10;
+    cx.fillStyle = '#06121a'; cx.fillRect(tx, ty, w2, 16);
+    cx.strokeStyle = '#1b5a78'; cx.lineWidth = 1; cx.strokeRect(tx, ty, w2, 16);
+    text(tm, tx + 5, ty + 8, done ? '#46c8ff' : '#7fa8bd', 'left', '600 11px "IBM Plex Mono", monospace');
+  }
+  // dial at (x,y) with its lead along g: LCD continues the lead, name beside
+  function drawMeter(e, g, x, y, s, dim, name, tm) {
+    const vert = Math.abs(g.uy) > Math.abs(g.ux);
+    let r;
+    if (vert) r = drawLCD(s, x, g.uy < 0 ? y - 15 : y + 15, 0, g.uy < 0 ? -1 : 1, dim);
+    else r = drawLCD(s, g.ux > 0 ? x + 15 : x - 15, y, g.ux > 0 ? 1 : -1, 0, dim);
+    if (opts.labels && name) { if (vert) text(name, x + 15, y - 2, '#9aa6b4', 'left'); else text(name, x, y + 20, '#9aa6b4', 'center'); }
+    if (tm) drawTimer(tm, vert ? x + 15 : r.lx, vert ? y + 9 : r.ly + 20, e.tHit != null);
+  }
+  function drawElement(e, now) {
+    const T0 = TYPES[e.t];
+    if (!e._off) { drawPart(e, now); return; }
+    cx.globalAlpha = 0.35; drawPart(e, now); cx.globalAlpha = 1; // kept in the circuit, not calculated
+    const x = TYPES[e.t].n === 1 ? e.x2 : (e.x1 + e.x2) / 2, y = TYPES[e.t].n === 1 ? e.y2 : (e.y1 + e.y2) / 2;
+    text(T0.only === 'phase' ? 'needs a refrigerant' : isLiq() ? 'only for gases' : 'only for liquids', x, y - (TYPES[e.t].n === 1 ? 46 : 30), '#ffb38a', 'center');
+  }
+  function drawPart(e, now) {
+    const T = TYPES[e.t];
+    const g = geom(e);
+    const pa = pOf(e, 0), pb = T.n === 2 ? pOf(e, 1) : pa;
+    const ca = ncol(e, 0), cb = T.n === 2 ? ncol(e, 1) : ca;
+    const sel = selection.has(e), hov = hover === e;
+    if (sel || hov) {
+      cx.lineCap = 'round';
+      line(e.x1, e.y1, e.x2, e.y2, sel ? 'rgba(70,200,255,.35)' : 'rgba(255,255,255,.12)', 16);
+      cx.lineCap = 'butt';
+    }
+    const grad = () => { const gr = cx.createLinearGradient(e.x1, e.y1, e.x2, e.y2); gr.addColorStop(0, ca); gr.addColorStop(1, cb); return gr; };
+    const hb = bodyHalf(e);
+    let labelOff = 12;
+
+    if (e.t === 'wire') {
+      line(e.x1, e.y1, e.x2, e.y2, ca, 3);
+    } else if (e.t === 'pipe') {
+      const dcm = (e.dmm || 10) / 10;
+      const w = clamp(1.5 + 2.2 * Math.log2(dcm + 1), 2.5, 10);
+      const gr = grad();
+      cx.globalAlpha = 0.28; line(e.x1, e.y1, e.x2, e.y2, gr, 2 * w); cx.globalAlpha = 1;
+      for (const s of [-1, 1]) line(e.x1 + g.nx * w * s, e.y1 + g.ny * w * s, e.x2 + g.nx * w * s, e.y2 + g.ny * w * s, gr, 1.5);
+      line(e.x1 - g.nx * w, e.y1 - g.ny * w, e.x1 + g.nx * w, e.y1 + g.ny * w, ca, 1.5);
+      line(e.x2 - g.nx * w, e.y2 - g.ny * w, e.x2 + g.nx * w, e.y2 + g.ny * w, cb, 1.5);
+      labelOff = w + 9;
+    } else if (T.n === 2) {
+      // leads
+      line(e.x1, e.y1, g.mx - g.ux * hb, g.my - g.uy * hb, ca, 3);
+      line(g.mx + g.ux * hb, g.my + g.uy * hb, e.x2, e.y2, cb, 3);
+      const x = g.mx, y = g.my;
+      if (e.t === 'valve' || e.t === 'needle') {
+        const a = 10, b = 8;
+        const open = e.t === 'needle' ? e.open > 0 : e.open;
+        cx.beginPath();
+        cx.moveTo(x - g.ux * a + g.nx * b, y - g.uy * a + g.ny * b);
+        cx.lineTo(x - g.ux * a - g.nx * b, y - g.uy * a - g.ny * b);
+        cx.lineTo(x + g.ux * a + g.nx * b, y + g.uy * a + g.ny * b);
+        cx.lineTo(x + g.ux * a - g.nx * b, y + g.uy * a - g.ny * b);
+        cx.closePath();
+        cx.fillStyle = open ? BG : '#c9d2dc'; cx.fill();
+        cx.strokeStyle = open ? '#e8eef4' : '#c9d2dc'; cx.lineWidth = 1.8; cx.stroke();
+        if (e.t === 'valve' && e.angle) circle(x, y, 2.5, '#e8eef4');
+        if (e.t === 'needle') { line(x - g.nx * 13 - g.ux * 8, y - g.ny * 13 - g.uy * 8, x + g.nx * 13 + g.ux * 8, y + g.ny * 13 + g.uy * 8, '#e8eef4', 1.5); }
+        labelOff = 14;
+      } else if (e.t === 'cvalve') {
+        if (e.sw === false) { // connector: two coupling halves
+          cx.fillStyle = BG; cx.strokeStyle = '#e8eef4'; cx.lineWidth = 1.8;
+          for (const s of [-1, 1]) {
+            cx.beginPath();
+            const cxp = x + g.ux * 3.5 * s, cyp = y + g.uy * 3.5 * s;
+            cx.moveTo(cxp - g.ux * 3 + g.nx * 6, cyp - g.uy * 3 + g.ny * 6); cx.lineTo(cxp + g.ux * 3 + g.nx * 6, cyp + g.uy * 3 + g.ny * 6);
+            cx.lineTo(cxp + g.ux * 3 - g.nx * 6, cyp + g.uy * 3 - g.ny * 6); cx.lineTo(cxp - g.ux * 3 - g.nx * 6, cyp - g.uy * 3 - g.ny * 6);
+            cx.closePath(); cx.fill(); cx.stroke();
+          }
+          labelOff = 11;
+        } else {
+          const a = 10, b = 8;
+          cx.beginPath();
+          cx.moveTo(x - g.ux * a + g.nx * b, y - g.uy * a + g.ny * b);
+          cx.lineTo(x - g.ux * a - g.nx * b, y - g.uy * a - g.ny * b);
+          cx.lineTo(x + g.ux * a + g.nx * b, y + g.uy * a + g.ny * b);
+          cx.lineTo(x + g.ux * a - g.nx * b, y + g.uy * a - g.ny * b);
+          cx.closePath();
+          cx.fillStyle = e.open ? BG : '#c9d2dc'; cx.fill();
+          cx.strokeStyle = e.open ? '#e8eef4' : '#c9d2dc'; cx.lineWidth = 1.8; cx.stroke();
+          // solenoid actuator box
+          cx.fillStyle = BG; cx.strokeStyle = '#e8eef4'; cx.lineWidth = 1.5;
+          const bx = x - g.nx * 15, by = y - g.ny * 15;
+          cx.fillRect(bx - 5, by - 5, 10, 10); cx.strokeRect(bx - 5, by - 5, 10, 10);
+          line(x - g.nx * 8, y - g.ny * 8, x - g.nx * 10, y - g.ny * 10, '#e8eef4', 1.5);
+          labelOff = 14;
+        }
+      } else if (e.t === 'orifice') {
+        for (const s of [-1, 1]) line(x + g.nx * 3.5 * s, y + g.ny * 3.5 * s, x + g.nx * 13 * s, y + g.ny * 13 * s, '#e8eef4', 4);
+        line(e.x1, e.y1, e.x2, e.y2, grad(), 1);
+        labelOff = 18;
+      } else if (T.pump) {
+        const col = e.warn ? '#ff6b5b' : isOn(e) ? '#e8eef4' : '#68727e';
+        drawPumpGlyph(e, x, y, 16, g.ux, g.uy, col, e._rot || 0);
+        labelOff = 22;
+      } else if (e.t === 'lflow') {
+        circle(x, y, 11, BG, '#e8eef4', 1.8);
+        text('F', x, y + 0.5, '#e8eef4', 'center', '600 10px "IBM Plex Sans", sans-serif');
+        drawLCD(flowText(e), x + g.nx * 16, y + g.ny * 16, g.nx, g.ny);
+        if (opts.labels && e.name) text(e.name, x - g.nx * 18, y - g.ny * 18, '#9aa6b4', Math.abs(g.nx) > 0.5 ? (g.nx > 0 ? 'right' : 'left') : 'center');
+        return;
+      } else if (e.t === 'txv') {
+        const a = 10, b = 8;
+        cx.beginPath();
+        cx.moveTo(x - g.ux * a + g.nx * b, y - g.uy * a + g.ny * b); cx.lineTo(x - g.ux * a - g.nx * b, y - g.uy * a - g.ny * b);
+        cx.lineTo(x + g.ux * a + g.nx * b, y + g.uy * a + g.ny * b); cx.lineTo(x + g.ux * a - g.nx * b, y + g.uy * a - g.ny * b); cx.closePath();
+        cx.fillStyle = BG; cx.fill(); cx.strokeStyle = '#e8eef4'; cx.lineWidth = 1.8; cx.stroke();
+        line(x, y, x - g.nx * 13, y - g.ny * 13, '#e8eef4', 1.5); // diaphragm of the sensing bulb
+        cx.beginPath(); cx.arc(x - g.nx * 13, y - g.ny * 13, 6, 0, Math.PI * 2); cx.fillStyle = BG; cx.fill(); cx.stroke();
+        labelOff = 14;
+      } else if (e.t === 'condenser' || e.t === 'evaporator') {
+        const w = 30, h = 20, tm = e.t === 'evaporator' ? T.T(e, sim) : e.Tm == null ? sim.Tamb : e.Tm, live = !e._off && e.t === 'evaporator' && e.med !== 'fixed';
+        cx.save(); cx.translate(x, y); cx.rotate(Math.atan2(g.uy, g.ux));
+        cx.fillStyle = BG; cx.fillRect(-w, -h, 2 * w, 2 * h);
+        if (live) { cx.fillStyle = tcol(tm, 0.3); cx.fillRect(-w, -h, 2 * w, 2 * h); }
+        cx.strokeStyle = live ? tcol(tm) : '#c9d2dc'; cx.lineWidth = 2; cx.strokeRect(-w, -h, 2 * w, 2 * h);
+        const zg = cx.createLinearGradient(-w, 0, w, 0); zg.addColorStop(0, ca); zg.addColorStop(1, cb);
+        cx.strokeStyle = zg; cx.lineWidth = 2.5; cx.beginPath(); cx.moveTo(-w, 0);
+        for (let k = 0; k < 6; k++) cx.lineTo(-w + 7 + k * 9.2, k % 2 ? 14 : -14);
+        cx.lineTo(w, 0); cx.stroke(); cx.restore();
+        if (live) {
+          cx.font = '600 12px "IBM Plex Mono", monospace';
+          const tw = cx.measureText(fmtT(tm)).width + 8;
+          cx.fillStyle = 'rgba(11,13,16,0.85)'; cx.fillRect(x - tw / 2, y - 8, tw, 17);
+          text(fmtT(tm), x, y + 1, '#fff', 'center', '600 12px "IBM Plex Mono", monospace');
+        }
+        labelOff = 32;
+      } else if (e.t === 'lpart') {
+        const w = 30, h = 20;
+        cx.save(); cx.translate(x, y); cx.rotate(Math.atan2(g.uy, g.ux));
+        cx.fillStyle = BG; cx.fillRect(-w, -h, 2 * w, 2 * h);
+        cx.fillStyle = tcol(e.T == null ? 20 : e.T, 0.35); cx.fillRect(-w, -h, 2 * w, 2 * h);
+        cx.strokeStyle = tcol(e.T == null ? 20 : e.T); cx.lineWidth = 2; cx.strokeRect(-w, -h, 2 * w, 2 * h);
+        // cooling channel
+        cx.strokeStyle = '#cfe8ff'; cx.lineWidth = 1.5; cx.beginPath(); cx.moveTo(-w, 0);
+        for (let k = 0; k < 5; k++) { const xx = -w + 8 + k * 11; cx.lineTo(xx, k % 2 ? 12 : -12); }
+        cx.lineTo(w, 0); cx.stroke();
+        cx.restore();
+        // temperature on a dark plate so the channel drawing does not run through the digits
+        cx.font = '600 12px "IBM Plex Mono", monospace';
+        const tw = cx.measureText(fmtT(e.T)).width + 8;
+        cx.fillStyle = 'rgba(11,13,16,0.85)'; cx.fillRect(x - tw / 2, y - 8, tw, 17);
+        text(fmtT(e.T), x, y + 1, '#fff', 'center', '600 12px "IBM Plex Mono", monospace');
+        labelOff = 30;
+        const tm = T.timer(e, sim.ctx);
+        if (tm) drawTimer(tm, x - 40, y - 40, e.tHit != null);
+      }
+    } else {
+      // one-terminal: lead from post to body at (x2,y2)
+      line(e.x1, e.y1, e.x2, e.y2, ca, 3);
+      const x = e.x2, y = e.y2;
+      if (e.t === 'chamber') {
+        cx.fillStyle = BG; cx.fillRect(x - 40, y - 22, 80, 44);
+        cx.fillStyle = pcol(pa, 0.22); cx.fillRect(x - 40, y - 22, 80, 44);
+        cx.strokeStyle = ca; cx.lineWidth = 2; cx.strokeRect(x - 40, y - 22, 80, 44);
+        text(fmtNum(e.V) + ' l', x, y - 8, '#e8eef4', 'center', '600 11px "IBM Plex Sans", sans-serif');
+        text(fmtP(pa), x, y + 8, '#fff', 'center', '10px "IBM Plex Mono", monospace');
+        if (opts.labels && e.name) text(e.name, x, y - 30, '#9aa6b4', 'center');
+        return;
+      }
+      if (e.t === 'gauge') {
+        const gk = GAUGES[e.kind] || GAUGES.pirani;
+        circle(x, y, 11, BG, '#e8eef4', 1.8);
+        text(gk.sym, x, y + 0.5, '#e8eef4', 'center', '600 10px "IBM Plex Sans", sans-serif');
+        const r = T.read(e, pa, sim.ctx);
+        drawMeter(e, g, x, y, r.txt, r.under || r.over, e.name || (e.kind === 'mano' ? '' : gk.name), isLiq() ? '' : T.timer(e, sim.ctx));
+        return;
+      }
+      if (e.t === 'receiver') {
+        const st = sim.two && sim._st && e._n && !e._off ? sim._st[e._n[0]] : null, lv = st ? 1 - st.vol : 0;
+        cx.save(); cx.beginPath(); cx.roundRect(x - 11, y - 20, 22, 40, 10); cx.fillStyle = BG; cx.fill(); cx.clip();
+        cx.fillStyle = tcol(tOf(e), 0.6); cx.fillRect(x - 11, y + 20 - 40 * lv, 22, 40 * lv); cx.restore();
+        cx.beginPath(); cx.roundRect(x - 11, y - 20, 22, 40, 10); cx.strokeStyle = '#c9d2dc'; cx.lineWidth = 2; cx.stroke();
+        if (opts.labels) { text(e.name || 'Receiver', x + 17, y - 6, e.warn ? '#ff6b5b' : '#9aa6b4', 'left'); text(T.label(e), x + 17, y + 8, e.warn ? '#ff6b5b' : '#9aa6b4', 'left'); }
+        return;
+      }
+      if (e.t === 'ltemp') {
+        circle(x, y, 11, BG, '#e8eef4', 1.8);
+        text('T', x, y + 0.5, '#e8eef4', 'center', '600 10px "IBM Plex Sans", sans-serif');
+        drawMeter(e, g, x, y, fmtT(tOf(e)), false, e.name || '', T.timer ? T.timer(e, sim.ctx) : '');
+        return;
+      }
+      if (e.t === 'source' && isLiq()) { // tank / facility connection
+        cx.fillStyle = BG; cx.strokeStyle = '#c9d2dc'; cx.lineWidth = 2;
+        cx.beginPath(); cx.rect(x - 14, y - 10, 28, 20); cx.fill(); cx.stroke();
+        const Ts = T.fixedT(e, sim.Tamb);
+        cx.fillStyle = tcol(Ts, 0.6); cx.fillRect(x - 13, y - 2, 26, 11);
+        if (opts.labels) {
+          const lx = x + 20;
+          text(e.name || 'Supply', lx, y - 6, '#9aa6b4', 'left');
+          text(labelOf(e) + ' · ' + fmtT(Ts), lx, y + 8, '#9aa6b4', 'left');
+        }
+        return;
+      }
+      if (e.t === 'source') {
+        const isAtm = Math.abs(e.p - VAC.PATM) < 1;
+        if (isAtm) {
+          for (let k = 0; k < 3; k++) {
+            const w = 12 - k * 4, o = k * 4;
+            line(x - g.nx * w + g.ux * o, y - g.ny * w + g.uy * o, x + g.nx * w + g.ux * o, y + g.ny * w + g.uy * o, '#c9d2dc', 2);
+          }
+          if (opts.labels) text('atm', x + g.ux * 26, y + g.uy * 26, '#9aa6b4');
+        } else {
+          cx.fillStyle = BG; cx.strokeStyle = '#c9d2dc'; cx.lineWidth = 2;
+          cx.beginPath(); cx.roundRect(x - 9, y - 15, 18, 30, 7); cx.fill(); cx.stroke();
+          text(fmtP(e.p), x + 14, y, '#9aa6b4', 'left');
+        }
+        return;
+      }
+      if (e.t === 'leak') {
+        circle(x, y, 9, BG, '#ff9b7a', 1.5);
+        cx.strokeStyle = '#ff9b7a'; cx.lineWidth = 1.5; cx.beginPath();
+        cx.moveTo(x - 5, y + 2); cx.quadraticCurveTo(x - 2, y - 5, x, y); cx.quadraticCurveTo(x + 2, y + 5, x + 5, y - 2); cx.stroke();
+        if (opts.labels) text('leak ' + fmtNum(e.QL), x, y + 18, '#9aa6b4');
+        return;
+      }
+      if (e.t === 'mfc') {
+        cx.fillStyle = BG; cx.fillRect(x - 18, y - 10, 36, 20);
+        cx.strokeStyle = e.on ? '#e8eef4' : '#68727e'; cx.lineWidth = 1.8; cx.strokeRect(x - 18, y - 10, 36, 20);
+        text('MFC', x, y + 0.5, e.on ? '#e8eef4' : '#68727e', 'center', '600 10px "IBM Plex Sans", sans-serif');
+        if (opts.labels) text(fmtNum(e.sccm) + ' sccm', x, y + 20, '#9aa6b4');
+        return;
+      }
+      if (T.pump) {
+        const col = e.warn ? '#ff6b5b' : isOn(e) ? '#e8eef4' : '#68727e';
+        drawPumpGlyph(e, x, y, 16, null, null, col, e._rot || 0);
+        if (opts.labels) text((e.name ? e.name + ' ' : '') + T.label(e), x, y + 26, e.warn ? '#ff6b5b' : '#9aa6b4');
+        return;
+      }
+    }
+    // label for two-terminal elements
+    if (opts.labels && T.label && e.t !== 'wire' && T.label(e) !== '') {
+      const side = Math.abs(g.nx) > 0.5;
+      const lx = g.mx + g.nx * labelOff, ly = g.my + g.ny * labelOff;
+      const parts = [];
+      if (e.name) parts.push(e.name);
+      else if (T.only === 'phase') parts.push(e.t === 'txv' ? 'Expansion valve' : T.name);
+      else if (T.pump) parts.push({ rotary: 'Rotary vane', roots: 'Roots', turbo: 'Turbo', diffusion: 'Diffusion', lpump: e.kind === 'positive' ? 'Gear pump' : 'Pump' }[e.t]);
+      parts.push(T.label(e));
+      const col = e.warn ? '#ff6b5b' : '#9aa6b4';
+      if (side) parts.forEach((s, i) => text(s, lx, ly + (i - (parts.length - 1) / 2) * 13, col, 'left'));
+      else parts.forEach((s, i) => text(s, lx, ly + 3 + i * 13, col, 'center'));
+    }
+  }
+
+  function drawDots(e, realDt) {
+    const T = TYPES[e.t];
+    if ((!T.flow && !T.two) || e.t === 'gauge') return;
+    const Q = e._Q || 0;
+    const a = Math.abs(Q);
+    if (a < (isLiq() ? 1e-6 : 1e-11)) return;
+    const v = Math.sign(Q) * (isLiq() ? clamp((Math.log10(a * 60) + 3) * 22, 4, 150) : clamp((Math.log10(a) + 11) * 11, 4, 150));
+    if (running) e._ph = ((e._ph || 0) + v * realDt) % 16;
+    const g = geom(e);
+    let L = g.L;
+    let skip0 = -1, skip1 = -1;
+    if (T.n === 1) L = Math.max(0, L - (e.t === 'chamber' ? 0 : 14));
+    else if (bodyHalf(e) > 4) { skip0 = L / 2 - bodyHalf(e) - 2; skip1 = L / 2 + bodyHalf(e) + 2; }
+    cx.fillStyle = '#ffd23f';
+    let ph = e._ph || 0; if (ph < 0) ph += 16;
+    for (let s = ph; s < L; s += 16) {
+      if (s > skip0 && s < skip1) continue;
+      if (e.t === 'chamber' && s > L - 24) continue;
+      cx.fillRect(e.x1 + g.ux * s - 1.8, e.y1 + g.uy * s - 1.8, 3.6, 3.6);
+    }
+  }
+
+  function render(realDt) {
+    updateTRange();
+    cx.setTransform(DPR, 0, 0, DPR, 0, 0);
+    cx.fillStyle = BG; cx.fillRect(0, 0, W, H);
+    // grid
+    if (opts.grid) {
+      const step = GRID * view.s;
+      if (step > 6) {
+        cx.fillStyle = '#1f252d';
+        const x0 = ((view.ox % step) + step) % step, y0 = ((view.oy % step) + step) % step;
+        for (let x = x0; x < W; x += step) for (let y = y0; y < H; y += step) cx.fillRect(x - 0.75, y - 0.75, 1.5, 1.5);
+      }
+    }
+    cx.setTransform(DPR * view.s, 0, 0, DPR * view.s, DPR * view.ox, DPR * view.oy);
+    cx.lineCap = 'butt'; cx.lineJoin = 'round';
+    const els = sim.elements;
+    // rotation state
+    for (const e of els) {
+      const T = TYPES[e.t];
+      if (!T.pump || !running) continue;
+      const sp = e.t === 'compressor' ? (e.on ? 9 : 0) : e.t === 'lpump' ? (e.on ? 7 : 0) : e.t === 'turbo' ? 14 * e.f : e.t === 'roots' ? 5 * e.f : e.t === 'rotary' ? (e.on ? 5 : 0) : e.t === 'cryo' ? 0.4 * e.f : 0;
+      e._rot = ((e._rot || 0) + sp * realDt) % (Math.PI * 2);
+    }
+    // draw wires & pipes first, then bodies
+    for (const e of els) if (e.t === 'wire' || e.t === 'pipe') drawElement(e);
+    for (const e of els) if (e.t !== 'wire' && e.t !== 'pipe') drawElement(e);
+    if (opts.dots) for (const e of els) drawDots(e, realDt);
+    // posts
+    const cnt = new Map();
+    for (const e of els) {
+      const ks = [[e.x1, e.y1]];
+      if (TYPES[e.t].n === 2) ks.push([e.x2, e.y2]);
+      for (const [x, y] of ks) { const k = x + ',' + y; cnt.set(k, (cnt.get(k) || 0) + 1); }
+    }
+    for (const [k, c] of cnt) {
+      const [x, y] = k.split(',').map(Number);
+      if (c >= 3) circle(x, y, 3.5, '#e8eef4');
+      else if (c === 1) circle(x, y, 3, BG, '#ff6b5b', 1.5);
+    }
+    if (hoverPost) circle(hoverPost.x, hoverPost.y, 6, null, '#46c8ff', 1.5);
+    if (kc && mode !== 'select' && document.activeElement === cv) {
+      cx.strokeStyle = '#46c8ff'; cx.lineWidth = 2 / view.s;
+      cx.beginPath(); cx.arc(kc.x, kc.y, 7, 0, Math.PI * 2); cx.moveTo(kc.x - 11, kc.y); cx.lineTo(kc.x + 11, kc.y); cx.moveTo(kc.x, kc.y - 11); cx.lineTo(kc.x, kc.y + 11); cx.stroke();
+    }
+    // drawing preview
+    if (drag && drag.kind === 'draw' && presetById(mode) && presetById(mode).t) {
+      const pr = presetById(mode);
+      const e = newElement(pr, drag.x1, drag.y1, drag.x2, drag.y2);
+      e._n = null;
+      cx.globalAlpha = 0.7; drawElement(e); cx.globalAlpha = 1;
+      nextId--;
+    }
+    if (drag && drag.kind === 'box') {
+      cx.strokeStyle = '#46c8ff'; cx.lineWidth = 1 / view.s; cx.setLineDash([4 / view.s, 3 / view.s]);
+      cx.strokeRect(drag.x0, drag.y0, drag.x - drag.x0, drag.y - drag.y0); cx.setLineDash([]);
+    }
+  }
+
+  // ---- Scope ----------------------------------------------------------------------
+  const COLORS = ['#ffc94a', '#46c8ff', '#ff6b9a', '#7cf29c', '#c99bff', '#ff9b4a'];
+  const scope = { traces: [], refs: [], logT: false, last: -1, hx: null };
+  const byMass = () => VAC.phase.massFlow(sim); // two-phase circuits: flow in g/s
+  const flowText = e => (byMass() ? VAC.fmtG(e._m || 0) : fmtLmin(e._Q || 0));
+  function traceUnit(e) {
+    if (sim.two && TYPES[e.t].only === 'phase') return e.t === 'evaporator' ? '°C' : e.t === 'receiver' ? 'bar' : 'g/s';
+    if (!isLiq()) return e.t === 'lpart' || e.t === 'ltemp' || e.t === 'lflow' || e.t === 'lpump' ? '' : 'mbar';
+    return e.t === 'lpart' || e.t === 'ltemp' ? '°C' : e.t === 'lflow' || e.t === 'lpump' ? (byMass() ? 'g/s' : 'l/min') : 'bar';
+  }
+  function traceValue(e) {
+    if (e._off) return NaN; // not calculated in the present state
+    const p = pOf(e, 0);
+    if (e.t === 'gauge') { const r = TYPES.gauge.read(e, p, sim.ctx); return r.under ? NaN : r.v; }
+    if (!isLiq()) return p;
+    if (e.t === 'lpart') return e.T;
+    if (e.t === 'ltemp') return tOf(e);
+    if (e.t === 'evaporator') return TYPES.evaporator.T(e, sim);
+    if (traceUnit(e) === 'g/s') return (e._m || 0) * 1000;
+    if (e.t === 'lflow' || e.t === 'lpump') return (e._Q || 0) * 60;
+    return p;
+  }
+  const fmtUnit = (v, u) => (u === '' ? '—' : (!isFinite(v) ? '—' : u === 'mbar' ? fmtP(v) : u === 'bar' ? fmtBarG(v) : u === '°C' ? fmtT(v) : u === 'W' ? VAC.fmtW(v) : (Math.abs(v) < 0.005 ? 0 : v).toFixed(Math.abs(v) >= 10 ? 1 : 2) + ' ' + u));
+  function toggleTrace(e) {
+    const i = scope.traces.findIndex(t => t.id === e.id);
+    if (i >= 0) scope.traces.splice(i, 1);
+    else {
+      const used = new Set(scope.traces.map(t => t.color));
+      scope.traces.push({ id: e.id, unit: traceUnit(e), color: COLORS.find(c => !used.has(c)) || COLORS[scope.traces.length % COLORS.length], t: [], v: [] });
+    }
+  }
+  function clearScope() { for (const tr of scope.traces) { tr.t = []; tr.v = []; } scope.last = -1; }
+  function sampleScope(force) {
+    const minDt = Math.max(sim.t / 1500, 1e-3);
+    if (!force && sim.t - scope.last < minDt) return;
+    scope.last = sim.t;
+    for (const tr of scope.traces) {
+      const e = sim.elements.find(x => x.id === tr.id);
+      if (!e) continue;
+      tr.t.push(sim.t); tr.v.push(traceValue(e));
+      if (tr.t.length > 3000) { tr.t = tr.t.filter((_, i) => i % 2 === 0); tr.v = tr.v.filter((_, i) => i % 2 === 0); }
+    }
+  }
+  function niceStep(range, n) {
+    const raw = range / n, m = 10 ** Math.floor(Math.log10(raw));
+    for (const k of [1, 2, 5, 10]) if (raw <= k * m) return k * m;
+    return 10 * m;
+  }
+  function axisFor(unit, traces) {
+    let lo = Infinity, hi = -Infinity;
+    for (const tr of traces) for (const v of tr.v) if (isFinite(v) && (unit !== 'mbar' || v > 0)) { lo = Math.min(lo, v); hi = Math.max(hi, v); }
+    if (unit === 'mbar') {
+      if (!isFinite(lo)) { lo = 1e-3; hi = 1e3; }
+      let y0 = Math.floor(Math.log10(lo)), y1 = Math.ceil(Math.log10(hi));
+      if (y1 - y0 < 2) { y0 -= 1; y1 += 1; }
+      y0 = Math.max(y0, -14); y1 = Math.min(y1, 5);
+      return { log: true, lo: y0, hi: y1, f: v => Math.log10(v) };
+    }
+    if (!isFinite(lo)) { lo = 0; hi = 1; }
+    if (hi - lo < 1e-6) { lo -= 0.5; hi += 0.5; }
+    const st = niceStep(hi - lo, 4);
+    return { log: false, lo: Math.floor(lo / st) * st, hi: Math.ceil(hi / st) * st, st, f: v => v };
+  }
+  function drawScope() {
+    const c = sx;
+    c.setTransform(DPR, 0, 0, DPR, 0, 0);
+    c.fillStyle = '#090b0d'; c.fillRect(0, 0, SW, SH);
+    const units = [...new Set(scope.traces.map(t => t.unit).filter(Boolean))].slice(0, 2);
+    const L = 64, R = units.length > 1 ? 64 : 12, Tp = 8, B = 20, pw = SW - L - R, ph = SH - Tp - B;
+    if (pw < 40 || ph < 30) return;
+    const tmax = Math.max(sim.t, 1, ...scope.refs.map(r => r.t[r.t.length - 1] || 0));
+    const axes = units.map(u => axisFor(u, scope.traces.concat(scope.refs).filter(t => t.unit === u)));
+    if (!axes.length) axes.push(axisFor(isLiq() ? '°C' : 'mbar', []));
+    const tmin = scope.logT ? Math.max(Math.min(...scope.traces.map(t => t.t.find(x => x > 0) || 1), 1), 1e-2) : 0;
+    const X = t => L + (scope.logT ? (Math.log10(Math.max(t, tmin)) - Math.log10(tmin)) / (Math.log10(tmax) - Math.log10(tmin) || 1) : t / tmax) * pw;
+    const Yf = ax => v => Tp + (1 - (ax.f(v) - ax.lo) / (ax.hi - ax.lo)) * ph;
+    c.font = '10px "IBM Plex Mono", monospace'; c.textBaseline = 'middle';
+    axes.forEach((ax, k) => {
+      const Y = Yf(ax), right = k === 1;
+      c.textAlign = right ? 'left' : 'right';
+      const lab = v => (ax.log ? '10' + sup(v) : fmtNum(v) + (k === 0 && v === ax.lo ? '' : ''));
+      if (ax.log) {
+        const dstep = ph / (ax.hi - ax.lo) < 16 ? 2 : 1;
+        for (let d = ax.lo; d <= ax.hi; d += dstep) {
+          const y = Y(10 ** d);
+          if (!right) { c.strokeStyle = '#1c2229'; c.lineWidth = 1; c.beginPath(); c.moveTo(L, y); c.lineTo(L + pw, y); c.stroke(); }
+          c.fillStyle = '#7d8896'; c.fillText(lab(d), right ? L + pw + 6 : L - 6, y);
+        }
+      } else {
+        for (let v = ax.lo; v <= ax.hi + ax.st * 1e-6; v += ax.st) {
+          const y = Y(v);
+          if (!right) { c.strokeStyle = '#1c2229'; c.lineWidth = 1; c.beginPath(); c.moveTo(L, y); c.lineTo(L + pw, y); c.stroke(); }
+          c.fillStyle = '#7d8896'; c.fillText(fmtNum(+v.toPrecision(6)), right ? L + pw + 6 : L - 6, y);
+        }
+      }
+      c.save(); c.fillStyle = '#8a95a3'; c.translate(right ? SW - 8 : 10, Tp + ph / 2); c.rotate(-Math.PI / 2); c.textAlign = 'center';
+      c.fillText((units[k] === 'bar' ? 'bar(g)' : units[k]) || (isLiq() ? '°C' : 'mbar'), 0, 0); c.restore();
+    });
+    // time axis
+    c.textAlign = 'center'; c.textBaseline = 'top';
+    const unit = tmax < 180 ? [1, 's'] : tmax < 3 * 3600 ? [60, 'min'] : [3600, 'h'];
+    if (scope.logT) {
+      for (let d = Math.ceil(Math.log10(tmin)); d <= Math.log10(tmax); d++) {
+        const x = X(10 ** d);
+        c.strokeStyle = '#1c2229'; c.beginPath(); c.moveTo(x, Tp); c.lineTo(x, Tp + ph); c.stroke();
+        c.fillStyle = '#7d8896'; c.fillText(fmtTime(10 ** d).replace(' 0 s', ''), x, Tp + ph + 4);
+      }
+    } else {
+      const st = niceStep(tmax / unit[0], 6) * unit[0];
+      for (let t = 0; t <= tmax + 1e-9; t += st) {
+        const x = X(t);
+        c.strokeStyle = '#1c2229'; c.beginPath(); c.moveTo(x, Tp); c.lineTo(x, Tp + ph); c.stroke();
+        c.fillStyle = '#7d8896'; c.fillText(fmtNum(t / unit[0]) + ' ' + unit[1], x, Tp + ph + 4);
+      }
+    }
+    c.strokeStyle = '#2b333d'; c.strokeRect(L, Tp, pw, ph);
+    c.save(); c.beginPath(); c.rect(L, Tp, pw, ph); c.clip();
+    for (const tr of scope.traces) {
+      const k = units.indexOf(tr.unit || 'mbar');
+      if (k < 0) continue;
+      const ax = axes[k], Y = Yf(ax);
+      c.strokeStyle = tr.color; c.lineWidth = 1.8; c.setLineDash(k === 1 ? [6, 3] : []); c.beginPath();
+      let pen = false;
+      for (let i = 0; i < tr.t.length; i++) {
+        const v = tr.v[i];
+        if (!isFinite(v) || (ax.log && !(v > 0))) { pen = false; continue; }
+        const x = X(tr.t[i]), y = Y(v);
+        if (pen) c.lineTo(x, y); else c.moveTo(x, y);
+        pen = true;
+      }
+      c.stroke();
+    }
+    // kept reference run: same colours, dashed and faded
+    c.globalAlpha = 0.55; c.lineWidth = 1.4; c.setLineDash([5, 4]);
+    for (const tr of scope.refs) {
+      const k = units.indexOf(tr.unit || 'mbar');
+      if (k < 0) continue;
+      const ax = axes[k], Y = Yf(ax);
+      c.strokeStyle = tr.color; c.beginPath();
+      let pen = false;
+      for (let i = 0; i < tr.t.length; i++) {
+        const v = tr.v[i];
+        if (!isFinite(v) || (ax.log && !(v > 0))) { pen = false; continue; }
+        const x = X(tr.t[i]), y = Y(v);
+        if (pen) c.lineTo(x, y); else c.moveTo(x, y);
+        pen = true;
+      }
+      c.stroke();
+    }
+    c.globalAlpha = 1;
+    c.setLineDash([]);
+    if (scope.hx != null && scope.hx > L && scope.hx < L + pw) {
+      c.strokeStyle = '#ffffff55'; c.beginPath(); c.moveTo(scope.hx, Tp); c.lineTo(scope.hx, Tp + ph); c.stroke();
+    }
+    c.restore();
+    // legend
+    c.textAlign = 'left'; c.textBaseline = 'middle'; c.font = '600 11px "IBM Plex Sans", sans-serif';
+    let lx = L + 8, ly = Tp + 4;
+    for (const tr of scope.traces) {
+      const e = sim.elements.find(x => x.id === tr.id);
+      if (!e) continue;
+      let v = tr.v[tr.v.length - 1], tt = sim.t;
+      if (scope.hx != null && tr.t.length) {
+        let i = 0, bd = Infinity;
+        for (let k = 0; k < tr.t.length; k++) { const d = Math.abs(X(tr.t[k]) - scope.hx); if (d < bd) { bd = d; i = k; } }
+        v = tr.v[i]; tt = tr.t[i];
+      }
+      const str = `${elName(e)}: ${fmtUnit(v, tr.unit || 'mbar')}`;
+      const w = c.measureText(str).width;
+      if (lx + w + 22 > L + pw && lx > L + 8) { lx = L + 8; ly += 18; }
+      c.fillStyle = '#090b0dcc'; c.fillRect(lx - 4, ly, w + 22, 16);
+      c.fillStyle = tr.color; c.fillRect(lx, ly + 5, 10, 6);
+      c.fillText(str, lx + 14, ly + 8);
+      lx += w + 30;
+      if (scope.hx != null) { c.fillStyle = '#9aa6b4'; c.textAlign = 'right'; c.fillText('t = ' + fmtTime(tt), L + pw - 6, Tp + ph - 10); c.textAlign = 'left'; }
+    }
+    if (scope.refs.length) {
+      c.font = '11px "IBM Plex Sans", sans-serif'; c.textAlign = 'right'; c.fillStyle = '#8a95a3';
+      c.fillText('dashed: ' + scope.refLabel, L + pw - 6, Tp + ph - 10);
+    }
+    if (!scope.traces.length) {
+      c.fillStyle = '#8a95a3'; c.textAlign = 'center'; c.font = '12px "IBM Plex Sans", sans-serif';
+      c.fillText(isLiq() ? 'Right-click a part, sensor or meter → “Show in scope”' : 'Right-click a gauge or chamber → “Show in scope”', L + pw / 2, Tp + ph / 2);
+    }
+  }
+  sc.addEventListener('pointermove', ev => { scope.hx = ev.offsetX; });
+  sc.addEventListener('pointerleave', () => { scope.hx = null; });
+
+  // ---- State of the substance ----------------------------------------------------------
+  // e.g. “liquid, boils at 120.2 °C” at a node; '' for substances without vapour pressure curve
+  function stateText(i) {
+    const u = SUBSTANCES[sim.sub], n = sim.net && sim.net.nodes[i];
+    if (!u.sat || !n) return '';
+    const p = isLiq() ? n.p + PATM / 1000 : n.p / 1000, T = isLiq() ? n.T : sim.Tamb;
+    if (sim.two && sim._st) {
+      const s = sim._st[i], d = T - s.s.T;
+      return VAC.phase.share(s) + (s.phase === 'mix' ? '' : ` (${Math.abs(d).toFixed(1)} K ${d > 0 ? 'superheated' : 'subcooled'})`) + `, boils at ${fmtT(s.s.T)}`;
+    }
+    if (T >= u.d.Tc) return 'gas (above the critical temperature)';
+    const st = VAC.stateAt(sim.sub, p, T), tb = VAC.tsat(sim.sub, p);
+    return (st === 'gas' ? 'vapour' : st) + (isFinite(tb) ? `, boils at ${fmtT(tb)}` : '');
+  }
+
+  // ---- Info panel ---------------------------------------------------------------------
+  let infoTimer = 0;
+  function infoRows(e) {
+    const T = TYPES[e.t];
+    const pa = pOf(e, 0), pb = T.n === 2 ? pOf(e, 1) : null;
+    const Q = e._Q || 0;
+    const rows = [];
+    if (e._off) return rows;
+    if (isLiq()) {
+      if (T.n === 2) {
+        rows.push([T.pump ? 'p inlet' : 'p₁', fmtBarG(pa)], [T.pump ? 'p outlet' : 'p₂', fmtBarG(pb)]);
+        if (sim.two && T.two) rows.push(['Mass flow', VAC.fmtG(e._m || 0)]); else if (T.flow) rows.push(['Flow', fmtLmin(Q)]);
+      } else {
+        rows.push(['Pressure', fmtBarG(pa)], ['Temperature', fmtT(tOf(e))]);
+        if (e.t === 'gauge') rows.push(['Reading', T.read(e, pa, sim.ctx).txt]);
+        if (e.t === 'source' && sim.net) {
+          let net = 0; const ni = e._n[0];
+          for (const x of sim.elements) if (TYPES[x.t].n === 2 && TYPES[x.t].flow && x._n) { const q = (sim.two ? x._m : x._Q) || 0; if (x._n[0] === ni) net += q; if (x._n[1] === ni) net -= q; }
+          rows.push([net >= 0 ? 'Supplied flow' : 'Returned flow', sim.two ? VAC.fmtG(Math.abs(net)) : fmtLmin(Math.abs(net))]);
+        }
+        const tm = T.timer && sim.hasTimer(e) ? T.timer(e, sim.ctx) : '';
+        if (tm) rows.push(['Timer', tm.slice(2)]);
+      }
+      if (T.n === 2 && T.timer) { const tm = T.timer(e, sim.ctx); if (tm) rows.push(['Timer', tm.slice(2)]); }
+    } else if (T.n === 2) {
+      const pump = T.pump;
+      rows.push([pump ? 'p inlet' : 'p₁', fmtP(pa)], [pump ? 'p outlet' : 'p₂', fmtP(pb)]);
+      if (T.flow) rows.push(['Throughput', fmtQ(Q)]);
+    } else {
+      rows.push(['Pressure', fmtP(pa)]);
+      if (e.t === 'gauge') { rows.push(['Reading', T.read(e, pa, sim.ctx).txt]); const tm = T.timer(e, sim.ctx); if (tm) rows.push(['Cycle timer', tm.slice(2)]); }
+      else if (T.flow && e.t !== 'chamber') rows.push([T.pump ? 'Pumped' : 'Gas flow', fmtQ(Math.abs(Q))]);
+    }
+    if (sim.two && sim._st) { if (T.n === 2 && T.two) rows.push(...VAC.phase.infoTwo(e, pa, pb, sim)); else if (T.info1) rows.push(...T.info1(e, sim._st[e._n[0]])); } else if (T.info && !(isLiq() && T.n === 1)) { const c = sim.ctx, M = VAC.modelOf(T, c); rows.push(...M.info(e, pa, pb, Q, c)); }
+    if (e.t !== 'wire') { const st = stateText(e._n ? e._n[0] : 0); if (st) rows.push(['State of substance', st]); }
+    return rows;
+  }
+  // values of the selected element, editable in the side panel (applied on Enter / leaving the field)
+  let editFor = null;
+  const numeric = p => !p.type || p.type === 'optnum';
+  function buildPanelEdit(e) {
+    const box = $('#info-edit');
+    if (box.contains(document.activeElement) && e === editFor) return;
+    editFor = e;
+    if (!e || !sim.elements.includes(e)) { box.innerHTML = ''; editFor = null; return; }
+    const T = TYPES[e.t];
+    box.innerHTML = `<h5>Values</h5>` + T.params.map(p => fieldHtml(e, p, 'i_')).join('') +
+      `<div class="acts">${e.t !== 'wire' ? '<button type="button" id="i-trace"></button>' : ''}<button type="button" id="i-del">Delete</button></div>` +
+      '<button type="button" id="i-more" class="wide-btn">Part library and all options…</button>';
+    for (const p of T.params) bindField(e, p, box, 'i_', true);
+    syncSpec(e, box, 'i_');
+    box.querySelector('#i-more').onclick = () => openEdit(e);
+    const tr = box.querySelector('#i-trace');
+    if (tr) { const lbl = () => { tr.textContent = scope.traces.some(t => t.id === e.id) ? 'Remove from scope' : 'Show in scope'; }; lbl(); tr.onclick = () => { toggleTrace(e); lbl(); }; }
+    box.querySelector('#i-del').onclick = () => deleteEls([e]);
+  }
+  // datasheet parts carry all alternative flow values; only the chosen one is used
+  const SPEC_KEYS = { cvalve: { iso: ['C', 'b'], kv: ['Kv'], cv: ['Cv'], K: ['K', 'd'], dia: ['deq', 'inlet', 'shape'] } };
+  const usedParam = (e, p) => { if (e.t === 'evaporator' && ['T0', 'C', 'UAi', 'load'].includes(p.k)) return e.med !== 'fixed'; if (e.t === 'evaporator' && p.k === 'Tm') return e.med === 'fixed'; if (p.k === 'pos' && e.sw === false) return false; if (e.t === 'gauge' && isLiq() && (p.k === 'target' || p.k === 'tdir')) return false; if (isLiq() && ((e.t === 'orifice' && p.k === 'cd') || (e.t === 'pipe' && p.k === 'bend'))) return false; const m = SPEC_KEYS[e.t]; if (!m || !m[e.spec]) return true; const all = [].concat(...Object.values(m)); return !all.includes(p.k) || m[e.spec].includes(p.k); };
+  // show only the fields of the datasheet value in use (edit dialog and inspector)
+  function syncSpec(e, root, pre) {
+    for (const p of TYPES[e.t].params) { const f = root.querySelector('#' + pre + p.k); if (f) f.closest('.f').hidden = !usedParam(e, p); }
+  }
+  // Pressures marked press are stored in mbar absolute; with liquids they are shown and entered in bar gauge
+  const unitOf = p => (p.press && isLiq() ? 'bar(g)' : p.press ? 'mbar abs.' : p.unit);
+  const toUi = (p, v) => (p.press && isLiq() && v != null ? +((v - PATM) / 1000).toFixed(9) : v);
+  const fromUi = (p, v) => (p.press && isLiq() && v != null ? +(v * 1000 + PATM).toFixed(6) : v);
+  const optsOf = p => (isLiq() && p.optsL) || p.opts;
+  function fieldHtml(e, p, pre) {
+    const id = pre + p.k;
+    let inp;
+    if (p.type === 'bool') inp = `<input type="checkbox" id="${id}" ${e[p.k] ? 'checked' : ''}>`;
+    else if (p.type === 'enum') inp = `<select id="${id}">${Object.entries(optsOf(p)).map(([k, o]) => `<option value="${k}" ${e[p.k] === k ? 'selected' : ''}>${esc(o.name)}</option>`).join('')}</select>`;
+    else if (p.type === 'curve') inp = `<input type="text" id="${id}" value="${esc(e[p.k] || '')}" placeholder="e.g. 1000:15, 100:17, 2:19, 0.1:14" spellcheck="false">`;
+    else inp = `<input type="text" inputmode="decimal" id="${id}" value="${esc(toUi(p, e[p.k]) ?? '')}"${p.type === 'optnum' ? ' placeholder="as the circuit"' : ''}>`;
+    const hint = hintText(e, p);
+    return `<div class="f"><label for="${id}">${esc(p.label)}${unitOf(p) ? ` <span class="u">${esc(unitOf(p))}</span>` : ''}</label>${inp}<small class="err" id="${id}-err" role="alert" hidden></small>` +
+      (hint != null ? `<small class="hint" id="${id}-hint">${esc(hint)}</small>` : '') + '</div>';
+  }
+  // explanation under a field: the description of the chosen option, or the field's own hint
+  function hintText(e, p) {
+    if (p.type === 'enum') { const O = optsOf(p), o = O[e[p.k]]; return Object.values(O).some(x => x.desc) ? (o && o.desc) || '' : null; }
+    return isLiq() && p.hintL ? p.hintL : p.hint != null ? p.hint : null;
+  }
+  function numError(p, v) {
+    if (p.press && v != null && fromUi(p, v) < 0) return isLiq() ? 'Below vacuum (−1.013 bar gauge)' : 'Must not be negative';
+    if (p.k === 'T' && v != null && v < -273.15) return 'Below absolute zero';
+    return v == null ? 'Enter a number, e.g. 4.5 or 1e-3' : v <= 0 && !ZERO_OK.includes(p.k) && !NEG_OK.includes(p.k) ? 'Must be greater than 0'
+      : v < 0 && !NEG_OK.includes(p.k) ? 'Must not be negative' : '';
+  }
+  // commit: true = own undo step per change (side panel), false = the dialog took one snapshot when it opened
+  function bindField(e, p, root, pre, commit) {
+    const inp = root.querySelector('#' + pre + p.k), er = root.querySelector('#' + pre + p.k + '-err');
+    const ev = (p.type && p.type !== 'optnum') || commit || p.press ? 'change' : 'input';
+    const bound = sim.domain; // state for whose unit the field was drawn
+    inp.addEventListener(ev, () => {
+      if (p.press && sim.domain !== bound) return; // Enter fires twice; after gas ↔ liquid the text is still in the old unit
+      let v;
+      if (p.type === 'bool') v = inp.checked;
+      else if (p.type === 'enum') v = inp.value;
+      else if (p.type === 'curve') {
+        v = inp.value.trim();
+        let msg = '';
+        try { VAC.parseCurve(v); } catch (ex) { msg = ex.message; }
+        inp.setAttribute('aria-invalid', msg ? 'true' : 'false');
+        if (msg) inp.setAttribute('aria-describedby', er.id); else inp.removeAttribute('aria-describedby');
+        er.textContent = msg; er.hidden = !msg;
+        if (msg) return;
+      } else {
+        const empty = p.type === 'optnum' && !inp.value.trim();
+        v = parseNum(inp.value);
+        const msg = empty ? '' : numError(p, v);
+        inp.setAttribute('aria-invalid', msg ? 'true' : 'false');
+        if (msg) inp.setAttribute('aria-describedby', er.id); else inp.removeAttribute('aria-describedby');
+        er.textContent = msg; er.hidden = !msg;
+        if (msg) return;
+        v = empty ? null : fromUi(p, v);
+      }
+      if (e[p.k] === v) return;
+      if (commit) snapshot();
+      if (e.part && !e.part.endsWith('(modified)') && p.k !== 'open' && p.k !== 'on') e.part += ' (modified)';
+      const ph = sim.domain;
+      e[p.k] = v;
+      if (p.k === 'spec' || p.k === 'sw' || p.k === 'med') syncSpec(e, root, pre);
+      const h = root.querySelector('#' + pre + p.k + '-hint');
+      if (h) h.textContent = hintText(e, p);
+      changed();
+      if (!commit && sim.domain !== ph && dlg.open) openEdit(e, true); // gas ↔ liquid: other units and choices
+    });
+    if (commit && (numeric(p) || p.type === 'curve')) inp.addEventListener('keydown', k => { if (k.key === 'Enter') inp.dispatchEvent(new Event('change')); });
+  }
+
+  // what to do about a design warning
+  const REMEDIES = [
+    [/would boil/, 'Raise the pressure (supply/return), reduce losses upstream of this point, or keep the liquid colder.'],
+    [/would condense/, 'Lower the pressure or raise the temperature of the circuit; if the substance is meant to be liquid, set State to Automatic.'],
+    [/^not calculated/, 'Choose another substance or replace this part; it works again as soon as the state fits.'],
+    [/reaches the compressor/, 'Use less filling, a larger evaporator or an expansion valve with more superheat.'],
+    [/critical pressure/, 'Reduce the filling, improve the condenser (U·A, cooler air) or use a smaller compressor.'],
+    [/ice is not/, 'Raise the pressure or the temperature at this point.'],
+    [/vapour in the pump/, 'Raise the suction pressure or keep the liquid colder.'],
+    [/NPSH/, 'Place the pump lower or closer to the tank, use a wider / shorter suction line, or raise the suction pressure.'],
+    [/velocity/, 'Use a larger inner diameter or less flow; aim for 1–3 m/s in hoses.'],
+    [/fore-vacuum too high|backing pressure above critical/, 'Use a larger backing pump or a wider / shorter foreline, or wait until the backing pump has pumped down.'],
+    [/inlet pressure too high/, 'Rough the chamber further before opening the high-vacuum pump (crossover pressure).'],
+    [/saturated/, 'Regenerate the cryo pump (warm up and pump out the condensed gas).'],
+  ];
+  const remedies = w => REMEDIES.filter(([re]) => re.test(w)).map(r => r[1]);
+  let tipAt = null; // last pointer position on the canvas, for the hover tooltip
+  function liveHtml(e) {
+    const T = TYPES[e.t], rows = infoRows(e);
+    return `<h4>${esc(elName(e))}</h4>` + (e.name ? `<p class="d">${esc(T.name)}</p>` : '') + (e.part ? `<p class="d">Part: ${esc(e.part)}</p>` : '') +
+      (warnOf(e) ? `<p class="w">⚠ ${esc(warnOf(e))}</p>` + remedies(warnOf(e)).map(r => `<p class="d fix">→ ${esc(r)}</p>`).join('') : '') +
+      '<table>' + rows.map(([k, v]) => `<tr><td>${esc(k)}</td><td>${esc(v)}</td></tr>`).join('') + '</table>';
+  }
+  function updateTip() {
+    const tip = $('#tip');
+    let html = '';
+    if (!drag && tipAt) {
+      if (hover && !selection.has(hover)) {
+        const rows = infoRows(hover).slice(0, 5);
+        html = `<h4>${esc(elName(hover))}</h4>` + (warnOf(hover) ? `<p class="w">⚠ ${esc(warnOf(hover))}</p>` : '') + '<table>' + rows.map(([k, v]) => `<tr><td>${esc(k)}</td><td>${esc(v)}</td></tr>`).join('') + '</table>';
+      } else if (!hover && hoverPost && sim.net) {
+        const n = sim.net.nodes[sim.net.idx.get(hoverPost.x + ',' + hoverPost.y)];
+        if (n) html = '<h4>Node</h4><table>' + (isLiq() ? `<tr><td>Pressure</td><td>${fmtBarG(n.p)}</td></tr><tr><td>Temperature</td><td>${fmtT(n.T)}</td></tr>` : `<tr><td>Pressure</td><td>${fmtP(n.p)}</td></tr><tr><td>Volume</td><td>${fmtNum(n.V)} l</td></tr>`) + (st => (st ? `<tr><td>State</td><td>${esc(st)}</td></tr>` : ''))(stateText(sim.net.nodes.indexOf(n))) + '</table>';
+      }
+    }
+    if (!html) { tip.hidden = true; return; }
+    tip.innerHTML = html; tip.hidden = false;
+    const W0 = cv.clientWidth, H0 = cv.clientHeight, w = tip.offsetWidth, h = tip.offsetHeight;
+    tip.style.left = Math.max(4, Math.min(tipAt.x + 16, W0 - w - 6)) + 'px';
+    tip.style.top = Math.max(4, tipAt.y + 18 + h > H0 ? tipAt.y - h - 10 : tipAt.y + 18) + 'px';
+  }
+  function updateInfo() {
+    updateTip();
+    const el = $('#info-live');
+    const e = selection.size === 1 ? [...selection][0] : null; // the inspector follows the selection, not the mouse
+    if (editFor && editFor !== e) buildPanelEdit(null);
+    $('#circ').hidden = !!e;
+    if (!e) {
+      const nP = sim.elements.filter(x => TYPES[x.t].pump).length;
+      el.innerHTML = selection.size > 1
+        ? `<h4>${selection.size} parts selected</h4><p class="d">Move them together, or press Delete. Select a single part to see and change its values.</p>`
+        : `<h4>Circuit</h4><p class="d">${sim.elements.length} parts, ${sim.net ? sim.net.nodes.length : 0} nodes, ${nP} pumps. Select a part to see and change its values here; hover over a part for its live values.</p>`;
+      return;
+    }
+    if (e !== editFor) buildPanelEdit(e);
+    el.innerHTML = liveHtml(e);
+  }
+
+  // ---- Interaction -----------------------------------------------------------------------
+  let spaceDown = false;
+  function setMode(m) {
+    if (m !== mode && drag && drag.kind === 'draw') drag = null; // a drawing started with another part is dropped
+    mode = m;
+    for (const b of document.querySelectorAll('#tools button[data-id]')) b.classList.toggle('on', b.dataset.id === m);
+    cv.style.cursor = m === 'select' ? 'default' : 'crosshair';
+    const pr = presetById(m);
+    $('#hint').textContent = m === 'select'
+      ? 'Drag to move · click valves/pumps to switch (Shift-click: select only) · double-click to edit · wheel to zoom · Alt/middle-drag to pan'
+      : `Drag on the grid to place: ${pr.label}${TYPES[pr.t].n === 1 ? ' (start at the connection point)' : TYPES[pr.t].pump ? ' (from inlet to outlet)' : ''} · Esc to stop`;
+  }
+
+  function placeDrawn(d) {
+    if (d.x1 === d.x2 && d.y1 === d.y2) return null;
+    snapshot();
+    const e = newElement(presetById(mode), d.x1, d.y1, d.x2, d.y2);
+    sim.elements.push(e);
+    changed();
+    if (e.t === 'gauge' && !isLiq()) toggleTrace(e);
+    return e;
+  }
+
+  // ---- Keyboard operation of the canvas (no mouse needed) --------------------------------------
+  // select mode: arrows pick the next / previous element, Shift+arrows move it, Enter edits, O switches it;
+  // draw mode: arrows move a grid cursor, Enter sets the start, Enter again places the element.
+  let kc = null;
+  const say = msg => { $('#sr').textContent = msg; };
+  const describe = e => elLabel(e) + (canToggle(e) ? ', ' + (e[TYPES[e.t].toggle] ? 'on / open' : 'off / closed') : '');
+  const ordered = () => [...sim.elements].filter(e => e.t !== 'wire').sort((a, b) => (Math.min(a.y1, a.y2) - Math.min(b.y1, b.y2)) || (Math.min(a.x1, a.x2) - Math.min(b.x1, b.x2)));
+  cv.addEventListener('focus', () => {
+    if (!kc) { const w = toWorld(W / 2, H / 2); kc = { x: snap(w.x), y: snap(w.y) }; }
+    say(mode === 'select' ? 'Circuit editor. Arrow keys select elements, Enter edits, O switches valves and pumps, Shift+arrows move, Delete removes.'
+      : `Placing ${presetById(mode).label}. Arrow keys move the cursor, Enter sets the start point, Enter again places it, Escape stops.`);
+  });
+  cv.addEventListener('keydown', ev => {
+    const k = ev.key, arrows = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
+    let done = true;
+    if (mode !== 'select') {
+      if (!kc) { const w = toWorld(W / 2, H / 2); kc = { x: snap(w.x), y: snap(w.y) }; }
+      if (arrows[k]) {
+        const st = ev.shiftKey ? 4 * GRID : GRID;
+        kc.x += arrows[k][0] * st; kc.y += arrows[k][1] * st;
+        if (drag && drag.kind === 'draw' && drag.kb) { drag.x2 = kc.x; drag.y2 = kc.y; }
+        say(`x ${kc.x / GRID}, y ${kc.y / GRID}`);
+      } else if (k === 'Enter') {
+        if (drag && drag.kind === 'draw' && drag.kb) {
+          const d = drag; drag = null;
+          const e = placeDrawn(d);
+          say(e ? `${elName(e)} placed` : 'Start and end are the same point – move the cursor first');
+          if (!e) drag = d;
+        } else { drag = { kind: 'draw', kb: true, x1: kc.x, y1: kc.y, x2: kc.x, y2: kc.y }; say('Start set. Move with the arrow keys, Enter to place.'); }
+      } else if (k === 'Escape') { drag = null; done = false; }
+      else done = false;
+    } else {
+      const list = ordered(), cur = selection.size === 1 ? [...selection][0] : null;
+      if (arrows[k] && ev.shiftKey && selection.size) {
+        snapshot();
+        for (const e of selection) { e.x1 += arrows[k][0] * GRID; e.x2 += arrows[k][0] * GRID; e.y1 += arrows[k][1] * GRID; e.y2 += arrows[k][1] * GRID; }
+        changed(); say('Moved');
+      } else if (arrows[k] && list.length) {
+        const i = list.indexOf(cur), nx = list[(i + (k === 'ArrowRight' || k === 'ArrowDown' ? 1 : -1) + list.length + (i < 0 ? 1 : 0)) % list.length];
+        selection = new Set([nx]); say(describe(nx) + ` (${list.indexOf(nx) + 1} of ${list.length})`);
+      } else if (k === 'Enter' && cur) { ev.preventDefault(); openEdit(cur); }
+      else if ((k === 'o' || k === 'O') && cur && canToggle(cur)) { toggle(cur); say(describe(cur)); }
+      else done = false;
+    }
+    if (done) { ev.preventDefault(); ev.stopPropagation(); }
+  });
+
+  cv.addEventListener('pointerdown', ev => {
+    closeMenus();
+    cv.setPointerCapture(ev.pointerId);
+    const w = toWorld(ev.offsetX, ev.offsetY);
+    const sx0 = snap(w.x), sy0 = snap(w.y);
+    if (ev.button === 2) return;
+    if (ev.button === 1 || ev.altKey || spaceDown) { drag = { kind: 'pan', mx: ev.offsetX, my: ev.offsetY, ox: view.ox, oy: view.oy }; return; }
+    if (mode !== 'select') { drag = { kind: 'draw', x1: sx0, y1: sy0, x2: sx0, y2: sy0 }; return; }
+    const e = hitElement(w);
+    if (e) {
+      const which = hitPost(w, e);
+      const snap0 = undoState();
+      if (which && !(which === 2 && TYPES[e.t].n === 1 && bodyDist(e, w) === 0)) {
+        drag = { kind: 'post', e, which, snap0, moved: false };
+      } else {
+        if (!selection.has(e)) { if (!ev.shiftKey) selection.clear(); selection.add(e); }
+        const group = [...selection];
+        drag = { kind: 'move', w0: w, group, orig: group.map(x => [x.x1, x.y1, x.x2, x.y2]), snap0, moved: false, click: e };
+      }
+      return;
+    }
+    if (ev.pointerType === 'touch') { drag = { kind: 'pan', mx: ev.offsetX, my: ev.offsetY, ox: view.ox, oy: view.oy }; return; }
+    if (!ev.shiftKey) selection.clear();
+    drag = { kind: 'box', x0: w.x, y0: w.y, x: w.x, y: w.y };
+  });
+  cv.addEventListener('pointerleave', () => { tipAt = null; hover = null; hoverPost = null; updateTip(); });
+  cv.addEventListener('pointermove', ev => {
+    tipAt = { x: ev.offsetX, y: ev.offsetY };
+    const w = toWorld(ev.offsetX, ev.offsetY);
+    if (!drag) {
+      hover = hitElement(w);
+      const pp = postAt(w);
+      hoverPost = pp && (!hover || hitPost(w, hover)) ? pp : null;
+      return;
+    }
+    if (drag.kind === 'pan') { view.ox = drag.ox + ev.offsetX - drag.mx; view.oy = drag.oy + ev.offsetY - drag.my; return; }
+    if (drag.kind === 'draw') { drag.x2 = snap(w.x); drag.y2 = snap(w.y); return; }
+    if (drag.kind === 'box') { drag.x = w.x; drag.y = w.y; return; }
+    if (drag.kind === 'post') {
+      const x = snap(w.x), y = snap(w.y), e = drag.e;
+      const k = drag.which === 1 ? ['x1', 'y1'] : ['x2', 'y2'];
+      if (e[k[0]] !== x || e[k[1]] !== y) { e[k[0]] = x; e[k[1]] = y; drag.moved = true; changed(); }
+      return;
+    }
+    if (drag.kind === 'move') {
+      const dx = snap(w.x - drag.w0.x), dy = snap(w.y - drag.w0.y);
+      drag.group.forEach((e, i) => { const o = drag.orig[i]; e.x1 = o[0] + dx; e.y1 = o[1] + dy; e.x2 = o[2] + dx; e.y2 = o[3] + dy; });
+      if (dx || dy) { if (!drag.moved) drag.moved = true; changed(); }
+    }
+  });
+  cv.addEventListener('pointerup', ev => {
+    if (!drag) return;
+    const d = drag; drag = null;
+    if (d.kind === 'draw') { placeDrawn(d); return; }
+    if (d.kind === 'box') {
+      const x0 = Math.min(d.x0, d.x), x1 = Math.max(d.x0, d.x), y0 = Math.min(d.y0, d.y), y1 = Math.max(d.y0, d.y);
+      for (const e of sim.elements) {
+        const mx = (e.x1 + e.x2) / 2, my = (e.y1 + e.y2) / 2;
+        if (mx >= x0 && mx <= x1 && my >= y0 && my <= y1) selection.add(e);
+      }
+      return;
+    }
+    if (d.kind === 'post' || d.kind === 'move') {
+      if (d.moved) { undoStack.push(d.snap0); redoStack = []; return; }
+      if (d.kind === 'move' && canToggle(d.click) && ev.detail < 2 && !ev.shiftKey && !ev.ctrlKey && !ev.metaKey) { // Shift/Ctrl-click: select only
+        toggle(d.click);
+      }
+    }
+  });
+  cv.addEventListener('dblclick', ev => {
+    const e = hitElement(toWorld(ev.offsetX, ev.offsetY));
+    if (e) {
+      if (canToggle(e)) toggle(e); // undo the single-click toggle
+      openEdit(e);
+    }
+  });
+  cv.addEventListener('pointerleave', () => { if (!drag) { hover = null; hoverPost = null; } });
+  cv.addEventListener('wheel', ev => {
+    ev.preventDefault();
+    zoomAt(ev.offsetX, ev.offsetY, Math.exp(-ev.deltaY * 0.0015));
+  }, { passive: false });
+  function zoomAt(mx, my, f) {
+    const s = clamp(view.s * f, 0.3, 4);
+    view.ox = mx - (mx - view.ox) * s / view.s; view.oy = my - (my - view.oy) * s / view.s; view.s = s;
+  }
+  function fit() {
+    const els = sim.elements;
+    if (!els.length) { view.ox = 40; view.oy = 40; view.s = 1; return; }
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    for (const e of els) { x0 = Math.min(x0, e.x1, e.x2); y0 = Math.min(y0, e.y1, e.y2); x1 = Math.max(x1, e.x1, e.x2); y1 = Math.max(y1, e.y1, e.y2); }
+    x0 -= 100; y0 -= 60; x1 += 140; y1 += 50;
+    const top = 48, Hf = H - top - 24; // keep clear of the zoom buttons (top) and the hint line (bottom)
+    view.s = clamp(Math.min(W / (x1 - x0), Hf / (y1 - y0)), 0.3, 1.8);
+    view.ox = (W - (x1 - x0) * view.s) / 2 - x0 * view.s;
+    view.oy = top + (Hf - (y1 - y0) * view.s) / 2 - y0 * view.s;
+  }
+
+  function toggle(e) {
+    const k = TYPES[e.t].toggle;
+    if (!k) return;
+    snapshot();
+    if (!sim.timerRunning()) sim.startTimer();
+    if (e.t === 'needle') e.open = e.open > 0 ? 0 : 10; else e[k] = !e[k];
+    changed();
+  }
+  function deleteEls(list) {
+    if (!list.length) return;
+    snapshot();
+    const s = new Set(list);
+    sim.elements = sim.elements.filter(e => !s.has(e));
+    scope.traces = scope.traces.filter(t => sim.elements.some(e => e.id === t.id));
+    selection.clear(); hover = null;
+    changed();
+  }
+  function flip(e) { snapshot(); [e.x1, e.y1, e.x2, e.y2] = [e.x2, e.y2, e.x1, e.y1]; changed(); }
+  function duplicate(list) {
+    if (!list.length) return;
+    snapshot();
+    const copies = JSON.parse(serialize(list)).map(e => Object.assign(e, { id: nextId++, x1: e.x1 + 32, y1: e.y1 + 32, x2: e.x2 + 32, y2: e.y2 + 32 }));
+    sim.elements.push(...copies);
+    selection = new Set(copies);
+    changed();
+  }
+
+  // context menu
+  const ctxEl = $('#ctx');
+  cv.addEventListener('contextmenu', ev => {
+    ev.preventDefault();
+    const w = toWorld(ev.offsetX, ev.offsetY);
+    const e = hitElement(w);
+    const items = [];
+    if (e) {
+      const T = TYPES[e.t];
+      items.push(['Edit…', () => openEdit(e)]);
+      if (canToggle(e)) items.push([isOn(e) ? (e.t === 'valve' || e.t === 'needle' ? 'Close' : 'Switch off') : (e.t === 'valve' || e.t === 'needle' ? 'Open' : 'Switch on'), () => toggle(e)]);
+      if (e.t !== 'wire') items.push([scope.traces.some(t => t.id === e.id) ? 'Remove from scope' : 'Show in scope', () => toggleTrace(e)]);
+      items.push([T.pump && T.n === 2 ? 'Reverse direction' : 'Swap ends', () => flip(e)]);
+      items.push(['Duplicate', () => duplicate(selection.has(e) ? [...selection] : [e])]);
+      items.push(['Delete', () => deleteEls(selection.has(e) ? [...selection] : [e])]);
+    } else {
+      items.push(['Paste', paste], ['Select all', () => { selection = new Set(sim.elements); }], ['Fit circuit', fit]);
+    }
+    ctxEl.innerHTML = items.map((it, i) => `<button type="button" data-i="${i}">${esc(it[0])}</button>`).join('');
+    ctxEl.hidden = false;
+    const r = ctxEl.getBoundingClientRect();
+    ctxEl.style.left = Math.min(ev.clientX, innerWidth - r.width - 4) + 'px';
+    ctxEl.style.top = Math.min(ev.clientY, innerHeight - r.height - 4) + 'px';
+    ctxEl.onclick = ce => { const b = ce.target.closest('button'); if (!b) return; ctxEl.hidden = true; items[+b.dataset.i][1](); };
+  });
+  document.addEventListener('pointerdown', ev => { if (!ctxEl.contains(ev.target)) ctxEl.hidden = true; });
+  document.addEventListener('keydown', ev => { if (ev.key === 'Escape') ctxEl.hidden = true; });
+  addEventListener('blur', () => { ctxEl.hidden = true; });
+  cv.addEventListener('wheel', () => { ctxEl.hidden = true; }, { passive: true });
+
+  function copySel() { if (selection.size) clipboard = serialize([...selection]); }
+  function paste() {
+    if (!clipboard) return;
+    snapshot();
+    const els = JSON.parse(clipboard).map(e => Object.assign(e, { id: nextId++, x1: e.x1 + 32, y1: e.y1 + 32, x2: e.x2 + 32, y2: e.y2 + 32 }));
+    clipboard = serialize(els);
+    sim.elements.push(...els);
+    selection = new Set(els);
+    changed();
+  }
+
+  document.addEventListener('keydown', ev => {
+    if (ev.target.closest('input,select,textarea,dialog')) return;
+    const k = ev.key;
+    const mod = ev.ctrlKey || ev.metaKey;
+    if (mod && k.toLowerCase() === 'z') { ev.preventDefault(); ev.shiftKey ? redo() : undo(); return; }
+    if (mod && k.toLowerCase() === 'y') { ev.preventDefault(); redo(); return; }
+    if (mod && k.toLowerCase() === 'a') { ev.preventDefault(); selection = new Set(sim.elements); return; }
+    if (mod && k.toLowerCase() === 'c') { copySel(); return; }
+    if (mod && k.toLowerCase() === 'v') { paste(); return; }
+    if (mod && k.toLowerCase() === 'd') { ev.preventDefault(); duplicate([...selection]); return; }
+    if (mod && k.toLowerCase() === 'o') { ev.preventDefault(); openFile(); return; }
+    if (mod) return;
+    if (k === 'Delete' || k === 'Backspace') { deleteEls(selection.size ? [...selection] : hover ? [hover] : []); return; }
+    if (k === 'Escape') { setMode('select'); selection.clear(); closeMenus(); return; }
+    if (k === ' ') { ev.preventDefault(); setRunning(!running); return; }
+    const pr = PRESETS.find(p => p.key === k.toLowerCase());
+    if (pr) { if (pr.id === 'lib') openLibrary(); else setMode(pr.id); }
+  });
+
+  // ---- Edit dialog --------------------------------------------------------------------------
+  const dlg = $('#dlg');
+  // Return focus to where the user was when a dialog closes (WCAG 2.4.3). A dialog opened from a menu
+  // returns to the menu's button, because the menu item itself is hidden by then.
+  let dlgOpener = null;
+  const showModal0 = dlg.showModal.bind(dlg);
+  dlg.showModal = () => {
+    const a = document.activeElement;
+    const m = a && a.closest && a.closest('.menu');
+    dlgOpener = m ? m.firstElementChild : a && a !== document.body && !dlg.contains(a) ? a : cv;
+    showModal0();
+  };
+  dlg.addEventListener('close', () => {
+    const o = dlgOpener; dlgOpener = null;
+    setTimeout(() => { if (dlg.open) return; (o && o.isConnected && o.offsetParent !== null ? o : cv).focus({ preventScroll: true }); });
+  });
+  function parseNum(s) { const v = parseFloat(String(s).trim().replace(',', '.').replace(/·?10\^/, 'e').replace('E', 'e')); return isFinite(v) ? v : null; }
+  const ZERO_OK = ['rough', 'lm', 'bend', 'open', 'p0', 'K', 'eps', 'Rc', 'hamb', 'P', 'target', 'pos', 'T0', 'T', 'p', 'QL', 'sccm', 'Qset', 'b', 'pult'];
+  const NEG_OK = ['p', 'T', 'T0'];
+  function openEdit(e, again) {
+    const T = TYPES[e.t];
+    if (!again) snapshot();
+    const field = p => fieldHtml(e, p, 'f_');
+    dlg.className = '';
+    dlg.innerHTML = `<form method="dialog"><h3>${esc(T.name)}</h3><p class="desc">${esc(T.desc || '')}</p>
+      ${e._off ? `<p class="w">⚠ ${esc(e._off)}</p>` : ''}
+      <div class="part"><span>Part: <b>${esc(e.part || '— (own values)')}</b></span><button type="button" id="f-lib">Library…</button><button type="button" id="f-save">Save as my part…</button></div>
+      <div class="f"><label for="f__name">Label</label><input type="text" id="f__name" value="${esc(e.name || '')}" placeholder="${esc(T.name)}"></div>
+      ${T.params.map(field).join('')}
+      ${e.t === 'chamber' ? '<p class="desc">Initial pressure applies on Reset.</p>' : ''}
+      ${hasCurve(e) ? `<h4 class="ch">${isLiq() ? 'Pump curve – head over flow' : 'Pumping speed over inlet pressure'}</h4><canvas id="f-curve" class="curve" role="img" aria-label="Pump curve with the current operating point"></canvas><p class="d">Curve: pump running at full speed${isLiq() ? '' : ', at the present fore-vacuum (outlet) pressure'}. Dot: current operating point${isLiq() ? ' – where the circuit’s resistance meets the curve' : ''}.</p>` : ''}
+      <menu><button type="button" id="f-del">Delete</button><button value="ok" class="primary">Done</button></menu></form>`;
+    dlg.querySelector('#f__name').addEventListener('input', ev => { e.name = ev.target.value; dirty = true; });
+    for (const p of T.params) bindField(e, p, dlg, 'f_', false);
+    syncSpec(e, dlg, 'f_');
+    if (hasCurve(e)) { const redraw = () => pumpCurve(dlg.querySelector('#f-curve'), e); dlg.addEventListener('input', redraw); dlg.addEventListener('change', redraw); setTimeout(redraw, 0); }
+    dlg.querySelector('#f-lib').addEventListener('click', () => openLibrary(e));
+    dlg.querySelector('#f-save').addEventListener('click', () => {
+      const box = dlg.querySelector('.part');
+      box.innerHTML = `<label for="f-pn">Name of the part (e.g. manufacturer and order code)</label><div class="pn"><input type="text" id="f-pn" value="${esc(e.part ? e.part.replace(/ \(modified\)$/, '') : e.name || T.name)}"><button type="button" id="f-pok" class="primary">Save</button><button type="button" id="f-pno">Cancel</button></div>`;
+      const inp = box.querySelector('#f-pn');
+      const ok = () => { if (saveAsPart(e, inp.value)) { undoStack.pop(); openEdit(e); } else { inp.setAttribute('aria-invalid', 'true'); inp.focus(); } };
+      box.querySelector('#f-pok').onclick = ok;
+      box.querySelector('#f-pno').onclick = () => { undoStack.pop(); openEdit(e); };
+      inp.addEventListener('keydown', ev => { if (ev.key === 'Enter') { ev.preventDefault(); ok(); } });
+      inp.focus(); inp.select();
+    });
+    dlg.querySelector('#f-del').addEventListener('click', () => { dlg.close(); undoStack.pop(); deleteEls([e]); });
+    dlg.showModal();
+  }
+
+  // ---- Toast notifications (aria-live, auto-dismiss) --------------------------------------------
+  let toastT = 0;
+  // action: optional [label, fn], e.g. ['Undo', …] instead of a confirmation question
+  const toastEl = $('#toast'), toastBtn = $('#toast-a'), toastMsg = $('#toast-m'); // kept: dialogs rebuild their content
+  function toast(msg, action) {
+    const t = toastEl, a = toastBtn;
+    const host = dlg.open ? dlg : document.body; // modal dialogs sit in the top layer
+    if (t.parentNode !== host) host.appendChild(t);
+    toastMsg.textContent = msg;
+    a.hidden = !action;
+    a.onclick = action ? () => { t.classList.remove('show'); action[1](); } : null;
+    if (action) a.textContent = action[0];
+    t.classList.add('show');
+    clearTimeout(toastT); toastT = setTimeout(hideToast, action ? 8000 : 3500);
+  }
+  // a message never disappears while the pointer or the keyboard focus is on it (WCAG 2.2.1)
+  function hideToast() { if (toastEl.matches(':hover') || toastEl.contains(document.activeElement)) { toastT = setTimeout(hideToast, 1500); return; } toastEl.classList.remove('show'); }
+  function newEmpty() {
+    if (!sim.elements.length) return;
+    const prev = { cycle: sim.cycle, notes, traces: scope.traces.map(t => t.id) };
+    snapshot(); load([]); scope.traces = []; notes = ''; $('#notes').textContent = '';
+    sim.cycle = { steps: [] }; crun = null; renderCycle(); sim.reset(); clearScope();
+    toast('Circuit cleared', ['Undo', () => {
+      undo(); sim.cycle = prev.cycle; notes = prev.notes; $('#notes').textContent = notes; renderCycle();
+      for (const id of prev.traces) { const e = sim.elements.find(x => x.id === id); if (e) toggleTrace(e); }
+      sim.reset(); fit();
+    }]);
+  }
+
+  // ---- Parts library ------------------------------------------------------------------------
+  const PARTS_KEY = 'vacsim.parts';
+  let myParts = [];
+  // checked like a file; parts saved by the two-mode version are turned into the shared part types
+  try { myParts = VAC.cleanParts(JSON.parse(localStorage.getItem(PARTS_KEY) || '[]')).parts; } catch (_) { myParts = []; }
+  const saveParts = () => { try { localStorage.setItem(PARTS_KEY, JSON.stringify(myParts)); } catch (_) { /* storage unavailable */ } };
+  // parts that work with the present state (for an element: parts of its type)
+  const libFor = t => myParts.map(p => Object.assign({ mine: true, cat: 'My parts' }, p)).concat(VAC_CATALOG).filter(p => (t ? p.t === t : fits(p.t, p.p)) && (!p.ph || p.ph === sim.domain));
+  const libPresets = new Map();
+  function partPreset(part) {
+    const id = 'lib:' + part.id;
+    const pr = { id, t: part.t, label: part.name, p: Object.assign({}, part.p, { part: part.name }) };
+    libPresets.set(id, pr);
+    return pr;
+  }
+  // inside the claude.ai artifact viewer files go through its downloads capability; elsewhere a plain link
+  let dlCap = null;
+  if (window.claude && typeof window.claude.use === 'function') window.claude.use('downloads').then(d => { dlCap = d; }, () => {});
+  function download(name, text, type) {
+    if (dlCap) { dlCap.save({ filename: name, data: text }).then(() => {}, () => toast('Download not saved')); return; }
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([text], { type: type || 'application/json' }));
+    a.download = name; document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  }
+  function partParams(e) {
+    const p = {};
+    for (const q of TYPES[e.t].params) p[q.k] = e[q.k];
+    if (e.name) p.name = e.name;
+    return p;
+  }
+  function saveAsPart(e, nm) {
+    const name = String(nm || '').trim();
+    if (!name) return false;
+    myParts = myParts.filter(p => !(p.name === name && p.t === e.t));
+    myParts.unshift({ id: 'my' + Date.now(), t: e.t, name, p: partParams(e), note: 'Saved by you.' });
+    saveParts();
+    e.part = name; dirty = true;
+    toast(`Saved “${name}” to My parts`);
+    return true;
+  }
+  // forEl: apply the chosen part to this element; otherwise arm placement
+  function openLibrary(forEl) {
+    dlg.className = 'wide';
+    const tFilter = forEl ? forEl.t : null;
+    dlg.innerHTML = `<form method="dialog"><h3>Parts library${forEl ? ' – ' + esc(TYPES[forEl.t].name) : ''}</h3>
+      <p class="desc">Built-in parts carry <b>typical</b> values – replace them with datasheet values and save them under “My parts” (stored in this browser; export to share).</p>
+      <input type="search" id="lib-q" placeholder="Search…" aria-label="Search parts">
+      <div id="lib-list" class="lib"></div>
+      <menu><button type="button" id="lib-exp">Export my parts</button><label class="btn">Import<input type="file" id="lib-imp" accept=".json,application/json" hidden></label><button value="ok" class="primary">Close</button></menu></form>`;
+    const list = dlg.querySelector('#lib-list');
+    const draw = () => {
+      const norm = x => x.toLowerCase().replace(/×/g, 'x').replace(/\s+/g, '');
+      const q = norm(dlg.querySelector('#lib-q').value);
+      const parts = libFor(tFilter).filter(p => !q || norm(p.name + ' ' + p.cat + ' ' + TYPES[p.t].name).includes(q));
+      const cats = [...new Set(parts.map(p => p.cat))];
+      list.innerHTML = cats.map(c => `<h4>${esc(c)}</h4>` + parts.filter(p => p.cat === c).map(p =>
+        `<div class="it"><button type="button" data-id="${esc(p.id)}" title="${esc(p.note || '')}"><span>${esc(p.name)}</span><small>${esc(TYPES[p.t].name)}${p.note ? ' · ' + esc(p.note) : ''}</small></button>${p.mine ? `<button type="button" class="del" data-del="${esc(p.id)}" title="Delete this part" aria-label="Delete ${esc(p.name)}">×</button>` : ''}</div>`).join('')).join('') ||
+        '<p class="desc">No matching parts.</p>';
+    };
+    draw();
+    dlg.querySelector('#lib-q').addEventListener('input', draw);
+    list.addEventListener('click', ev => {
+      const del = ev.target.closest('[data-del]');
+      if (del) {
+        const i = myParts.findIndex(p => p.id === del.dataset.del), gone = myParts[i];
+        myParts.splice(i, 1); saveParts(); draw();
+        toast(`Deleted “${gone.name}”`, ['Undo', () => { myParts.splice(i, 0, gone); saveParts(); if (dlg.open && dlg.querySelector('#lib-list')) draw(); }]);
+        return;
+      }
+      const b = ev.target.closest('[data-id]');
+      if (!b) return;
+      const part = libFor(tFilter).find(p => p.id === b.dataset.id);
+      if (!part) return;
+      dlg.close();
+      if (forEl) { snapshot(); Object.assign(forEl, part.p, { part: part.name }); changed(); openEdit(forEl); }
+      else setMode(partPreset(part).id);
+    });
+    dlg.querySelector('#lib-exp').onclick = () => download('my-parts.json', JSON.stringify(myParts, null, 1));
+    dlg.querySelector('#lib-imp').onchange = ev => {
+      const f = ev.target.files[0];
+      if (f) f.text().then(t => {
+        try {
+          const { parts, fixed } = VAC.cleanParts(JSON.parse(t));
+          for (const p of parts) { p.id = p.id || 'my' + Math.random().toString(36).slice(2); if (!myParts.some(x => x.id === p.id)) myParts.push(p); }
+          saveParts(); draw();
+          if (fixed.length) list.insertAdjacentHTML('afterbegin', fixedHtml(fixed));
+        } catch (err) { list.insertAdjacentHTML('afterbegin', `<p class="w">Could not read the file: ${esc(err.message)}</p>`); }
+      });
+    };
+    if (!dlg.open) dlg.showModal();
+    dlg.querySelector('#lib-q').focus();
+  }
+
+  function showText(title, html, wide) {
+    dlg.className = wide ? 'wide' : '';
+    dlg.innerHTML = `<form method="dialog"><h3>${esc(title)}</h3>${html}<menu><button value="ok" class="primary">Close</button></menu></form>`;
+    dlg.showModal();
+  }
+  // substance, state, own values and temperature of a saved circuit (any version)
+  function setMedium(o, els) {
+    const m = VAC.docSubstance(Array.isArray(o) ? null : o, els);
+    sim.sub = m.sub; sim.sel = m.sel; sim.custom = m.custom;
+    sim.Tamb = o && isFinite(o.Tamb) && o.Tamb != null ? +o.Tamb : 20;
+    if (o && (o.fluid || o.fluidKey) === 'water40' && !o.sub && (o.domain || 'liquid') === 'liquid') toast('The properties of water now follow the temperatures in the circuit instead of the fixed choice “40 °C”');
+  }
+  // the current circuit as a self-contained file (also embedded in the PDF report)
+  const circuitFile = () => ({ v: 3, app: 'vacsim', project: curProject || undefined, ...medium(),
+    notes, cycle: sim.cycle || null, traces: scope.traces.map(t => t.id), elements: JSON.parse(serialize(sim.elements)) });
+  // list of values of a file that could not be used
+  function fixedHtml(fixed) {
+    const max = 12;
+    return `<div class="fixed"><p class="w">⚠ Some content could not be used. Invalid values were replaced by default values – please check:</p><ul>${fixed.slice(0, max).map(x => `<li>${esc(x)}</li>`).join('')}${fixed.length > max ? `<li>and ${fixed.length - max} more</li>` : ''}</ul></div>`;
+  }
+  // load a circuit file (text export, JSON file or the attachment of a PDF report); throws if it is not one
+  // returns what had to be replaced or left out
+  function importCircuit(file) {
+    const { doc: o, fixed } = VAC.cleanCircuit(file), els = o.elements;
+    snapshot();
+    setMedium(o, els);
+    load(els, true); notes = o.notes; $('#notes').textContent = notes;
+    if (o.project) curProject = o.project;
+    sim.cycle = o.cycle; crun = null; renderCycle();
+    scope.traces = [];
+    const tr = o.traces || sim.elements.filter(e => (isLiq() ? ['lpart', 'ltemp'] : ['gauge']).includes(e.t)).map(e => e.id);
+    for (const id of tr) { const e = sim.elements.find(x => x.id === id); if (e) toggleTrace(e); }
+    sim.reset(); clearScope(); fit();
+    return fixed;
+  }
+  const showFixed = fixed => { if (fixed.length) showText('Circuit opened with changes', fixedHtml(fixed)); };
+  // a .json/.txt file or a PDF report made by this tool
+  async function readCircuitFile(f) {
+    const buf = await f.arrayBuffer(), head = new TextDecoder().decode(new Uint8Array(buf, 0, Math.min(8, buf.byteLength)));
+    if (head.startsWith('%PDF')) {
+      const o = await VACPDF.readEmbedded(buf);
+      if (!o) throw new Error('this PDF holds no circuit – only reports made with this tool (File › Download PDF report) can be opened');
+      return o;
+    }
+    return JSON.parse(new TextDecoder().decode(buf));
+  }
+  function openFile() {
+    const inp = document.createElement('input');
+    inp.type = 'file'; inp.accept = '.pdf,.json,.txt,application/pdf,application/json';
+    inp.onchange = () => { const f = inp.files[0]; if (f) loadFile(f); };
+    inp.click();
+  }
+  function loadFile(f) {
+    return readCircuitFile(f).then(o => { const fixed = importCircuit(o); toast(`Opened “${f.name}”`); showFixed(fixed); }).catch(err => showText('Could not open the file', `<p class="desc">${esc(f.name)}: ${esc(err.message)}</p>`));
+  }
+  function openExport() {
+    dlg.className = 'wide';
+    const data = JSON.stringify(circuitFile());
+    dlg.innerHTML = `<form method="dialog"><h3>Circuit as text</h3><p class="desc">Copy this text to save the circuit, or paste a saved circuit and press Load.</p>
+      <textarea id="x-t" spellcheck="false" aria-label="Circuit JSON"></textarea>
+      <p class="desc"><label>Or open a file (JSON, or a PDF report made with this tool): <input type="file" id="x-f" accept=".json,.txt,.pdf,application/json,application/pdf"></label></p>
+      <p class="desc" id="x-m"></p>
+      <menu><button type="button" id="x-copy">Copy</button><button type="button" id="x-load">Load</button><button value="ok" class="primary">Close</button></menu></form>`;
+    const ta = dlg.querySelector('#x-t');
+    ta.value = data;
+    const msg = dlg.querySelector('#x-m');
+    dlg.querySelector('#x-copy').onclick = () => navigator.clipboard.writeText(ta.value).then(() => { msg.textContent = 'Copied.'; }, () => { ta.select(); msg.textContent = 'Copy blocked – the text is selected, press Ctrl+C.'; });
+    const doLoad = o => {
+      try { const fixed = importCircuit(o); dlg.close(); showFixed(fixed); } catch (err) { msg.textContent = 'Could not read this circuit: ' + err.message; }
+    };
+    dlg.querySelector('#x-load').onclick = () => { let o; try { o = JSON.parse(ta.value); } catch (err) { msg.textContent = 'Could not read this circuit: ' + err.message; return; } doLoad(o); };
+    dlg.querySelector('#x-f').onchange = ev => {
+      const f = ev.target.files[0];
+      if (f) readCircuitFile(f).then(o => { ta.value = JSON.stringify(o); doLoad(o); }, err => { msg.textContent = 'Could not read this file: ' + err.message; });
+    };
+    dlg.showModal();
+  }
+
+  // ---- Sharing by link: the circuit is packed into the part of the address after "#" (js/share-link.js) -----
+  const LINK = /^#\d/;
+  function openShare() {
+    if (window.claude || !/^https?:$/.test(location.protocol)) {
+      showText('Share link', '<p class="desc">Links work only where FluidCircuit runs on its own web address. From here, send the circuit as a file: File › Download PDF report or File › Save / load as text.</p>');
+      return;
+    }
+    const { project, ...file } = circuitFile(), base = location.href.split('#')[0] + '#'; // the project name stays private
+    const make = withNotes => base + VAC.packCircuit(withNotes ? file : { ...file, notes: '' });
+    let url, full;
+    try { url = make(false); } catch (err) { showText('Share link', `<p class="desc">No link possible: ${esc(err.message)}. Send it as a file instead: File › Download PDF report or File › Save / load as text.</p>`); return; }
+    if (notes) try { full = make(true); } catch (_) { /* the notes are too long: offered without them */ }
+    showText('Share link', `<p class="desc">The link contains the circuit as it is now, with its values and names. Nothing is stored online, so later changes need a new link. Anyone with the link can open it.</p>
+      <textarea id="ln-t" readonly spellcheck="false" aria-label="Link to this circuit"></textarea>
+      ${full ? `<p class="desc"><label><input type="checkbox" id="ln-n"> Include the notes (${full.length - url.length} characters longer)</label></p>` : ''}
+      <p class="desc" id="ln-m" role="status"></p>`, true);
+    const ta = dlg.querySelector('#ln-t'), msg = dlg.querySelector('#ln-m'), box = dlg.querySelector('#ln-n'), b = document.createElement('button');
+    const show = () => { ta.value = box && box.checked ? full : url; msg.textContent = `${ta.value.length} characters`; };
+    if (box) box.onchange = show;
+    show();
+    b.type = 'button'; b.id = 'ln-copy'; b.textContent = 'Copy link';
+    b.onclick = () => navigator.clipboard.writeText(ta.value).then(() => { msg.textContent = 'Copied.'; }, () => { ta.select(); msg.textContent = 'Copy blocked – the link is selected, press Ctrl+C.'; });
+    dlg.querySelector('menu').prepend(b); b.focus();
+  }
+  // Opens the circuit of a share link. The circuit on screen is kept as a project first, unless it is stored already.
+  function openLink() {
+    if (!LINK.test(location.hash)) return;
+    if (dlg.open) dlg.close();
+    let o;
+    try { o = VAC.unpackCircuit(location.hash.slice(1)); }
+    catch (err) { showText('Could not open the link', `<p class="desc">${esc(err.message)}. If this happens again, ask the sender for a new link or for the circuit as a file.</p>`); return; }
+    const own = sim.elements.length && !isStored() ? fullState() : null, before = projects, prevName = curProject;
+    let name = '';
+    if (own) {
+      const base = `${prevName || 'My circuit'} (before opening a link)`;
+      name = base;
+      for (let i = 2; projects.some(x => x.name === name); i++) name = `${base} ${i}`;
+      projects = [{ name, at: Date.now(), state: own }, ...projects];
+      if (!saveProjects()) {
+        projects = before;
+        showText('Link not opened', '<p class="desc">Your current circuit could not be kept because the browser storage is full or blocked. Save it with File › Save / load as text, clear the circuit with File › New, then open the link again.</p>');
+        return;
+      }
+    }
+    let fixed;
+    try { fixed = importCircuit(o); }
+    catch (err) {
+      if (own) { projects = before; saveProjects(); }
+      showText('Could not open the link', `<p class="desc">${esc(err.message)}</p>`);
+      return;
+    }
+    curProject = ''; // saving must not overwrite a project of the receiver
+    history.replaceState(null, '', location.href.split('#')[0]); // a reload continues with the circuit as edited since
+    if (own) toast(`Opened the shared circuit. Yours is kept as project “${name}”`, ['Go back', () => { applyState(JSON.parse(JSON.stringify(own))); curProject = prevName; dirty = true; }]);
+    else toast('Opened the shared circuit');
+    showFixed(fixed);
+  }
+
+  const HELP = `<div class="help">
+<p><b>Substance</b> (top bar): choose what flows through the circuit – one substance per circuit. Pressure and temperature of the supplies and chambers decide whether it is calculated as a <b>gas</b> or a <b>liquid</b>; the state is shown next to the substance and the reason in the inspector. Gases show pressure in mbar absolute (including vacuum), liquids in bar gauge. Parts that do not fit the state, e.g. a turbo pump with water, stay in the circuit greyed out and are left out of the calculation. If a liquid reaches its boiling point, <b>evaporation and condensation</b> are calculated; hover over a point to see the vapour share. Water–glycol, Galden and own liquids have no phase change: there a warning appears instead.</p>
+<p><b>Refrigerator</b>: choose a refrigerant (R134a, propane, CO₂) and connect compressor, condenser, receiver, expansion valve and evaporator to a closed circuit. The receiver holds the filling; Reset starts with the whole circuit at the temperature of the surroundings. The <b>p–h diagram</b> shows the cycle.</p>
+<p>Build a circuit like an electric one: <b>pressure</b> plays the role of voltage, <b>throughput</b> (pV flow, mbar·l/s) that of current, and <b>conductance</b> (l/s) that of electrical conductance – “Ohm's law of vacuum technology”, q = C·Δp. Chambers are capacitors (their volume stores gas), pumps are sinks or sources, the atmosphere is a fixed-pressure source.</p>
+<p><b>Layout</b> – left to right as you work: <b>parts</b> (left) · <b>circuit</b> (centre) · <b>inspector</b> with the values of the selected part (right). Simulation controls sit in the top bar; the scope and the cycle &amp; analysis tools are below the circuit.</p>
+<ul>
+<li><b>Place</b>: pick a part in the list on the left (type in “Find a part…” to filter, or use the Parts library for datasheet parts) – or press its key, then drag on the grid. Pumps are drawn from inlet to outlet. One-terminal parts (chamber, gauge, atmosphere…) start at their connection point.</li>
+<li><b>Connect</b>: ends that meet on the same grid point are joined. Red rings mark unconnected (blanked-off) ends.</li>
+<li><b>Operate</b>: click a valve to open/close it, click a pump to switch it (Shift-click selects without switching; every switch can be undone). Double-click to edit values. Right-click for more (show in scope, reverse pump…).</li>
+<li><b>Colours</b>: red = atmosphere, through yellow and green, to blue/violet = ultra-high vacuum. Yellow dots show gas flow; their speed grows with log(throughput).</li>
+<li><b>Keyboard only</b>: Tab to the circuit, arrow keys select elements, Enter edits, O switches a valve or pump, Shift+arrows move, Delete removes. With a component picked (or its key pressed): arrows move a cursor, Enter sets the start, Enter again places it.</li>
+<li><b>Values</b>: select a part to see its live values and change its parameters in the inspector on the right (applied with Enter); hover a part for a quick look; double-click for the full dialog with the parts library and, for pumps, the pump curve with the operating point.</li>
+<li><b>Steady state…</b> computes final pressures, flows and temperatures and the pump operating points with everything switched as now. <b>Keep as reference</b> (scope) keeps the curves dashed to compare the next run. <b>File › Projects</b> stores named versions of the circuit.</li>
+<li>Undo Ctrl+Z, redo Ctrl+Y, copy/paste Ctrl+C/V, delete Del, run/stop Space, pan with Alt- or middle-drag, zoom with the wheel.</li>
+<li><b>Cycle and variants</b>: Edit cycle… scripts valve and pump switching with wait conditions; Run cycle measures the step times. Compare variants… repeats the cycle (or the steady state) for a list of tube diameters, pump speeds, Kv values …; File › Results table exports the live values as CSV.</li>
+<li><b>Design report</b>: File › Download PDF report writes circuit, cycle times with a pressure curve, steady state, warnings and all input values to a PDF. The circuit is embedded in the PDF: File › Open file… (Ctrl+O) or dropping the PDF on the circuit continues from it.</li>
+<li><b>Share</b>: File › Share link… puts the whole circuit into a link. Opening a link keeps your own circuit under File › Projects.</li>
+</ul>
+<p><b>Physics</b> (Leybold, <i>Fundamentals of Vacuum Technology</i>): tubes: molecular/transition flow with the Clausing transmission probability and the Knudsen factor of eq. 1.26; viscous flow as compressible isothermal pipe flow (Crane TP-410) with exact Colebrook friction, loss coefficients and choking; elbows add effective length (1.32); orifices use 11.6·A l/s (molecular) and Prandtl's choked-flow formulas (1.29); valves and fittings use their datasheet C, b, Kv or Cv – without a datasheet, enter the <b>smallest diameter</b> of the flow path and choose the edge there (rounded Cd 1.0 / sharp-edged 0.85) and the flow path (straight / 90° elbow × 0.85); the inspector explains each choice, accuracy about ±10–15 %; conversion factors for other gases from Table 1.1; ionization-gauge correction factors from Table 3.2. Pumps follow Q = S(p_in − p_out/K) with a pressure-dependent compression K, so ultimate pressure, backing requirements and turbo/diffusion breakdown emerge naturally. The network is solved implicitly (backward Euler, Newton), so stiff systems spanning 13 decades of pressure stay stable at any simulation speed.</p>
+<p><b>Liquids</b>: pressure in bar (gauge), flow in l/min, colours show temperature. Tubes use Darcy–Weisbach (laminar 64/Re, turbulent exact Colebrook–White with roughness) plus K·ρv²/2; fittings and valves use their datasheet Kv – for a fitting without a datasheet, enter the <b>smallest diameter</b> and choose the edge there (rounded K 1.05 / sharp-edged 1.5) and the flow path (straight / 90° elbow + 0.9), a rough textbook estimate; centrifugal pumps follow a head curve. A cooled part is a thermal mass with heat load and a cooling channel (VDI Heat Atlas G1: Gnielinski, laminar entrance; ε-NTU); the coolant temperature is carried with the flow and mixed at junctions. The properties follow the mean temperature of the circuit. Red labels flag design checks (velocity &gt; 3 m/s, boiling, NPSH). The models are validated against Crane TP-410, VDI Heat Atlas, IEC 60534 and Clausing (see docs/VALIDATION.md in the repository).</p>
+<p class="desc">Built-in parts and pump curves carry typical values. For dimensioning, enter the datasheet values of your components (and save them under My parts). For backing pumps enter the datasheet speed curve (pairs p:S, e.g. 1000:15, 100:17, 2:19, 0.1:14): dry pumps reach their nominal speed only around 1–10 mbar, and with the nominal value alone pump-down times come out 20–30 % short. Help › Quick tour shows the main controls again.</p></div>`;
+
+  // ---- Menus & toolbar --------------------------------------------------------------------------
+  function closeMenus() {
+    for (const m of document.querySelectorAll('.menu.open')) { m.classList.remove('open'); m.firstElementChild.setAttribute('aria-expanded', 'false'); }
+  }
+  function toggleMenu(m, kb) {
+    const was = m.classList.contains('open'); closeMenus();
+    if (was) return;
+    m.classList.add('open'); m.firstElementChild.setAttribute('aria-expanded', 'true');
+    if (kb) { const f = m.querySelector('.items button'); if (f) f.focus(); }
+  }
+  function initMenu(m) {
+    const b = m.firstElementChild;
+    b.setAttribute('aria-haspopup', 'true'); b.setAttribute('aria-expanded', 'false');
+    b.addEventListener('click', ev => { ev.stopPropagation(); toggleMenu(m, ev.detail === 0); });
+  }
+  for (const m of document.querySelectorAll('#menus .menu')) initMenu(m);
+  document.addEventListener('click', ev => { if (!ev.target.closest('.menu')) closeMenus(); });
+  // keyboard inside open menus: arrows move, Escape closes and returns focus
+  document.addEventListener('keydown', ev => {
+    const m = ev.target.closest && ev.target.closest('.menu.open');
+    if (!m) return;
+    const items = [...m.querySelectorAll('.items button')], i = items.indexOf(ev.target);
+    if (ev.key === 'Escape') { ev.stopPropagation(); closeMenus(); m.firstElementChild.focus(); }
+    else if (ev.key === 'ArrowDown') { ev.preventDefault(); (items[i + 1] || items[0]).focus(); }
+    else if (ev.key === 'ArrowUp') { ev.preventDefault(); (items[i - 1] || items[items.length - 1]).focus(); }
+    else return;
+  }, true);
+  function menu(sel, items) {
+    const old = $(sel), box = old.cloneNode(false); // fresh node drops old listeners
+    old.replaceWith(box);
+    box.innerHTML = items.map((it, i) => it === '-' ? '<hr>' : it.h ? `<div class="h">${esc(it.h)}</div>` :
+      `<button type="button" data-i="${i}"><span>${esc(it[0])}</span>${it[2] ? `<kbd>${esc(it[2])}</kbd>` : ''}</button>`).join('');
+    box.setAttribute('role', 'menu');
+    for (const b of box.querySelectorAll('button')) b.setAttribute('role', 'menuitem');
+    box.addEventListener('click', ev => { const b = ev.target.closest('button'); closeMenus(); if (b) items[+b.dataset.i][1](); });
+  }
+  menu('#m-file', [
+    ['New (empty)', newEmpty],
+    ['Projects…', () => openProjects()],
+    ['Open file…', openFile, 'Ctrl+O'],
+    ['Download PDF report', () => pdfReport()],
+    ['Results table…', () => openResults()],
+    ['Save / load as text…', openExport],
+    ['Share link…', openShare],
+    '-',
+    ['Undo', undo, 'Ctrl+Z'], ['Redo', redo, 'Ctrl+Y'],
+    ['Select all', () => { selection = new Set(sim.elements); }, 'Ctrl+A'],
+    ['Delete selection', () => deleteEls([...selection]), 'Del'],
+  ]);
+  {
+    const exItems = [];
+    let g = null;
+    for (const ex of VAC_EXAMPLES) {
+      if ((ex.group || 'Vacuum and gas') !== g) exItems.push({ h: g = ex.group || 'Vacuum and gas' });
+      exItems.push([ex.name, () => loadExample(ex)]);
+    }
+    menu('#m-ex', exItems);
+  }
+  const DD_NAME = { 'Lines & valves': 'Valves & fittings', 'Lines & fittings': 'Fittings' };
+  const keyLbl = p => (p.key === 'Escape' ? 'Esc' : (p.key || '').toUpperCase());
+  // toolbar: Select, library, the most used parts directly, the rest in one dropdown per group
+  function buildDrawUI() {
+    const drawItems = [];
+    for (const p of PRESETS) {
+      if (p.g) { drawItems.push({ h: p.g }); continue; }
+      drawItems.push([p.label, () => (p.id === 'lib' ? openLibrary() : setMode(p.id)), keyLbl(p)]);
+    }
+    menu('#m-draw', drawItems);
+    // parts palette: every part visible, grouped, with its key – recognition instead of recall
+    const pbtn = p => `<button type="button" data-id="${p.id}" title="${esc(p.label)}${p.key && p.key !== 'Escape' ? ' – key ' + p.key.toUpperCase() : ''}"><span>${esc(p.label)}</span>${p.key ? `<kbd>${esc(keyLbl(p))}</kbd>` : ''}</button>`;
+    let html = '<input type="search" class="pq" id="p-q" placeholder="Find a part…" aria-label="Find a part">';
+    for (const p of PRESETS) html += p.g ? `<h3>${esc(p.g)}</h3>` : pbtn(p);
+    html += '<p class="none" hidden>No part matches – try the Parts library.</p>';
+    $('#tools').innerHTML = html;
+    $('#p-q').addEventListener('input', ev => {
+      const q = ev.target.value.trim().toLowerCase();
+      let any = false, head = null, inGroup = false;
+      const flush = () => { if (head) head.hidden = !inGroup; };
+      for (const el of $('#tools').children) {
+        if (el.tagName === 'H3') { flush(); head = el; inGroup = false; continue; }
+        if (el.tagName !== 'BUTTON') continue;
+        const show = !q || el.dataset.id === 'lib' || el.textContent.toLowerCase().includes(q);
+        el.hidden = !show; if (show && el.dataset.id !== 'select' && el.dataset.id !== 'lib') { any = true; inGroup = true; }
+      }
+      flush();
+      $('#tools .none').hidden = any || !q;
+    });
+    $('#p-q').addEventListener('keydown', ev => { if (ev.key === 'Enter') { const b = [...$('#tools').querySelectorAll('button')].find(x => !x.hidden && x.dataset.id !== 'select' && x.dataset.id !== 'lib'); if (b) b.click(); } });
+    setMode(presetById(mode) ? mode : 'select'); // a part that does not fit the state is not offered
+  }
+  function optMenu() {
+    const lbl = (k, s) => (opts[k] ? '✓ ' : ' ') + s;
+    const flipOpt = k => () => { opts[k] = !opts[k]; optMenu(); };
+    menu('#m-opt', [[lbl('dots', 'Show flow dots'), flipOpt('dots')], [lbl('labels', 'Show labels'), flipOpt('labels')], [lbl('grid', 'Show grid'), flipOpt('grid')], '-',
+      [isLiq() ? 'Restart gauge timers' : 'Restart gauge cycle timers', () => { sim.startTimer(); toast('Timers restarted'); }]]);
+  }
+  optMenu();
+
+  menu('#m-help', [['How it works', () => showText('How it works', HELP, true)], ['Quick tour', () => startTour()]]);
+  const tools = $('#tools');
+  tools.addEventListener('click', ev => {
+    const b = ev.target.closest('button');
+    if (!b) return;
+    closeMenus();
+    if (b.dataset.id === 'lib') openLibrary(); else setMode(b.dataset.id);
+  });
+
+  // side panel
+  function setRunning(r) { running = r; $('#b-run').textContent = r ? 'Stop' : 'Run'; $('#b-run').classList.toggle('primary', r); }
+  $('#b-run').addEventListener('click', () => setRunning(!running));
+  $('#b-reset').addEventListener('click', () => { sim.reset(); clearScope(); });
+  const speedEl = $('#speed');
+  function showSpeed() {
+    const s = 10 ** speedExp;
+    $('#speed-v').textContent = (s >= 10 ? Math.round(s) : s.toFixed(s < 1 ? 2 : 1)) + '× real time';
+    speedEl.setAttribute('aria-valuetext', $('#speed-v').textContent);
+  }
+  speedEl.addEventListener('input', () => { speedExp = +speedEl.value; showSpeed(); dirty = true; });
+  // ---- Substance and state ---------------------------------------------------------------------------
+  $('#sub').innerHTML = Object.entries(SUBSTANCES).map(([k, u]) => `<option value="${k}">${esc(u.name)}</option>`).join('');
+  const CUSTOM_F = [['rho', 'Density', 'kg/m³', 1], ['mu', 'Viscosity', 'mPa·s', 1e3], ['cp', 'Heat capacity', 'J/(kg·K)', 1], ['k', 'Thermal conductivity', 'W/(m·K)', 1], ['pv', 'Vapour pressure', 'bar abs.', 1]];
+  $('#custom').innerHTML = CUSTOM_F.map(([k, l, u]) => `<label class="lab" for="cu_${k}">${esc(l)} <span class="u">${esc(u)}</span></label><input type="text" inputmode="decimal" id="cu_${k}">`).join('');
+  for (const [k, , , f] of CUSTOM_F) $('#cu_' + k).addEventListener('change', ev => {
+    const v = parseNum(ev.target.value), bad = v == null || (k === 'pv' ? v < 0 : v <= 0);
+    ev.target.setAttribute('aria-invalid', bad ? 'true' : 'false');
+    if (bad) return;
+    snapshot(); sim.custom = Object.assign({}, CUSTOM, sim.custom, { [k]: v / f }); changed();
+  });
+  function syncMedium() {
+    const liq = isLiq(), u = SUBSTANCES[sim.sub];
+    $('#sub').value = sim.sub;
+    $('#tamb').value = sim.Tamb; $('#tamb').setAttribute('aria-invalid', 'false');
+    $('#sel-row').hidden = !(u.sat && u.d.Tc > sim.Tamb);
+    $('#sel').value = sim.sel;
+    $('#custom').hidden = !u.custom;
+    if (u.custom) for (const [k, , , f] of CUSTOM_F) $('#cu_' + k).value = +(Object.assign({}, CUSTOM, sim.custom)[k] * f).toPrecision(6);
+    optMenu();
+    $('#s-title').textContent = liq ? 'Scope – temperature, flow, pressure vs. time' : 'Scope – pressure vs. time';
+    $('#sc').setAttribute('aria-label', liq ? 'Temperature, flow and pressure over time' : 'Pressure over time');
+    updateLegend(true); updateState();
+  }
+  // why the circuit is calculated as a gas or a liquid, and where the state would change
+  function stateReason() {
+    const u = SUBSTANCES[sim.sub], ph = sim.phase, w = isLiq() ? 'liquid' : 'gas';
+    if (!u.gas) return 'Always calculated as a liquid; there are no data for its phase change.';
+    if (!u.sat) return 'Always calculated as a gas.';
+    if (sim.two) return 'Calculated with evaporation and condensation: pressure and energy of each point decide how much is vapour' + (sim.boiled ? ' (since the liquid reached its boiling point; Reset starts again as a liquid).' : '.') + ' Hover over a point to see its vapour share.';
+    const at = ph.p != null ? `${isLiq() ? fmtBar(ph.p) + ' abs' : fmtP(ph.p * 1000)}, ${fmtT(ph.T)}` : '';
+    const where = ph.el ? `“${elName(ph.el)}” (${at})` : `normal conditions (${at})`;
+    const pv = VAC.psat(sim.sub, ph.T), lim = isFinite(pv) ? ` At ${fmtT(ph.T)} it is liquid above ${fmtBar(pv)} abs.` : ph.T >= u.d.Tc ? ` Above ${fmtT(u.d.Tc)} it is always a gas.` : '';
+    if (ph.forced) return `Calculated as a ${w} because you chose it, although ${where} says otherwise.${lim}`;
+    return `Calculated as a ${w}, from ${where}.${lim}` + (ph.mixed ? ' Other supplies or chambers start in the other state; that change is calculated only with State set to Automatic.' : '');
+  }
+  let stateKey = '', shownMass = false;
+  function updateState() {
+    const n = sim.elements.filter(e => /would (boil|condense|freeze)|critical temperature|freezing point|critical pressure|ice is not/.test(e.warn || '')).length, off = sim.elements.filter(e => e._off).length;
+    const txt = sim.two ? 'liquid + vapour' : isLiq() ? 'liquid' : 'gas', why = stateReason();
+    const key = [txt, n, off, why].join('|');
+    if (key === stateKey) return;
+    stateKey = key;
+    const el = $('#state');
+    el.textContent = txt + (n ? ` ⚠ ${sim.elements.some(e => /would boil/.test(e.warn || '')) ? 'boils' : sim.elements.some(e => /would condense/.test(e.warn || '')) ? 'condenses' : sim.two ? 'limit' : 'changes state'}` : ''); el.className = n ? 'warn' : '';
+    el.title = why;
+    $('#state-why').textContent = why + (n ? ` ${n} part${n > 1 ? 's' : ''} ${sim.two ? 'reach the limit of the tables' : 'would change the state'} (marked red); that is not calculated here.` : '') +
+      (off ? ` ${off} part${off > 1 ? 's do' : ' does'} not fit and ${off > 1 ? 'are' : 'is'} left out.` : '');
+  }
+  // rebuild palette, units and scope when the substance changed between gas and liquid
+  function syncPhase() {
+    $('#c-ph').hidden = !sim.two;
+    if (byMass() !== shownMass) { shownMass = byMass(); for (const t of scope.traces) { const e = sim.elements.find(x => x.id === t.id), u = e && traceUnit(e); if (e && u !== t.unit) { t.unit = u; t.t = []; t.v = []; } } }
+    if (sim.domain === shownPhase) return false;
+    shownPhase = sim.domain;
+    PRESETS = presetsNow();
+    for (const t of scope.traces) { const e = sim.elements.find(x => x.id === t.id); if (e) t.unit = traceUnit(e); }
+    scope.refs = []; $('#s-ref').hidden = true;
+    clearScope(); crun = null;
+    buildDrawUI(); syncMedium(); renderCycle();
+    const e = editFor;
+    if (e) { editFor = null; const box = $('#info-edit'); if (box.contains(document.activeElement)) document.activeElement.blur(); box.innerHTML = ''; updateInfo(); } // fields change their units
+    return true;
+  }
+  let legendKey = '';
+  function updateLegend(force) {
+    const liq = isLiq();
+    const key = liq ? trange.lo.toFixed(1) + '/' + trange.hi.toFixed(1) : 'gas';
+    if (!force && key === legendKey) return;
+    legendKey = key;
+    $('#legend .bar').style.background = liq
+      ? 'linear-gradient(90deg,hsl(235 85% 58%),hsl(180 85% 58%),hsl(120 85% 58%),hsl(60 85% 58%),hsl(0 85% 58%))' : '';
+    $('#legend .ticks').innerHTML = (liq ? [fmtT(trange.lo), 'temperature', fmtT(trange.hi)] : ['10³', '1', '10⁻³', '10⁻⁶', '10⁻¹⁰ mbar'])
+      .map(x => `<span>${esc(x)}</span>`).join('');
+  }
+  function changeMedium(fn) {
+    const before = isLiq(), off0 = sim.elements.filter(e => e._off).length;
+    snapshot(); fn(); changed(); syncMedium();
+    const off = sim.elements.filter(e => e._off).length;
+    if (isLiq() !== before || off !== off0) toast(`${SUBSTANCES[sim.sub].name.replace(/…$/, '')}: calculated as a ${isLiq() ? 'liquid' : 'gas'}` + (off ? `. ${off} part${off > 1 ? 's' : ''} that only work${off > 1 ? '' : 's'} with a ${isLiq() ? 'gas' : 'liquid'} ${off > 1 ? 'are' : 'is'} kept but left out` : ''), ['Undo', undo]);
+  }
+  $('#sub').addEventListener('change', ev => changeMedium(() => { sim.sub = ev.target.value; sim.sel = 'auto'; }));
+  $('#sel').addEventListener('change', ev => changeMedium(() => { sim.sel = ev.target.value; }));
+  $('#tamb').addEventListener('change', ev => {
+    const v = parseNum(ev.target.value), bad = v == null || v <= -273.15;
+    ev.target.setAttribute('aria-invalid', bad ? 'true' : 'false');
+    if (!bad) changeMedium(() => { sim.Tamb = v; });
+  });
+  $('#s-logt').addEventListener('change', ev => { scope.logT = ev.target.checked; });
+  $('#s-clear').addEventListener('click', clearScope);
+  function keepRun() {
+    const tr = scope.traces.filter(t => t.t.length > 1);
+    if (!tr.length) { toast('Nothing to keep yet – run the simulation first'); return; }
+    scope.refs = tr.map(t => ({ t: t.t.slice(), v: t.v.slice(), color: t.color, unit: t.unit }));
+    scope.refLabel = 'run kept at ' + new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    $('#s-ref').hidden = false;
+    toast('Run kept as dashed reference – change the circuit and run again to compare');
+  }
+  $('#s-keep').addEventListener('click', keepRun);
+  $('#s-ref').addEventListener('click', () => { scope.refs = []; $('#s-ref').hidden = true; });
+  $('#z-in').addEventListener('click', () => zoomAt(W / 2, H / 2, 1.25));
+  $('#z-out').addEventListener('click', () => zoomAt(W / 2, H / 2, 0.8));
+  $('#z-fit').addEventListener('click', fit);
+
+  // ---- Cycle sequencer (UI) -------------------------------------------------------------------
+  let crun = null;
+  const sensorUnit = e => { const s = VAC.sensorOf(e, sim); return s ? s.unit : ''; };
+  // target of a cycle step in the unit its sensor has now
+  const stepTarget = (u, e) => { const v = VAC.targetOf(u, sensorUnit(e)); return typeof v === 'number' ? +v.toPrecision(10) : v; };
+  const elLabel = e => {
+    const T = TYPES[e.t], lb = !e.name && T.label ? labelOf(e) : '';
+    const base = elName(e) + (lb ? ' ' + lb : '');
+    return base + (sim.elements.filter(x => x !== e && x.t === e.t && (x.name || '') === (e.name || '') && (!lb || labelOf(x) === lb)).length ? ' #' + e.id : '');
+  };
+  const fmtDur = s => (s < 120 ? s.toFixed(s < 10 ? 2 : 1) + ' s' : fmtTime(s));
+  function startCycle() {
+    if (!sim.cycle || !sim.cycle.steps || !sim.cycle.steps.length) { openCycle(); return; }
+    sim.reset(); clearScope();
+    crun = new VAC.CycleRun(sim, sim.cycle);
+    crun.start();
+    setRunning(true); renderCycle();
+  }
+  function stopCycle() { crun = null; renderCycle(); }
+  function renderCycle() {
+    const box = $('#c-res'), btn = $('#c-run');
+    const steps = (sim.cycle && sim.cycle.steps) || [];
+    btn.textContent = crun && !crun.done ? 'Stop cycle' : 'Run cycle';
+    if (!steps.length) { box.innerHTML = '<p class="d">No cycle defined. “Edit cycle…” lets you script valve/pump switching and wait conditions; the step times are measured.</p>'; return; }
+    let cum = 0;
+    const rows = steps.map((st, i) => {
+      const r = crun && crun.res[i];
+      let v = '';
+      if (r) { cum += r.dur; v = (r.fail ? '⚠ ' + r.fail + ' ' : '') + fmtDur(r.dur); }
+      else if (crun && !crun.done && crun.i === i) v = '… ' + fmtDur(sim.t - crun.tStart);
+      return `<tr class="${crun && crun.i === i && !crun.done ? 'cur' : ''}"><td>${i + 1}. ${esc(st.name || 'Step')}</td><td>${v}</td></tr>`;
+    });
+    const tot = crun && crun.res.length ? `<tr class="tot"><td>${crun.done ? (crun.failed ? 'Stopped' : 'Cycle time') : 'So far'}</td><td>${fmtDur(cum)}</td></tr>` : '';
+    box.innerHTML = `<table>${rows.join('')}${tot}</table>`;
+  }
+  function openCycle() {
+    const cyc = JSON.parse(JSON.stringify(sim.cycle || { steps: [] }));
+    const sw = sim.elements.filter(VAC.switchable), sens = sim.elements.filter(e => VAC.sensorOf(e, sim));
+    for (const st of cyc.steps) { const u = st.until, e = u && u.kind === 'value' && sens.find(x => x.id === u.id); if (e) { u.v = stepTarget(u, e); u.unit = sensorUnit(e); } }
+    const opt = (list, sel) => list.map(e => `<option value="${esc(e.id)}" ${e.id === sel ? 'selected' : ''}>${esc(elLabel(e))}</option>`).join('');
+    dlg.className = 'wide';
+    const draw = () => {
+      const body = cyc.steps.map((st, i) => {
+        const u = st.until || (st.until = { kind: 'time', s: 1 });
+        const se = sens.find(e => e.id === u.id);
+        return `<div class="step" data-i="${i}">
+          <div class="sh"><b>${i + 1}</b><input type="text" class="s-name" value="${esc(st.name || '')}" placeholder="Step name" aria-label="Step ${i + 1} name">
+            <button type="button" data-a="up" title="Move up" aria-label="Move up">↑</button><button type="button" data-a="down" title="Move down" aria-label="Move down">↓</button><button type="button" data-a="del" title="Delete step" aria-label="Delete step">×</button></div>
+          ${(st.set || []).map((a, j) => `<div class="set" data-j="${j}">Switch <select class="a-el">${opt(sw, a.id)}</select><select class="a-on"><option value="1" ${a.on ? 'selected' : ''}>open / on</option><option value="0" ${a.on ? '' : 'selected'}>close / off</option></select><button type="button" data-a="rmset" aria-label="Remove">×</button></div>`).join('')}
+          ${sw.length ? '<button type="button" data-a="addset" class="sm">+ switch a valve / pump</button>' : ''}
+          <div class="until">then wait until
+            <select class="u-kind"><option value="time" ${u.kind === 'time' ? 'selected' : ''}>time has passed</option>${sens.length ? `<option value="value" ${u.kind === 'value' ? 'selected' : ''}>a sensor reaches</option>` : ''}</select>
+            ${u.kind === 'time' ? `<input type="text" inputmode="decimal" class="u-s" value="${esc(u.s ?? 1)}" aria-label="Seconds"> s`
+              : `<select class="u-el">${opt(sens, u.id)}</select><select class="u-op"><option value="<" ${u.op === '<' ? 'selected' : ''}>≤ (falls to)</option><option value=">" ${u.op === '>' ? 'selected' : ''}>≥ (rises to)</option></select><input type="text" inputmode="decimal" class="u-v" value="${esc(u.v ?? '')}" aria-label="Value"> ${esc(se ? sensorUnit(se) : '')}`}
+            <span class="d">timeout</span> <input type="text" inputmode="decimal" class="u-max" value="${esc(st.max || 600)}" aria-label="Timeout seconds"> s</div></div>`;
+      }).join('');
+      dlg.innerHTML = `<form method="dialog"><h3>Cycle</h3><p class="desc">Each step switches valves/pumps, then waits for a time or for a sensor (gauge, chamber, temperature, flow) to reach a value. “Run cycle” resets the circuit and measures every step – also used by “Compare variants”.</p>
+        <div class="steps">${body || '<p class="desc">No steps yet.</p>'}</div>
+        <button type="button" data-a="add">+ Add step</button>
+        <menu><button type="button" data-a="cancel">Cancel</button><button type="button" data-a="save" class="primary">Save</button></menu></form>`;
+    };
+    draw();
+    const num = x => parseNum(x);
+    dlg.oninput = dlg.onchange = ev => {
+      const t = ev.target, stEl = t.closest('.step'); if (!stEl) return;
+      const st = cyc.steps[+stEl.dataset.i], u = st.until;
+      const a = t.closest('.set') ? st.set[+t.closest('.set').dataset.j] : null;
+      if (t.classList.contains('s-name')) st.name = t.value;
+      else if (t.classList.contains('a-el')) a.id = +t.value;
+      else if (t.classList.contains('a-on')) a.on = t.value === '1';
+      else if (t.classList.contains('u-s') && num(t.value) != null) u.s = Math.max(0, num(t.value));
+      else if (t.classList.contains('u-v') && num(t.value) != null) u.v = num(t.value);
+      else if (t.classList.contains('u-max') && num(t.value) > 0) st.max = num(t.value);
+      else if (t.classList.contains('u-op')) u.op = t.value;
+      else if (ev.type === 'change' && t.classList.contains('u-el')) { u.id = +t.value; u.unit = sensorUnit(sens.find(e => e.id === u.id)); draw(); }
+      else if (ev.type === 'change' && t.classList.contains('u-kind')) {
+        u.kind = t.value;
+        if (u.kind === 'value' && !sens.some(e => e.id === u.id)) { u.id = sens[0].id; u.op = '<'; u.unit = sensorUnit(sens[0]); u.v = { '°C': 25 }[u.unit] || 1; }
+        if (u.kind === 'time' && u.s == null) u.s = 1;
+        draw();
+      }
+    };
+    dlg.onclick = ev => {
+      const b = ev.target.closest('[data-a]'); if (!b) return;
+      const stEl = b.closest('.step'), i = stEl ? +stEl.dataset.i : -1, st = cyc.steps[i];
+      switch (b.dataset.a) {
+        case 'add': cyc.steps.push({ name: 'Step ' + (cyc.steps.length + 1), set: [], until: { kind: 'time', s: 1 }, max: 600 }); break;
+        case 'del': cyc.steps.splice(i, 1); break;
+        case 'up': if (i > 0) cyc.steps.splice(i - 1, 0, ...cyc.steps.splice(i, 1)); break;
+        case 'down': if (i < cyc.steps.length - 1) cyc.steps.splice(i + 1, 0, ...cyc.steps.splice(i, 1)); break;
+        case 'addset': (st.set || (st.set = [])).push({ id: sw[0].id, on: true }); break;
+        case 'rmset': st.set.splice(+b.closest('.set').dataset.j, 1); break;
+        case 'cancel': dlg.onclick = dlg.oninput = dlg.onchange = null; dlg.close(); return;
+        case 'save': sim.cycle = cyc; crun = null; dirty = true; dlg.onclick = dlg.oninput = dlg.onchange = null; dlg.close(); renderCycle(); return;
+        default: return;
+      }
+      draw();
+    };
+    dlg.showModal();
+  }
+  $('#c-run').addEventListener('click', () => (crun && !crun.done ? stopCycle() : startCycle()));
+  $('#c-edit').addEventListener('click', openCycle);
+  $('#c-cmp').addEventListener('click', openSweep);
+  $('#c-ss').addEventListener('click', openSteady);
+  $('#c-ph').addEventListener('click', openPh);
+
+  // ---- Compare variants (parameter sweep) ------------------------------------------------------
+  const docNow = () => ({ ...medium(), elements: JSON.parse(serialize(sim.elements)), cycle: sim.cycle });
+  function parseValues(str) {
+    const m = str.trim().match(/^(\S+)\s*:\s*(\S+)\s*:\s*(\S+)$/);
+    if (m) {
+      const a = parseNum(m[1]), st = parseNum(m[2]), b = parseNum(m[3]);
+      if (a == null || !st || b == null || (b - a) / st < 0) return [];
+      const out = [];
+      for (let i = 0; i <= Math.min(50, Math.floor((b - a) / st + 1e-9)); i++) out.push(+(a + i * st).toPrecision(10));
+      return out;
+    }
+    return str.split(/[;\s]+|,\s+/).map(parseNum).filter(v => v != null);
+  }
+  function drawChart(c, xs, ys, xl, yl) {
+    const dpr = window.devicePixelRatio || 1, w = c.clientWidth, h = c.clientHeight;
+    c.width = w * dpr; c.height = h * dpr;
+    const g = c.getContext('2d'); g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, w, h);
+    const pts = xs.map((x, i) => [x, ys[i]]).filter(p => isFinite(p[1]));
+    if (!pts.length) return;
+    const L = 64, R = 14, T = 12, B = 36;
+    let x0 = Math.min(...pts.map(p => p[0])), x1 = Math.max(...pts.map(p => p[0])), y0 = Math.min(...pts.map(p => p[1])), y1 = Math.max(...pts.map(p => p[1]));
+    if (x1 === x0) { x0 -= 1; x1 += 1; }
+    const pad = (y1 - y0) * 0.1 || Math.abs(y0) * 0.1 || 1; y0 -= pad; y1 += pad;
+    const X = x => L + (x - x0) / (x1 - x0) * (w - L - R), Y = y => h - B - (y - y0) / (y1 - y0) * (h - T - B);
+    g.font = '11px "IBM Plex Mono", monospace'; g.fillStyle = '#8a95a3'; g.strokeStyle = '#262c34'; g.lineWidth = 1;
+    const sy = niceStep(y1 - y0, 5), sx = niceStep(x1 - x0, 6);
+    for (let v = Math.ceil(y0 / sy) * sy; v <= y1; v += sy) { g.beginPath(); g.moveTo(L, Y(v)); g.lineTo(w - R, Y(v)); g.stroke(); g.textAlign = 'right'; g.fillText(+v.toPrecision(6) + '', L - 6, Y(v) + 4); }
+    for (let v = Math.ceil(x0 / sx) * sx; v <= x1 + 1e-9; v += sx) { g.textAlign = 'center'; g.fillText(+v.toPrecision(6) + '', X(v), h - B + 16); }
+    g.fillText(xl, (L + w - R) / 2, h - 4);
+    g.save(); g.translate(12, (T + h - B) / 2); g.rotate(-Math.PI / 2); g.textAlign = 'center'; g.fillText(yl, 0, 0); g.restore();
+    g.strokeStyle = '#46c8ff'; g.lineWidth = 2; g.beginPath();
+    pts.forEach(([x, y], i) => (i ? g.lineTo(X(x), Y(y)) : g.moveTo(X(x), Y(y)))); g.stroke();
+    g.fillStyle = '#ffd23f'; for (const [x, y] of pts) { g.beginPath(); g.arc(X(x), Y(y), 3.5, 0, 7); g.fill(); }
+  }
+  // ---- Pump curves ------------------------------------------------------------------------------
+  const hasCurve = e => !e._off && TYPES[e.t].pump && TYPES[e.t].n === 2 && !!TYPES[e.t].flow;
+  function pumpCurve(c, e) {
+    if (!c) return;
+    const T = TYPES[e.t], ctx = sim.ctx, pts = [];
+    let op = null, xl, yl, logx = false, logy = false;
+    if (isLiq()) {
+      const fl = sim.fluid, hOf = dp => dp * 1e5 / (fl.rho * 9.81);
+      const on = Object.assign({}, e, { on: true });
+      const dpMax = e.kind === 'positive' ? 1.15 * e.prelief : fl.rho * 9.81 * e.H0 / 1e5;
+      for (let i = 0; i <= 60; i++) { const dp = dpMax * i / 60, q = T.flow(on, 0, dp, ctx) * 60; if (q >= 0) pts.push([q, hOf(dp)]); }
+      if (e.on && e._n) { const pa = pOf(e, 0), pb = pOf(e, 1); op = [(e._Q || 0) * 60, hOf(pb - pa)]; }
+      xl = 'flow [l/min]'; yl = 'head [m]';
+    } else {
+      const pout = e._n ? pOf(e, 1) : 1013, nom = Object.assign({}, e, { on: true, f: 1 }); // curve: running at full speed
+      for (let k = -110; k <= 30; k++) { const pin = 10 ** (k / 10); const S = T.flow(nom, pin, pout, ctx) / pin; if (S > 1e-6) pts.push([pin, S]); }
+      if (e._n) { const pa = pOf(e, 0); const S = (e._Q || 0) / pa; if (S > 1e-6) op = [pa, S]; }
+      xl = 'inlet pressure [mbar]'; yl = 'effective speed [l/s]'; logx = true; logy = true;
+    }
+    plotXY(c, pts, op, xl, yl, logx, logy);
+  }
+  // line plot with optional log axes and a marked point
+  function plotXY(c, pts, mark, xl, yl, logx, logy) {
+    const dpr = window.devicePixelRatio || 1, w = c.clientWidth, h = c.clientHeight;
+    c.width = w * dpr; c.height = h * dpr;
+    const g = c.getContext('2d'); g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, w, h);
+    const fx = v => (logx ? Math.log10(v) : v), fy = v => (logy ? Math.log10(v) : v);
+    const P = pts.filter(([x, y]) => isFinite(fx(x)) && isFinite(fy(y)));
+    g.font = '11px "IBM Plex Mono", monospace'; g.fillStyle = '#8a95a3';
+    if (P.length < 2) { g.textAlign = 'center'; g.fillText('No curve – check the values', w / 2, h / 2); return; }
+    const all = mark && isFinite(fx(mark[0])) && isFinite(fy(mark[1])) ? P.concat([mark]) : P;
+    let x0 = Math.min(...all.map(p => fx(p[0]))), x1 = Math.max(...all.map(p => fx(p[0])));
+    let y0 = Math.min(...all.map(p => fy(p[1]))), y1 = Math.max(...all.map(p => fy(p[1])));
+    if (!logy) y0 = Math.min(0, y0);
+    if (logy) { y0 = Math.floor(y0); y1 = Math.ceil(y1); } else y1 += (y1 - y0) * 0.08 || 1;
+    if (logx) { x0 = Math.floor(x0); x1 = Math.ceil(x1); }
+    if (x1 === x0) x1 = x0 + 1; if (y1 === y0) y1 = y0 + 1;
+    const L = 58, R = 12, Tp = 10, B = 34;
+    const X = v => L + (fx(v) - x0) / (x1 - x0) * (w - L - R), Y = v => h - B - (fy(v) - y0) / (y1 - y0) * (h - Tp - B);
+    g.strokeStyle = '#262c34'; g.lineWidth = 1;
+    const ticks = (a, b, log) => { if (log) { const t = []; const st = Math.max(1, Math.ceil((b - a) / 7)); for (let d = a; d <= b; d += st) t.push(10 ** d); return t; } const st = niceStep(b - a, 5), t = []; for (let v = Math.ceil(a / st) * st; v <= b + 1e-9; v += st) t.push(+v.toPrecision(6)); return t; };
+    const lab = (v, log) => (log ? '10' + sup(Math.round(Math.log10(v))) : fmtNum(v));
+    for (const v of ticks(y0, y1, logy)) { g.beginPath(); g.moveTo(L, Y(v)); g.lineTo(w - R, Y(v)); g.stroke(); g.textAlign = 'right'; g.fillText(lab(v, logy), L - 6, Y(v) + 4); }
+    for (const v of ticks(x0, x1, logx)) { g.beginPath(); g.moveTo(X(v), Tp); g.lineTo(X(v), h - B); g.stroke(); g.textAlign = 'center'; g.fillText(lab(v, logx), X(v), h - B + 15); }
+    g.fillText(xl, (L + w - R) / 2, h - 4);
+    g.save(); g.translate(12, (Tp + h - B) / 2); g.rotate(-Math.PI / 2); g.textAlign = 'center'; g.fillText(yl, 0, 0); g.restore();
+    g.strokeStyle = '#46c8ff'; g.lineWidth = 2; g.beginPath();
+    P.forEach(([x, y], i) => (i ? g.lineTo(X(x), Y(y)) : g.moveTo(X(x), Y(y)))); g.stroke();
+    if (mark && all.length > P.length) { g.fillStyle = '#ffd23f'; g.beginPath(); g.arc(X(mark[0]), Y(mark[1]), 5, 0, 7); g.fill(); }
+  }
+
+  // ---- p–h diagram ------------------------------------------------------------------------------
+  function drawPh(c) {
+    const g = c.getContext('2d'), w = c.clientWidth, h = c.clientHeight, L = 58, R = 14, T = 12, B = 40, key = sim.sub, q = SUBSTANCES[key].d.ph, dpr = window.devicePixelRatio || 1;
+    if (!sim.two || !sim._st || !w) return;
+    c.width = w * dpr; c.height = h * dpr; g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, w, h);
+    const seg = sim.elements.filter(e => e._r && Math.abs(e._m) > 1e-9).map(e => {
+      const [a, b] = e._m > 0 ? e._n : [e._n[1], e._n[0]], s = sim._st;
+      return { e, p1: s[a].p, h1: e._r.hin, p2: s[b].p, h2: e._r.h };
+    });
+    const hs = seg.flatMap(s => [s.h1, s.h2]).concat(sim._st.map(s => s.h)), ps = sim._st.map(s => s.p);
+    const p0 = Math.max(Math.min(...ps) / 2, q.p0), p1 = Math.min(Math.max(...ps) * 2, q.p1);
+    const st = Array.from({ length: 81 }, (_, i) => { const p = p0 * (p1 / p0) ** (i / 80), s = VAC.satPh(key, p); return [p, s.hl, s.hv]; });
+    let h0 = Math.min(...hs, ...st.map(s => s[1])), h1 = Math.max(...hs, ...st.map(s => s[2])); const m = (h1 - h0) * 0.05; h0 -= m; h1 += m;
+    const X = v => L + (v - h0) / (h1 - h0) * (w - L - R), Y = p => T + Math.log(p1 / p) / Math.log(p1 / p0) * (h - T - B);
+    g.font = '12px "IBM Plex Sans", sans-serif'; g.lineWidth = 1; g.strokeStyle = '#2b323b'; g.fillStyle = '#9aa6b4';
+    const step = niceStep(h1 - h0, 7); g.textAlign = 'center';
+    for (let v = Math.ceil(h0 / step) * step; v < h1; v += step) { g.beginPath(); g.moveTo(X(v), T); g.lineTo(X(v), h - B); g.stroke(); g.fillText(String(Math.round(v)), X(v), h - B + 15); }
+    g.textAlign = 'right';
+    for (let d = Math.floor(Math.log10(p0)); d <= Math.log10(p1); d++) for (const k of [1, 2, 5]) { const p = k * 10 ** d; if (p < p0 || p > p1) continue; g.beginPath(); g.moveTo(L, Y(p)); g.lineTo(w - R, Y(p)); g.stroke(); g.fillText(String(+p.toPrecision(1)), L - 6, Y(p) + 4); }
+    g.textAlign = 'center'; g.fillText('enthalpy h [kJ/kg]', (L + w - R) / 2, h - 7);
+    g.save(); g.translate(14, (h - B) / 2); g.rotate(-Math.PI / 2); g.fillText('pressure p [bar abs]', 0, 0); g.restore();
+    g.save(); g.beginPath(); g.rect(L, T, w - L - R, h - T - B); g.clip();
+    g.fillStyle = 'rgba(70,200,255,.09)'; g.strokeStyle = '#46c8ff'; g.lineWidth = 1.8; g.beginPath();
+    st.forEach((s, i) => (i ? g.lineTo(X(s[1]), Y(s[0])) : g.moveTo(X(s[1]), Y(s[0])))); st.slice().reverse().forEach(s => g.lineTo(X(s[2]), Y(s[0]))); g.fill();
+    for (const k of [1, 2]) { g.beginPath(); st.forEach((s, i) => (i ? g.lineTo(X(s[k]), Y(s[0])) : g.moveTo(X(s[k]), Y(s[0])))); g.stroke(); }
+    g.strokeStyle = '#ffd23f'; g.fillStyle = '#ffd23f'; g.lineWidth = 2.2;
+    for (const s of seg) { g.beginPath(); g.moveTo(X(s.h1), Y(s.p1)); g.lineTo(X(s.h2), Y(s.p2)); g.stroke(); for (const [a, b] of [[s.h1, s.p1], [s.h2, s.p2]]) { g.beginPath(); g.arc(X(a), Y(b), 3.5, 0, 7); g.fill(); } }
+    g.fillStyle = '#e8eef4';
+    for (const s of seg) if (TYPES[s.e.t].only === 'phase' && (Math.abs(X(s.h1) - X(s.h2)) > 30 || Math.abs(Y(s.p1) - Y(s.p2)) > 30)) {
+      const flat = Math.abs(Y(s.p1) - Y(s.p2)) < 20;
+      g.textAlign = flat ? 'center' : s.e.t === 'compressor' ? 'right' : 'left';
+      g.fillText(s.e.name || ({ txv: 'Expansion valve' }[s.e.t] || TYPES[s.e.t].name), (X(s.h1) + X(s.h2)) / 2 + (flat ? 0 : s.e.t === 'compressor' ? -8 : 8), (Y(s.p1) + Y(s.p2)) / 2 + (flat ? (s.e.t === 'evaporator' ? 18 : -9) : 0));
+    }
+    g.restore();
+  }
+  function openPh() {
+    showText('Pressure–enthalpy diagram', `<p class="desc">${esc(subName())}. Yellow: what happens to the substance in the parts, live. Inside the blue area it is a mixture of liquid (left edge) and vapour (right edge).</p><canvas id="ph" class="phd" role="img" aria-label="Pressure over enthalpy with the saturation lines and the present cycle"></canvas>`, true);
+    const c = dlg.querySelector('#ph'), draw = () => { if (!dlg.open || !c.isConnected) return; drawPh(c); setTimeout(draw, 400); };
+    draw();
+  }
+
+  // ---- Steady state ------------------------------------------------------------------------------
+  // rows of a steady-state result: sensors [label, value], pumps [label, p in, p out, flow], warnings [label, text, remedies]
+  function steadyTables(r) {
+    const S = r.sim, liq = S.domain === 'liquid', fp = liq ? fmtBarG : fmtP, pN = (e, i) => S.net.nodes[e._n[i]].p;
+    const orig = e => sim.elements.find(x => x.id === e.id) || e;
+    return {
+      sens: r.vals.filter(v => v.e.t !== 'source').map(v => [elLabel(orig(v.e)), fmtUnit(v.v, v.unit)]).concat(!S.two ? [] : S.elements.flatMap(e => VAC.phase.results(e, S).map(([l, v, u]) => [elLabel(orig(e)) + ', ' + l, u ? fmtUnit(v, u) : v]))),
+      pumps: S.elements.filter(e => TYPES[e.t].pump && TYPES[e.t].n === 2 && e._n && !e._off).map(e => [elLabel(orig(e)), fp(pN(e, 0)), fp(pN(e, 1)), VAC.phase.massFlow(S) ? VAC.fmtG(e._m || 0) : liq ? fmtLmin(e._Q || 0) : fmtQ(e._Q || 0)]),
+      warns: S.elements.filter(e => warnOf(e)).map(e => [elLabel(orig(e)), warnOf(e), remedies(warnOf(e))]),
+    };
+  }
+  function openSteady(outgasT) {
+    const refocus = !!outgasT;
+    outgasT = outgasT || 3600;
+    if (!dlg.open || !dlg.querySelector('#ss-og')) showText('Steady state', '<p class="desc">Calculating…</p>', true);
+    setTimeout(() => {
+      if (!dlg.open) return;
+      let r;
+      try { r = VAC.steadyState(docNow(), { outgasT }); } catch (ex) { dlg.querySelector('.desc').textContent = 'Calculation failed: ' + ex.message; return; }
+      const S = r.sim, liq = isLiq(), t = steadyTables(r);
+      const og = S.elements.some(e => e.t === 'chamber' && MATERIALS[e.mat] && MATERIALS[e.mat].q1h > 0 && e.A > 0);
+      const sens = t.sens.map(([a, b]) => `<tr><td>${esc(a)}</td><td>${esc(b)}</td></tr>`).join('');
+      const pumps = t.pumps.map(([a, b, c, d]) => `<tr><td>${esc(a)}</td><td>${esc(b)} → ${esc(c)}</td><td>${esc(d)}</td></tr>`).join('');
+      const warns = t.warns.map(([a, b, rem]) => `<li>${esc(a)}: ${esc(b)}${rem.map(x => ' → ' + esc(x)).join('')}</li>`).join('');
+      dlg.querySelector('form').innerHTML = `<h3>Steady state</h3>
+        <p class="desc">${r.settled ? 'The circuit settles after about ' + esc(fmtTime(r.t)) + ' with the valves and pumps as they are switched now.' : '⚠ Not settled after ' + esc(fmtTime(r.t)) + ' – values are those at that time.'} Calculated separately; the live simulation is not changed.</p>
+        ${og ? `<label class="lab ogl" for="ss-og">Wall outgassing as after <select id="ss-og">${[1, 10, 100].map(h => `<option value="${h * 3600}" ${h * 3600 === outgasT ? 'selected' : ''}>${h} h of pumping</option>`).join('')}</select></label>` : ''}
+        ${sens ? `<h4>Sensors</h4><div class="vt"><table class="rt"><tr><th>Sensor</th><th>Value</th></tr>${sens}</table></div>` : '<p class="desc">No gauges or sensors in the circuit.</p>'}
+        ${pumps ? `<h4>Pump operating points</h4><div class="vt"><table class="rt"><tr><th>Pump</th><th>Inlet → outlet</th><th>${liq ? 'Flow' : 'Throughput'}</th></tr>${pumps}</table></div>` : ''}
+        ${warns ? `<h4 class="w">Design warnings</h4><ul class="wl">${warns}</ul>` : ''}
+        <menu><button value="ok" class="primary">Close</button></menu>`;
+      const sel = dlg.querySelector('#ss-og');
+      (refocus && sel ? sel : dlg.querySelector('menu button')).focus(); // the rebuild removed the focused element
+      if (sel) sel.onchange = () => { dlg.querySelector('.desc').textContent = 'Calculating…'; openSteady(+sel.value); };
+    }, 30);
+  }
+
+  function openSweep() {
+    const cand = sim.elements.filter(e => !e._off && TYPES[e.t].params.some(numeric));
+    if (!cand.length) { showText('Compare variants', '<p class="desc">Add elements to the circuit first.</p>'); return; }
+    const hasCycle = !!(sim.cycle && sim.cycle.steps && sim.cycle.steps.length);
+    const st = { id: (selection.size === 1 && cand.includes([...selection][0]) ? [...selection][0] : cand[0]).id, key: null, vals: '', same: true, mode: hasCycle ? 'cycle' : 'steady', rows: [], cols: [], col: 0 };
+    let running = false;
+    dlg.className = 'wide';
+    const el = () => sim.elements.find(e => e.id === st.id);
+    const paramOf = () => TYPES[el().t].params.find(q => q.k === st.key);
+    const nparams = e => TYPES[e.t].params.filter(p => numeric(p) && usedParam(e, p));
+    const draw = () => {
+      const e = el(), ps = nparams(e);
+      if (!ps.some(p => p.k === st.key)) { st.key = ps[0].k; st.vals = ''; }
+      const p = ps.find(q => q.k === st.key);
+      if (!st.vals) { const v = toUi(p, e[p.k]) ?? sim.Tamb; st.vals = [0.5, 0.75, 1, 1.5, 2].map(f => +(v * f).toPrecision(3)).join(', '); }
+      const same = sim.elements.filter(x => x !== e && x.t === e.t && x[p.k] === e[p.k]).length;
+      dlg.innerHTML = `<form method="dialog"><h3>Compare variants</h3>
+        <p class="desc">Changes one value, recalculates the circuit for every variant and compares the results. Your circuit is not changed until you press “Use” on a row.</p>
+        <div class="sw">
+          <label>Element <select id="v-el">${cand.map(x => `<option value="${esc(x.id)}" ${x.id === st.id ? 'selected' : ''}>${esc(elLabel(x))}</option>`).join('')}</select></label>
+          <label>Value <select id="v-k">${ps.map(q => `<option value="${q.k}" ${q.k === st.key ? 'selected' : ''}>${esc(q.label)}${unitOf(q) ? ' [' + esc(unitOf(q)) + ']' : ''}</option>`).join('')}</select></label>
+          <label>Variants <input type="text" id="v-vals" value="${esc(st.vals)}" placeholder="4, 6, 8   or   2:1:8 (start:step:end)" aria-describedby="v-err"></label>
+          <small class="err" id="v-err" role="alert" hidden>Enter values separated by commas, or start:step:end.</small>
+          ${same ? `<label class="chk"><input type="checkbox" id="v-same" ${st.same ? 'checked' : ''}> also change the ${same} other ${esc(TYPES[e.t].name)} element(s) with the same value (e.g. all sections of a line)</label>` : ''}
+          <label>Result <select id="v-mode">${hasCycle ? `<option value="cycle" ${st.mode === 'cycle' ? 'selected' : ''}>Cycle: time of every step</option>` : ''}<option value="steady" ${st.mode === 'steady' ? 'selected' : ''}>Steady state: all sensors (gauges, flow, temperature)</option></select></label>
+        </div>
+        <div id="v-out">${table()}</div>
+        <menu><button type="button" id="v-csv" ${st.rows.length ? '' : 'disabled'}>Download CSV</button><button type="button" id="v-run" class="primary" ${running ? 'disabled' : ''}>${running ? 'Running…' : 'Run'}</button><button value="ok">Close</button></menu></form>`;
+      bind();
+      chart();
+    };
+    const table = () => {
+      if (!st.rows.length) return hasCycle || st.mode === 'steady' ? '' : '';
+      const p = nparams(el()).find(q => q.k === st.key);
+      return `<canvas id="v-ch" aria-label="Result chart"></canvas>
+        <label class="d">Chart: <select id="v-col">${st.cols.map((c, i) => `<option value="${i}" ${i === st.col ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select></label>
+        <div class="vt"><table><tr><th>${esc(p.label)}${unitOf(p) ? ' [' + esc(unitOf(p)) + ']' : ''}</th>${st.cols.map(c => `<th>${esc(c)}</th>`).join('')}<th></th></tr>
+        ${st.rows.map((r, i) => `<tr><td>${r.x}</td>${st.cols.map(c => `<td>${r.err && r.m[c] == null ? '' : fmtCell(r.m[c])}</td>`).join('')}<td>${r.err ? `<span class="w">⚠ ${esc(r.err)}</span>` : ''}<button type="button" data-use="${i}" class="sm">Use</button></td></tr>`).join('')}</table></div>`;
+    };
+    const fmtCell = v => (v == null || !isFinite(v) ? '—' : Math.abs(v) >= 1e4 || (Math.abs(v) < 1e-2 && v !== 0) ? v.toExponential(3) : +v.toPrecision(4) + '');
+    const chart = () => { const c = dlg.querySelector('#v-ch'); if (c) { const col = st.cols[st.col]; drawChart(c, st.rows.map(r => r.x), st.rows.map(r => r.m[col]), dlg.querySelector('#v-k').selectedOptions[0].text, col); } };
+    const bind = () => {
+      dlg.querySelector('#v-el').onchange = ev => { st.id = +ev.target.value; st.key = null; st.vals = ''; st.rows = []; draw(); };
+      dlg.querySelector('#v-k').onchange = ev => { st.key = ev.target.value; st.vals = ''; st.rows = []; draw(); };
+      dlg.querySelector('#v-vals').oninput = ev => { st.vals = ev.target.value; };
+      const sm = dlg.querySelector('#v-same'); if (sm) sm.onchange = ev => { st.same = ev.target.checked; };
+      dlg.querySelector('#v-mode').onchange = ev => { st.mode = ev.target.value; st.rows = []; draw(); };
+      const vc = dlg.querySelector('#v-col'); if (vc) vc.onchange = ev => { st.col = +ev.target.value; chart(); };
+      dlg.querySelector('#v-run').onclick = run;
+      dlg.querySelector('#v-csv').onclick = () => {
+        const p = nparams(el()).find(q => q.k === st.key);
+        const lines = [[`${elLabel(el())} – ${p.label}${unitOf(p) ? ' [' + unitOf(p) + ']' : ''}`, ...st.cols, 'note'].map(csvq).join(',')]
+          .concat(st.rows.map(r => [r.x, ...st.cols.map(c => r.m[c] ?? ''), r.err || ''].map(csvq).join(',')));
+        download('variants.csv', lines.join('\n'), 'text/csv');
+      };
+      dlg.querySelectorAll('[data-use]').forEach(b => { b.onclick = () => {
+        const r = st.rows[+b.dataset.use]; snapshot();
+        for (const x of targets(sim.elements)) x[st.key] = fromUi(paramOf(), r.x);
+        changed(); sim.reset(); clearScope(); dlg.close();
+        toast(`${elLabel(el())}: ${st.key} = ${r.x} applied`);
+      }; });
+    };
+    // elements to change (in a given element list, matched by id / same type+value)
+    const targets = list => {
+      const e0 = el(), v0 = e0[st.key];
+      return list.filter(x => x.id === st.id || (st.same && x.t === e0.t && x[st.key] === v0));
+    };
+    const run = () => {
+      if (running) return;
+      const xs = parseValues(st.vals);
+      if (!xs.length) { dlg.querySelector('#v-vals').setAttribute('aria-invalid', 'true'); dlg.querySelector('#v-err').hidden = false; dlg.querySelector('#v-vals').focus(); return; }
+      running = true; st.rows = []; st.cols = [];
+      const base = docNow();
+      let i = 0;
+      const one = () => {
+        if (!dlg.open) { running = false; return; }
+        const doc = JSON.parse(JSON.stringify(base)), x = xs[i];
+        for (const t of targets(doc.elements)) t[st.key] = fromUi(paramOf(), x);
+        const m = {}; let err = '';
+        try {
+          if (st.mode === 'cycle') {
+            const r = VAC.runCycle(doc);
+            r.res.forEach((s, j) => { m[`${j + 1}. ${s.name || 'Step'} [s]`] = s.dur; });
+            if (!r.failed) m['Cycle time [s]'] = r.total; else err = r.failed + (r.res.length ? ' in step ' + r.res.length : '');
+          } else {
+            const r = VAC.steadyState(doc);
+            for (const v of r.vals) m[`${elLabel(v.e)} [${v.unit}]`] = v.v;
+            if (!r.settled) err = 'not settled after ' + fmtTime(r.t);
+          }
+        } catch (ex) { err = ex.message; }
+        for (const k of Object.keys(m)) if (!st.cols.includes(k)) st.cols.push(k);
+        if (st.mode === 'cycle' && st.cols.includes('Cycle time [s]')) { st.cols = st.cols.filter(c => c !== 'Cycle time [s]').concat('Cycle time [s]'); }
+        st.col = Math.max(0, st.cols.length - 1);
+        if (st.mode === 'steady') { const pref = st.cols.findIndex(c => /°C|l\/min/.test(c)); if (pref >= 0) st.col = pref; }
+        st.rows.push({ x, m, err });
+        i++;
+        if (i < xs.length) { const b = dlg.querySelector('#v-run'); if (b) b.textContent = `Running ${i + 1}/${xs.length}…`; setTimeout(one, 0); }
+        else { running = false; draw(); }
+        if (i < xs.length && i === 1) draw();
+      };
+      draw(); setTimeout(one, 30);
+    };
+    draw();
+    dlg.showModal();
+  }
+  const csvq = v => (typeof v === 'number' ? String(v) : /[",\n]/.test(String(v)) ? '"' + String(v).replace(/"/g, '""') + '"' : String(v));
+
+  // ---- Results table / report ---------------------------------------------------------------
+  const subName = () => SUBSTANCES[sim.sub].name.replace(/…$/, '');
+  function resultData() {
+    return sim.elements.filter(e => e.t !== 'wire').map(e => ({ e, name: elLabel(e), type: TYPES[e.t].name + (e.part ? ' – ' + e.part : ''), rows: infoRows(e), warn: warnOf(e) }));
+  }
+  function openResults() {
+    const data = resultData(), when = new Date();
+    const cyc = crun && crun.res.length ? crun.res : null;
+    const v0 = { ...view }; fit(); render(0); const img = cv.toDataURL('image/png'); Object.assign(view, v0); render(0);
+    dlg.className = 'wide report';
+    dlg.innerHTML = `<form method="dialog"><h3>Results</h3>
+      <p class="desc">${esc(subName())}, calculated as a ${isLiq() ? 'liquid' : 'gas'} · simulated time ${esc(fmtTime(sim.t))} · ${esc(when.toLocaleString())}</p>
+      <img src="${img}" alt="Circuit diagram" class="rimg">
+      ${cyc ? `<h4>Cycle</h4><table class="rt"><tr><th>Step</th><th>Duration</th></tr>${cyc.map((r, i) => `<tr><td>${i + 1}. ${esc(r.name || 'Step')}${r.fail ? ' ⚠ ' + esc(r.fail) : ''}</td><td>${fmtDur(r.dur)}</td></tr>`).join('')}<tr><td><b>Total</b></td><td><b>${fmtDur(crun.total)}</b></td></tr></table>` : ''}
+      <h4>Elements</h4>
+      <div class="vt"><table class="rt"><tr><th>Element</th><th>Type</th><th>Values</th></tr>
+      ${data.map(d => `<tr${d.warn ? ' class="warn"' : ''}><td>${esc(d.name)}</td><td>${esc(d.type)}</td><td>${d.rows.map(([k, v]) => `<span>${esc(k)}: <b>${esc(v)}</b></span>`).join(' ')}${d.warn ? `<div class="w">⚠ ${esc(d.warn)}</div>` : ''}</td></tr>`).join('')}</table></div>
+      <menu><button type="button" id="r-csv">Download CSV</button><button type="button" id="r-pdf">PDF report</button><button value="ok" class="primary">Close</button></menu></form>`;
+    dlg.querySelector('#r-csv').onclick = () => {
+      const lines = [['element', 'type', 'quantity', 'value'].join(',')];
+      if (cyc) cyc.forEach((r, i) => lines.push(['Cycle', 'step', `${i + 1}. ${r.name || 'Step'} [s]`, r.dur.toFixed(3)].map(csvq).join(',')));
+      for (const d of data) {
+        for (const [k, v] of d.rows) lines.push([d.name, d.type, k, v].map(csvq).join(','));
+        if (d.warn) lines.push([d.name, d.type, 'warning', d.warn].map(csvq).join(','));
+      }
+      download('results.csv', lines.join('\n'), 'text/csv');
+      toast('CSV downloaded');
+    };
+    dlg.querySelector('#r-pdf').onclick = () => { dlg.close(); pdfReport(); };
+    dlg.showModal();
+  }
+
+  // drop a JSON file or a PDF report on the circuit to open it
+  $('#stage').addEventListener('dragover', ev => { if ([...ev.dataTransfer.types].includes('Files')) { ev.preventDefault(); ev.dataTransfer.dropEffect = 'copy'; } });
+  $('#stage').addEventListener('drop', ev => { const f = ev.dataTransfer.files[0]; if (!f) return; ev.preventDefault(); loadFile(f); });
+
+  // ---- PDF design report (with the circuit embedded for re-import) -------------------------------
+  function paramText(e, p) {
+    const v = e[p.k];
+    if (p.type === 'bool') return p.label + ': ' + (v ? 'yes' : 'no');
+    if (p.type === 'enum') return p.label + ': ' + ((optsOf(p)[v] || {}).name || v);
+    if (p.type === 'curve') return v ? p.label.replace(' (optional)', '') + ' [' + p.unit + ']: ' + v : '';
+    if (v == null) return ''; // supply at the temperature of the circuit
+    return p.label + ' = ' + toUi(p, v) + (unitOf(p) ? ' ' + unitOf(p) : '');
+  }
+  function stepText(st) {
+    const byId = id => sim.elements.find(x => x.id === id);
+    const sw = (st.set || []).map(a => { const e = byId(a.id); return e ? elLabel(e) + (a.on ? ' open / on' : ' close / off') : ''; }).filter(Boolean).join('; ');
+    const u = st.until || { kind: 'time', s: 0 };
+    let w;
+    if (u.kind === 'value') { const e = byId(u.id); w = (e ? elLabel(e) : '?') + (u.op === '<' ? ' ≤ ' : ' ≥ ') + (e ? stepTarget(u, e) : u.v) + ' ' + (e ? sensorUnit(e) : ''); }
+    else w = (u.s || 0) + ' s';
+    return [sw || '–', w + ' (timeout ' + (st.max || 600) + ' s)'];
+  }
+  // copy of a dark canvas with its lightness inverted (hue and saturation kept): dark background → white,
+  // light lines and text → dark, pressure colours stay recognisable. Each channel shifts by 255 − max − min.
+  function lightImage(src, crop) {
+    const c = document.createElement('canvas'); c.width = src.width; c.height = src.height;
+    const g = c.getContext('2d');
+    g.fillStyle = '#0b0d10'; g.fillRect(0, 0, c.width, c.height); // transparent parts count as background
+    g.drawImage(src, 0, 0);
+    const im = g.getImageData(0, 0, c.width, c.height), d = im.data;
+    for (let i = 0; i < d.length; i += 4) {
+      const r = d[i], gr = d[i + 1], b = d[i + 2], k = 255 - Math.max(r, gr, b) - Math.min(r, gr, b);
+      d[i] = (r + k) * 1.07; d[i + 1] = (gr + k) * 1.07; d[i + 2] = (b + k) * 1.06; // the inverted background (239 241 244) becomes white
+    }
+    g.putImageData(im, 0, 0);
+    if (!crop) return { url: c.toDataURL('image/jpeg', 0.92), w: c.width, h: c.height };
+    // cut to the drawing plus a margin
+    let x0 = c.width, y0 = c.height, x1 = -1, y1 = -1;
+    for (let y = 0; y < c.height; y++) for (let x = 0; x < c.width; x++) {
+      const i = (y * c.width + x) * 4;
+      if (d[i] < 235 || d[i + 1] < 235 || d[i + 2] < 235) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+    }
+    if (x1 < 0) return { url: c.toDataURL('image/jpeg', 0.92), w: c.width, h: c.height };
+    const m = Math.round(12 * DPR);
+    x0 = Math.max(0, x0 - m); y0 = Math.max(0, y0 - m); x1 = Math.min(c.width - 1, x1 + m); y1 = Math.min(c.height - 1, y1 + m);
+    const o = document.createElement('canvas'); o.width = x1 - x0 + 1; o.height = y1 - y0 + 1;
+    o.getContext('2d').drawImage(c, -x0, -y0);
+    return { url: o.toDataURL('image/jpeg', 0.92), w: o.width, h: o.height };
+  }
+  // print-friendly chart of the sensor values over a calculated cycle, step boundaries marked
+  function cycleChart(rec, res) {
+    const units = [...new Set(rec.s.map(x => x.s.unit))];
+    const unit = units.includes('mbar') ? 'mbar' : units.includes('°C') ? '°C' : units[0];
+    const ser = rec.s.filter(x => x.s.unit === unit).slice(0, 8), log = unit === 'mbar';
+    const N = rec.t.length, step = Math.max(1, Math.ceil(N / 900)), idx = [];
+    for (let i = 0; i < N; i += step) idx.push(i);
+    if (idx[idx.length - 1] !== N - 1) idx.push(N - 1);
+    const W = 1600, H = 760, L = 120, Rm = 30, T = 70, B = 80;
+    const c = document.createElement('canvas'); c.width = W; c.height = H;
+    const g = c.getContext('2d');
+    g.fillStyle = '#fff'; g.fillRect(0, 0, W, H);
+    const f = v => (log ? Math.log10(Math.max(v, 1e-12)) : v);
+    let y0 = Infinity, y1 = -Infinity;
+    for (const x of ser) for (const i of idx) { const v = f(x.v[i]); if (isFinite(v)) { y0 = Math.min(y0, v); y1 = Math.max(y1, v); } }
+    if (!isFinite(y0)) return null;
+    if (log) { y0 = Math.floor(y0); y1 = Math.ceil(y1); } else { const pad = (y1 - y0) * 0.08 || 1; y0 -= pad; y1 += pad; }
+    if (y1 === y0) y1 = y0 + 1;
+    const t0 = rec.t[0], t1 = rec.t[N - 1];
+    const X = t => L + (t - t0) / (t1 - t0 || 1) * (W - L - Rm), Y = v => H - B - (f(v) - y0) / (y1 - y0) * (H - T - B);
+    g.font = '22px Helvetica, Arial, sans-serif'; g.lineWidth = 1.5; g.strokeStyle = '#dfe3e8'; g.fillStyle = '#444';
+    const yt = []; if (log) { const st = Math.max(1, Math.ceil((y1 - y0) / 8)); for (let d = y0; d <= y1; d += st) yt.push(10 ** d); } else { const st = niceStep(y1 - y0, 6); for (let v = Math.ceil(y0 / st) * st; v <= y1 + 1e-9; v += st) yt.push(+v.toPrecision(6)); }
+    g.textAlign = 'right';
+    for (const v of yt) { g.beginPath(); g.moveTo(L, Y(v)); g.lineTo(W - Rm, Y(v)); g.stroke(); g.fillText(log ? '10' + sup(Math.round(Math.log10(v))) : fmtNum(v), L - 10, Y(v) + 8); }
+    const xs = niceStep(t1 - t0, 8); g.textAlign = 'center';
+    for (let t = Math.ceil(t0 / xs) * xs; t <= t1 + 1e-9; t += xs) { g.beginPath(); g.moveTo(X(t), T); g.lineTo(X(t), H - B); g.stroke(); g.fillText(fmtNum(+t.toPrecision(6)), X(t), H - B + 30); }
+    g.fillText('time [s]', (L + W - Rm) / 2, H - 14);
+    g.save(); g.translate(30, (T + H - B) / 2); g.rotate(-Math.PI / 2); g.fillText(unit, 0, 0); g.restore();
+    // step boundaries
+    g.strokeStyle = '#9aa4b1'; g.setLineDash([8, 6]); g.fillStyle = '#5b6573'; g.textAlign = 'left';
+    res.forEach((r, i) => { const x = X(r.start); g.beginPath(); g.moveTo(x, T); g.lineTo(x, H - B); g.stroke(); g.fillText(String(i + 1), x + 6, T + 24); });
+    g.setLineDash([]);
+    const COL = ['#1f6fd1', '#d1491f', '#2b9b45', '#8a3ec2', '#c79a00', '#0e8f8f', '#c2185b', '#555'];
+    g.lineWidth = 3.5;
+    ser.forEach((x, k) => { g.strokeStyle = COL[k]; g.beginPath(); idx.forEach((i, j) => (j ? g.lineTo(X(rec.t[i]), Y(x.v[i])) : g.moveTo(X(rec.t[i]), Y(x.v[i])))); g.stroke(); });
+    // legend
+    let lx = L; g.font = 'bold 22px Helvetica, Arial, sans-serif'; g.textAlign = 'left';
+    ser.forEach((x, k) => { const e = sim.elements.find(y => y.id === x.id), nm = e ? elLabel(e) : '#' + x.id; g.fillStyle = COL[k]; g.fillRect(lx, 26, 28, 6); g.fillStyle = '#222'; g.fillText(nm, lx + 36, 36); lx += 36 + g.measureText(nm).width + 34; });
+    return { url: c.toDataURL('image/jpeg', 0.92), w: W, h: H, title: (unit === 'mbar' ? 'Pressure' : unit === '°C' ? 'Temperature' : 'Sensor values') + ' over the cycle (step numbers at the dashed lines)' };
+  }
+  function buildReport() {
+    const R = new VACPDF.Report(), when = new Date(), liq = isLiq();
+    const title = 'Design report' + (curProject ? ' – ' + curProject : '');
+    R.pdf.info = { Title: title, Subject: 'Circuit with ' + subName(), Creator: 'FluidCircuit', Producer: 'FluidCircuit' };
+    R.title(title, `Substance: ${subName()}, calculated ${sim.two ? 'with change of state' : `as a ${liq ? 'liquid' : 'gas'}`} · ${sim.Tamb} °C · ${sim.elements.filter(e => e.t !== 'wire').length} parts · created ${when.toLocaleString()}`);
+    if (notes.trim()) R.para(notes.trim());
+    // circuit diagram, framed like "Fit"
+    // drawn without grid, flow dots and selection, then turned light to save ink
+    const v0 = { ...view }, o0 = { ...opts }, sel0 = selection, hov0 = hover;
+    opts.grid = false; opts.dots = false; selection = new Set(); hover = null;
+    fit(); render(0);
+    const shot = lightImage(cv, true);
+    Object.assign(view, v0); Object.assign(opts, o0); selection = sel0; hover = hov0; render(0);
+    R.h2('Circuit');
+    R.image(shot.url, shot.w, shot.h, 330);
+    R.h2('Results');
+    const doc = docNow();
+    if (sim.cycle && sim.cycle.steps && sim.cycle.steps.length) {
+      const rec = { t: [], s: null, last: -1 };
+      const onStep = (S) => {
+        if (!rec.s) rec.s = S.elements.filter(e => e.t !== 'source').map(e => ({ id: e.id, s: VAC.sensorOf(e, S), v: [] })).filter(x => x.s);
+        if (S.t - rec.last < 0.05) return;
+        rec.last = S.t; rec.t.push(S.t);
+        for (const x of rec.s) x.v.push(x.s.get(S));
+      };
+      let r = null; try { r = VAC.runCycle(doc, { onStep }); } catch (ex) { R.para('Cycle could not be calculated: ' + ex.message, { color: '#b3261e' }); }
+      R.h3('Cycle');
+      R.para('Calculated from the reset circuit (start values of all parts), independent of the live simulation.', { size: 8.5, color: '#5b6573' });
+      if (r) {
+        const rows = sim.cycle.steps.map((st, i) => { const res = r.res[i], [sw, w] = stepText(st);
+          return { cells: [`${i + 1}. ${st.name || 'Step'}`, sw, w, res ? (res.fail ? '(!) ' + res.fail + ' after ' : '') + fmtDur(res.dur) : 'not reached'], color: res && res.fail ? '#b3261e' : undefined }; });
+        rows.push({ cells: [r.failed ? 'Stopped' : 'Cycle time', '', '', fmtDur(r.total)], bold: true, color: r.failed ? '#b3261e' : undefined });
+        R.table([{ label: 'Step', w: 0.2 }, { label: 'Switches', w: 0.33 }, { label: 'Waits for', w: 0.31 }, { label: 'Duration', w: 0.16, align: 'right' }], rows);
+        const img = rec.s && rec.s.length && rec.t.length > 1 ? cycleChart(rec, r.res) : null;
+        if (img) { R.h3(img.title); R.image(img.url, img.w, img.h, 260); }
+      }
+    }
+    let ss = null; try { ss = VAC.steadyState(doc); } catch (ex) { R.para('Steady state could not be calculated: ' + ex.message, { color: '#b3261e' }); }
+    if (ss) {
+      const t = steadyTables(ss);
+      R.h3('Steady state');
+      R.para((ss.settled ? 'Settles after about ' + fmtTime(ss.t) : '(!) Not settled after ' + fmtTime(ss.t) + ' – values at that time') + ', with the valves and pumps switched as in the circuit above.', { size: 8.5, color: '#5b6573' });
+      if (t.sens.length) R.table([{ label: 'Sensor', w: 0.6 }, { label: 'Value', w: 0.4, align: 'right' }], t.sens);
+      if (t.pumps.length) R.table([{ label: 'Pump', w: 0.4 }, { label: 'Inlet', w: 0.2, align: 'right' }, { label: 'Outlet', w: 0.2, align: 'right' }, { label: liq ? 'Flow' : 'Throughput', w: 0.2, align: 'right' }], t.pumps);
+      if (t.warns.length) { R.h3('Design warnings'); for (const [a, b, rem] of t.warns) R.para(`(!) ${a}: ${b}${rem.length ? ' → ' + rem.join('; ') : ''}`, { color: '#b3261e' }); }
+    }
+    if (!(sim.cycle && sim.cycle.steps && sim.cycle.steps.length) && scope.traces.length && sc.width > 0) {
+      R.h3(`Scope (live simulation, t = ${fmtTime(sim.t)})`);
+      { const im = lightImage(sc); R.image(im.url, im.w, im.h, 200); }
+    }
+    R.h2('Input data');
+    R.table([{ label: 'Element', w: 0.22 }, { label: 'Type / part', w: 0.24 }, { label: 'Values', w: 0.54 }],
+      sim.elements.filter(e => e.t !== 'wire').map(e => [elLabel(e), TYPES[e.t].name + (e.part ? ' – ' + e.part : ''), TYPES[e.t].params.filter(p => usedParam(e, p)).map(p => paramText(e, p)).filter(Boolean).join(' · ') || '–']));
+    R.h2('Basis of calculation');
+    R.para(liq
+      ? 'Tubes: Darcy–Weisbach with exact Colebrook–White friction (laminar 64/Re) plus loss coefficients K·ρv²/2; fittings and valves by their Kv value; pumps by their head curve. Cooled parts: thermal mass with heat load; channel heat transfer after Gnielinski (VDI Heat Atlas G1) with ε-NTU. Checks: velocity > 3 m/s, vapour pressure / NPSH.'
+      : 'Leybold, Fundamentals of Vacuum Technology: molecular and transition flow with Clausing transmission probability and Knudsen factor; viscous flow as compressible isothermal pipe flow (Crane TP-410) with Colebrook friction, loss coefficients and choking; datasheet valves and fittings after ISO 6358 (C, b) or Kv; pumps as Q = S(p_in − p_out/K) with pressure-dependent pumping speed.', { size: 8.5 });
+    if (SUBSTANCES[sim.sub].sat) R.para(stateReason() + ' Vapour pressure and liquid properties: CoolProp tables. ' + (sim.two ? 'Evaporation and condensation are calculated from pressure–enthalpy tables: mass and energy balance of every node, vapour and liquid in equilibrium, homogeneous flow.' : 'No evaporation or condensation in this circuit.'), { size: 8.5 });
+    R.para('Network solved implicitly (backward Euler, Newton). Built-in parts carry typical values – the result is only as good as the datasheet values entered for each part. Validation cases: VALIDATION.md in the repository.', { size: 8.5 });
+    const file = circuitFile();
+    R.pdf.attach('circuit.json', JSON.stringify(file, null, 1), 'FluidCircuit circuit – open this PDF in FluidCircuit (File › Open file) to continue');
+    const stamp = when.toISOString().slice(0, 10);
+    return R.finish((i, n) => [`FluidCircuit design report · ${stamp} · circuit attached (circuit.json): open this PDF in FluidCircuit to continue`, `Page ${i} / ${n}`]);
+  }
+  function pdfReport() {
+    toast('Creating the PDF report…');
+    setTimeout(() => {
+      let bytes;
+      try { bytes = buildReport(); } catch (ex) { showText('PDF report', '<p class="desc">The report could not be created: ' + esc(ex.message) + '</p>'); return; }
+      // plain ASCII file name: some browsers drop a name with other characters
+      const base = (curProject || 'circuit').replace(/[äöüÄÖÜ]/g, c => ({ ä: 'ae', ö: 'oe', ü: 'ue', Ä: 'Ae', Ö: 'Oe', Ü: 'Ue' }[c])).replace(/ß/g, 'ss')
+        .normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^A-Za-z0-9 ._()-]+/g, '-').replace(/\s+/g, ' ').trim().slice(0, 80) || 'circuit';
+      download(`${base} - report ${new Date().toISOString().slice(0, 10)}.pdf`, bytes, 'application/pdf');
+      toast('PDF report created – it contains the circuit: File › Open file continues from it');
+    }, 30);
+  }
+
+  function loadExample(ex) {
+    snapshot();
+    toastEl.classList.remove('show'); // e.g. “Undo” of the circuit that is replaced now
+    Object.assign(sim, { sub: ex.sub || 'air', sel: 'auto', custom: null, Tamb: ex.Tamb == null ? 20 : ex.Tamb });
+    load(JSON.parse(JSON.stringify(ex.els)));
+    sim.reset();
+    scope.traces = [];
+    for (const nm of ex.scope || []) { const e = sim.elements.find(x => x.name === nm); if (e) toggleTrace(e); }
+    clearScope();
+    notes = ex.name + ' — ' + ex.notes; $('#notes').textContent = notes;
+    sim.cycle = ex.cycle ? VAC.cycleFromNames(ex.cycle, sim.elements) : { steps: [] }; crun = null; renderCycle();
+    syncMedium();
+    setMode('select');
+    fit();
+  }
+
+  // ---- Persistence -------------------------------------------------------------------------------
+  const KEY = 'vacsim.v3';
+  // {v: 3, speed, doc}: one circuit. Up to v2 there were two, {active, gas, liquid}; that entry is left untouched in the browser.
+  const fullState = () => ({ v: 3, speed: speedExp, doc: { ...medium(), cycle: sim.cycle || null, notes, elements: JSON.parse(serialize(sim.elements)), traces: scope.traces.map(t => t.id) } });
+  function save() {
+    try { localStorage.setItem(KEY, JSON.stringify(fullState())); $('#saved').textContent = '✓ Saved'; $('#saved').title = 'Saved in this browser'; }
+    catch (_) { $('#saved').textContent = 'Not saved – browser storage unavailable'; }
+  }
+  function applyState(o) {
+    const { doc: d, fixed } = VAC.cleanCircuit(o.doc); // may have been saved before files were checked
+    if (Number.isFinite(o.speed)) { speedExp = clamp(o.speed, +speedEl.min, +speedEl.max); speedEl.value = speedExp; showSpeed(); }
+    setMedium(d, d.elements);
+    load(d.elements, true);
+    sim.cycle = d.cycle;
+    sim.reset();
+    scope.traces = [];
+    for (const id of d.traces || []) { const e = sim.elements.find(x => x.id === id); if (e) toggleTrace(e); }
+    notes = d.notes; $('#notes').textContent = notes;
+    clearScope(); fit();
+    crun = null; renderCycle(); syncMedium(); undoStack = []; redoStack = [];
+    if (fixed.length) toast(`${fixed.length} invalid value${fixed.length > 1 ? 's' : ''} of the saved circuit replaced or left out: ${fixed.slice(0, 3).join(', ')}${fixed.length > 3 ? ' …' : ''}`);
+  }
+  // Two-circuit state (v1, v2) → [the active circuit, the other one if it holds own work]
+  function splitOld(o) {
+    const doc = d => { const x = o[d]; return x && Array.isArray(x.elements) ? { v: 3, speed: o.speed, doc: Object.assign({}, x, { domain: d }) } : null; };
+    const act = o.active === 'liquid' ? 'liquid' : 'gas', other = act === 'gas' ? 'liquid' : 'gas';
+    const a = doc(act), b = doc(other);
+    return [a, b && b.doc.elements.length && !isExample(b.doc) ? b : null];
+  }
+  // an example that was only opened, not changed (switch positions do not count)
+  function isExample(d) {
+    const norm = els => { const s = new Sim('air'); s.elements = JSON.parse(JSON.stringify(els)); s.rebuild(false); return s.elements; };
+    const strip = e => JSON.stringify([e.t, e.x1, e.y1, e.x2, e.y2, e.name || '', ...TYPES[e.t].params.filter(p => p.type !== 'bool' && usedParam(e, p)).map(p => e[p.k])]);
+    let mine; try { mine = norm(d.elements).map(strip); } catch (_) { return false; }
+    return VAC_EXAMPLES.some(ex => ex.els.length === mine.length && norm(ex.els).every((e, i) => strip(e) === mine[i]));
+  }
+
+  // the circuit on screen is an unchanged example or equals a saved project (switch positions do not count)
+  function isStored() {
+    const key = d => JSON.stringify([d.sub, d.Tamb, d.custom || null, d.notes || '', d.cycle || { steps: [] },
+      d.elements.map(e => [e.id, e.t, e.x1, e.y1, e.x2, e.y2, e.name || '', ...TYPES[e.t].params.filter(p => p.k !== TYPES[e.t].toggle).map(p => e[p.k])])]);
+    const cur = fullState().doc;
+    if (projects.some(x => { try { return key(x.state.doc) === key(cur); } catch (_) { return false; } })) return true;
+    return isExample(cur) && VAC_EXAMPLES.some(ex => cur.notes === ex.name + ' — ' + ex.notes && cur.sub === (ex.sub || 'air') && cur.Tamb === (ex.Tamb == null ? 20 : ex.Tamb) &&
+      JSON.stringify(cur.cycle) === JSON.stringify(ex.cycle ? VAC.cycleFromNames(ex.cycle, sim.elements) : { steps: [] }));
+  }
+
+  // ---- Named projects (circuit, substance, cycle, scope), kept in this browser ----------------------------
+  const PROJ_KEY = 'vacsim.projects';
+  let projects = [];
+  // a project of the two-mode version held two circuits: the second one becomes a project of its own
+  function newProject(x) {
+    if (x.state.doc) return [x];
+    const [a, b] = splitOld(x.state), out = [];
+    if (a) out.push(Object.assign({}, x, { state: a }));
+    if (b) out.push(Object.assign({}, x, { name: `${x.name} (${b.doc.domain === 'liquid' ? 'liquid' : 'gas'} circuit)`, state: b }));
+    return out;
+  }
+  try { projects = JSON.parse(localStorage.getItem(PROJ_KEY) || '[]').filter(x => x && x.name && x.state).flatMap(newProject); } catch (_) { projects = []; }
+  let curProject = '';
+  const saveProjects = () => { try { localStorage.setItem(PROJ_KEY, JSON.stringify(projects)); return true; } catch (_) { return false; } };
+  function openProjects() {
+    dlg.className = 'wide';
+    const draw = () => {
+      const list = projects.map((x, i) => `<div class="it"><button type="button" data-open="${i}"><span>${esc(x.name)}</span><small>saved ${esc(new Date(x.at).toLocaleString())}</small></button><button type="button" class="del" data-del="${i}" aria-label="Delete ${esc(x.name)}" title="Delete">×</button></div>`).join('');
+      dlg.innerHTML = `<form method="dialog"><h3>Projects</h3>
+        <p class="desc">A project keeps the circuit with its substance, cycle and scope settings. Stored in this browser – use File › Save / load as text to move one to another computer.</p>
+        <label class="lab" for="pj-n">Save the current circuit as</label>
+        <div class="pn"><input type="text" id="pj-n" value="${esc(curProject)}" placeholder="e.g. Load lock v2 – 6 mm vent line"><button type="button" id="pj-s" class="primary">Save</button></div>
+        <small class="err" id="pj-e" role="alert" hidden></small>
+        <div class="lib">${list ? '<h4>Saved projects</h4>' + list : '<p class="desc">No projects saved yet.</p>'}</div>
+        <menu><button value="ok">Close</button></menu></form>`;
+      const inp = dlg.querySelector('#pj-n'), er = dlg.querySelector('#pj-e');
+      const doSave = () => {
+        const name = inp.value.trim();
+        if (!name) { er.textContent = 'Enter a name for the project'; er.hidden = false; inp.setAttribute('aria-invalid', 'true'); inp.focus(); return; }
+        const i = projects.findIndex(x => x.name === name), entry = { name, at: Date.now(), state: fullState() };
+        if (i >= 0) projects[i] = entry; else projects.unshift(entry);
+        if (!saveProjects()) { er.textContent = 'Could not save – browser storage is full or blocked'; er.hidden = false; return; }
+        curProject = name; draw(); toast(i >= 0 ? `Project “${name}” updated` : `Project “${name}” saved`);
+      };
+      dlg.querySelector('#pj-s').onclick = doSave;
+      inp.addEventListener('keydown', ev => { if (ev.key === 'Enter') { ev.preventDefault(); doSave(); } });
+      dlg.querySelectorAll('[data-open]').forEach(b => { b.onclick = () => {
+        const x = projects[+b.dataset.open], before = fullState(), prevName = curProject;
+        dlg.close(); applyState(JSON.parse(JSON.stringify(x.state))); curProject = x.name; dirty = true;
+        toast(`Opened “${x.name}”`, ['Undo', () => { applyState(before); curProject = prevName; dirty = true; }]);
+      }; });
+      dlg.querySelectorAll('[data-del]').forEach(b => { b.onclick = () => {
+        const i = +b.dataset.del, gone = projects[i];
+        projects.splice(i, 1); saveProjects(); draw();
+        toast(`Deleted “${gone.name}”`, ['Undo', () => { projects.splice(i, 0, gone); saveProjects(); if (dlg.open && dlg.querySelector('#pj-n')) draw(); }]);
+      }; });
+    };
+    draw();
+    if (!dlg.open) dlg.showModal();
+    dlg.querySelector('#pj-n').focus();
+  }
+
+  function restoreSaved() {
+    try {
+      const get = k => JSON.parse(localStorage.getItem(k) || 'null');
+      let o = get(KEY);
+      if (!o) { // first start after the two modes were merged
+        const v2 = get('vacsim.v2'), v1 = get('vacsim.v1');
+        const [a, b] = splitOld(v2 || (v1 ? { active: 'gas', speed: v1.speed, gas: v1 } : {}));
+        if (!a) return false;
+        o = a;
+        if (b) {
+          const name = `My ${b.doc.domain === 'liquid' ? 'liquid cooling' : 'vacuum / gas'} circuit`;
+          if (!projects.some(x => x.name === name)) { projects.unshift({ name, at: Date.now(), state: b }); saveProjects(); }
+          setTimeout(() => toast(`There is one circuit now instead of two modes. Your other circuit is kept as project “${name}”`, ['Projects…', () => openProjects()]), 700);
+        }
+        applyState(o); dirty = true;
+        return true;
+      }
+      applyState(o);
+      return true;
+    } catch (_) { return false; }
+  }
+
+  // ---- Empty state -----------------------------------------------------------------------------
+  let wasEmpty = null;
+  function updateEmpty() {
+    const em = !sim.elements.length;
+    if (em !== wasEmpty) { wasEmpty = em; $('#empty').hidden = !em; }
+  }
+  $('#e-ex').addEventListener('click', () => loadExample(VAC_EXAMPLES.find(e => e.id === (isLiq() ? 'chiller' : 'loadlock'))));
+  $('#e-tour').addEventListener('click', () => startTour());
+
+  // ---- Quick tour (skippable, can be replayed from Help) ---------------------------------------------
+  const TOUR_KEY = 'vacsim.tour';
+  const TOUR = [
+    ['#medium', 'Substance', 'Choose what flows through the circuit, such as air, water or R134a. Pressure and temperature decide whether it is calculated as a gas or a liquid; parts and units follow.'],
+    ['#menus', 'Examples and files', 'Examples has ready-made circuits such as a load-lock. File has the results report (CSV, PDF) and save / load.'],
+    ['#tools', '1 · Build', 'Pick a part (or type its key), then drag on the grid to place it. Parts connect where their ends meet.'],
+    ['#side', '2 · Set values', 'Select a part to see its live values and change its parameters here. Nothing selected: temperature, state of the substance and notes of the circuit.'],
+    ['#run', '3 · Simulate', 'Run / Stop, Reset and the simulation speed. Hover a part to see its pressures and flow; click a valve or pump to switch it.'],
+    ['#cycle', '4 · Analyse', 'Edit cycle… scripts the valve and pump switching, Run cycle measures each step. Steady state and Compare variants answer “what if”.'],
+    ['#scope', 'Scope', 'Gauges and sensors are plotted over time. Right-click an element to add it to or remove it from the scope.'],
+  ];
+  let tourI = -1;
+  function placeTour() {
+    const [sel, title, text] = TOUR[tourI], el = $(sel);
+    const r = el.getBoundingClientRect(), hl = $('#tour-hl'), card = $('#tour-card');
+    Object.assign(hl.style, { left: r.left - 4 + 'px', top: r.top - 4 + 'px', width: r.width + 8 + 'px', height: r.height + 8 + 'px' });
+    $('#tour-n').textContent = `Step ${tourI + 1} of ${TOUR.length}`;
+    $('#tour-t').textContent = title; $('#tour-x').textContent = text;
+    $('#tour-back').disabled = tourI === 0;
+    $('#tour-next').textContent = tourI === TOUR.length - 1 ? 'Done' : 'Next';
+    const cw = card.offsetWidth, ch = card.offsetHeight, vw = innerWidth, vh = innerHeight;
+    let x = r.left, y = r.bottom + 12;
+    if (y + ch > vh - 8) y = r.top - ch - 12;
+    if (y < 8) { y = Math.max(8, Math.min(vh - ch - 8, r.top)); x = r.left - cw - 16 > 8 ? r.left - cw - 16 : r.right + 16; }
+    card.style.left = Math.max(8, Math.min(vw - cw - 8, x)) + 'px'; card.style.top = Math.max(8, Math.min(vh - ch - 8, y)) + 'px';
+  }
+  function startTour() { if (dlg.open) dlg.close(); closeMenus(); tourI = 0; $('#tour').hidden = false; placeTour(); $('#tour-next').focus(); }
+  function endTour() { tourI = -1; $('#tour').hidden = true; try { localStorage.setItem(TOUR_KEY, '1'); } catch (_) { /* storage unavailable */ } }
+  $('#tour-next').addEventListener('click', () => { if (tourI >= TOUR.length - 1) endTour(); else { tourI++; placeTour(); } });
+  $('#tour-back').addEventListener('click', () => { if (tourI > 0) { tourI--; placeTour(); } });
+  $('#tour-skip').addEventListener('click', endTour);
+  document.addEventListener('keydown', ev => { if (tourI >= 0 && ev.key === 'Escape') { ev.stopPropagation(); endTour(); } }, true);
+  addEventListener('resize', () => { if (tourI >= 0) placeTour(); });
+
+  // ---- Main loop ---------------------------------------------------------------------------------
+  let last = performance.now(), saveT = 0;
+  function frame(now) {
+    const realDt = Math.min((now - last) / 1000, 0.1);
+    last = now;
+    if (running && sim.net && realDt > 0) { // two frames can carry the same time; a step of 0 s has no solution and blocked the page
+      const simDt = 10 ** speedExp * realDt;
+      const n = crun && !crun.done ? Math.min(400, Math.max(8, Math.ceil(simDt / (isLiq() ? 0.2 : 0.05)))) : 8; // finer steps while a cycle is measured
+      if (sim.two) { // large implicit steps; if the computer is too slow the clock runs slower instead of blocking the page
+        const m = Math.min(crun && !crun.done ? 40 : 3, Math.max(1, Math.ceil(simDt / 2))), t0 = performance.now();
+        for (let i = 0; i < m && performance.now() - t0 < 40; i++) { sim.step(simDt / m); if (crun) crun.tick(); }
+      } else for (let i = 0; i < n; i++) { sim.step(simDt / n); if (crun) crun.tick(); }
+      sampleScope();
+    }
+    $('#clock').textContent = 't = ' + fmtTime(sim.t);
+    render(realDt);
+    drawScope();
+    infoTimer += realDt;
+    if (infoTimer > 0.15) { infoTimer = 0; updateInfo(); updateLegend(); updateState(); updateEmpty(); if (crun) renderCycle(); }
+    saveT += realDt;
+    if (saveT > 2 && dirty) { saveT = 0; dirty = false; save(); }
+    requestAnimationFrame(frame);
+  }
+
+  // the timed autosave can be up to 2 s behind: save at once when the page is hidden or closed
+  addEventListener('pagehide', () => { if (dirty) { dirty = false; save(); } });
+  document.addEventListener('visibilitychange', () => { if (document.hidden && dirty) { dirty = false; save(); } });
+
+  window.vacsim = { sim, view, scope, opts, select: e => { selection = new Set([e]); updateInfo(); }, edit: e => openEdit(e) }; // handle for tests and the console
+  resize();
+  buildDrawUI();
+  if (!restoreSaved()) loadExample(VAC_EXAMPLES.find(e => e.id === 'loadlock'));
+  undoStack = []; redoStack = [];
+  syncMedium();
+  renderCycle();
+  speedEl.value = speedExp; showSpeed();
+  setMode('select');
+  setRunning(true);
+  updateEmpty();
+  let seen = true;
+  try { seen = !!localStorage.getItem(TOUR_KEY); } catch (_) { /* storage unavailable */ }
+  if (!seen) setTimeout(() => { toast('New here? A 1-minute tour shows the main controls.', ['Take the tour', startTour]); try { localStorage.setItem(TOUR_KEY, '1'); } catch (_) { /* storage unavailable */ } }, 600);
+  requestAnimationFrame(t => { last = t; requestAnimationFrame(frame); });
+  addEventListener('hashchange', openLink); // a link pasted into a tab that already shows FluidCircuit
+  openLink();
+})();

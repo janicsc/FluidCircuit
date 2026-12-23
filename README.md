@@ -1,0 +1,236 @@
+# FluidCircuit – circuit simulator for gases, vacuum and liquids
+
+![Load lock example: circuit, inspector and scope](docs/screenshot.png)
+
+An interactive simulator in the style of Falstad's circuit simulator, with one mode. Choose the substance; its
+pressure and temperature decide whether the circuit is calculated as a gas or a liquid:
+
+- **Gas and vacuum** – chambers, tubing, fittings, datasheet valves (ISO 6358 C/b,
+  Kv, Cv), pumps and gauges: pump-down and vent times (e.g. a wafer load lock),
+  with a cycle timer on each gauge.
+- **Liquid** – hoses, quick couplings, valves (Kv), centrifugal and gear
+  pumps, supply/return, flow meters and cooled parts: flow split, pressure drop,
+  coolant and part temperatures, cool-down times.
+
+Pressures/temperatures are shown in colour, flow as moving dots, with a scope.
+
+Open `index.html` in a browser – no installation, no dependencies. Everything is calculated in the
+browser; circuits are stored there and in the files you save, nothing is sent to a server.
+
+## Substance and state
+
+- Substances: air, N₂, O₂, Ar, He, H₂, water, CO₂, R134a, propane, water–glycol 30 %,
+  Galden HT135 and an own liquid. One substance per circuit.
+- The vapour pressure curve decides the state at each supply and chamber. If one of
+  them starts liquid, the circuit is calculated as a liquid, otherwise as a gas. The
+  state is shown next to the substance, the reason in the inspector; it can also be
+  set by hand. Air, glycol mixtures, Galden and the own liquid have no change of state.
+- Tubes, valves, fittings, supplies and pressure gauges work with both. Parts that do
+  not fit (e.g. a turbo pump with water) stay in the circuit, greyed out and left out
+  of the calculation.
+- **Evaporation and condensation are calculated** for N₂, O₂, Ar, water, CO₂, R134a and
+  propane as soon as a liquid reaches its boiling point or a refrigeration part is in
+  the circuit (see below). Otherwise – helium, hydrogen, glycol mixture, own liquid, a
+  state set by hand, a gas that would condense – the parts are marked red with the
+  boiling point.
+- Pressures are stored in mbar absolute and shown in mbar absolute for gases and in
+  bar gauge for liquids.
+- Tables: `js/substance-data.js`, generated from CoolProp by
+  `validation/substance_tables.py` (vapour pressure, density, viscosity, heat capacity,
+  conductivity and enthalpy on the saturation line; pressure–enthalpy tables with
+  temperature, density and entropy; thin-gas properties).
+- Limits: gases are ideal, so dense vapour (R134a, propane or CO₂ at several bar)
+  deviates; a gas has the temperature of the circuit everywhere; ice is not covered;
+  the ionization gauge has no correction factor for R134a and propane.
+- Files, projects and saved parts of the earlier version with two modes are converted
+  when opened. If both modes held a circuit, the other one is kept as a project.
+
+## Change of state and refrigeration
+
+- Each point has a pressure and an enthalpy; temperature, density and vapour share
+  follow from the table. Mass and energy are balanced at every point, so a closed
+  circuit keeps its filling.
+- Parts: compressor (displacement, speed, dead volume, isentropic efficiency),
+  condenser, thermostatic expansion valve, evaporator (cooled compartment or a fixed
+  temperature), receiver with the filling. A thin pipe serves as a capillary tube.
+- Example “Refrigerator (R134a)”: cools to 5 °C, pauses until 8 °C and cools again. The
+  **p–h diagram** shows the cycle live; the inspector shows power and COP.
+- Checked against published refrigeration cycles, see `docs/VALIDATION.md`.
+- Limits: liquid and vapour flow at the same speed and are in equilibrium; one U·A value
+  for the whole heat exchanger; pipes exchange no heat; the expansion valve senses the
+  superheat at the compressor inlet; pressures up to 95 % of the critical pressure (no
+  transcritical CO₂); no ice; no oil in the refrigerant. Some unusual circuits (e.g. several
+  compressors and expansion valves without a sensible flow path) do not converge; their
+  parts are then marked and keep the last state. On slow computers the clock runs
+  slower than the chosen speed.
+
+## Analogy
+
+| Electric circuit | Vacuum circuit |
+| --- | --- |
+| voltage | pressure p (mbar) |
+| current | throughput q = pV flow (mbar·l/s) |
+| conductance | conductance C (l/s), q = C·Δp |
+| capacitor | chamber volume V (l) |
+| voltage source | atmosphere / gas supply |
+| current source | gas inlet (MFC), leak, wall outgassing |
+
+## Components
+
+Pipes, valves (gate/angle), variable leak valve, orifice, chamber (with wall
+outgassing), atmosphere/gas supply, leak, mass-flow controller, rotary vane /
+scroll / diaphragm pump, Roots pump, turbomolecular pump, diffusion pump,
+cryopump, sputter-ion pump, Pirani / ionization / capacitance / combination gauges.
+
+## Physics
+
+Based on Leybold, *Fundamentals of Vacuum Technology*:
+
+- Tubes: molecular flow with the Clausing transmission probability (Santeler,
+  < 1 %), transition via the Knudsen factor of eq. 1.26; viscous flow as
+  compressible isothermal pipe flow (Crane TP-410) with exact Colebrook friction,
+  roughness, loss coefficients K and choking; elbows via effective length (1.32).
+- Datasheet valves/connectors: ISO 6358 (C, b), VDI/VDE 2173 (Kv), Cv.
+- Valves/fittings without a datasheet ("Smallest diameter"): the narrowest
+  diameter of the flow path plus two choices, each explained in the inspector:
+  - *Edge at the smallest diameter*: **rounded / smooth** (Cd 1.0 – push-in
+    fittings where the tube bore is the narrowest point, nozzles, chamfered bores)
+    or **sharp-edged bore** (Cd 0.85 – drilled restrictors, valve seats; measured
+    0.84–0.86).
+  - *Flow path*: **straight through** (× 1.0) or **90° elbow** (× 0.85; SMC KQ2
+    catalogue, elbow vs. straight of the same size −13…−17 %).
+
+  Choked flow = 20·A·p₁ × Cd × shape, i.e. C ≈ 0.2·Cd·shape·A[mm²] dm³/(s·bar),
+  choked below p₂/p₁ ≈ 0.53. Accuracy about ±10–15 % (worse below 1 mm, where the
+  real bore differs from the drawing); a datasheet C, b is always better. Basis:
+  `validation/step-cb/README.md` (14 measured orifices, 1D model and CFD).
+- Orifices: molecular C = 11.6·A l/s (1.30); viscous Prandtl formulas incl. choked
+  flow below p₂/p₁ = 0.528 (1.29) times a discharge coefficient (sharp-edged 0.86,
+  nozzle ≈ 0.97); the transition follows the measurements of Fujimoto & Usami.
+- Gas type: conductance factors (Table 1.1), ionization-gauge correction (Table 3.2).
+- Outgassing: Table X rates, q ∝ t^−α, clock restarts on venting.
+- Pumps: Q = S(p_in)·(p_in − p_out/K(p_out)) – ultimate pressure, Roots compression,
+  turbo run-up and fore-vacuum limit (log K₀ ∝ √M), diffusion-pump critical backing
+  pressure, cryopump capacity, ion-pump start pressure.
+- Backing pumps take an optional speed curve S(p) from the datasheet (pairs p:S,
+  log-p interpolation). Dry pumps reach their nominal speed only around 1–10 mbar;
+  with the nominal value alone, pump-down times come out 20–30 % short.
+- Choked tube flow: the exit pressure is solved directly from the pipe equation (Newton).
+- Solver: nodal analysis, backward Euler with Newton iterations and dense LU –
+  stable across 13 decades of pressure at any simulation speed.
+
+Not covered: adiabatic cooling during fast pump-down, water hammer, heat conduction between parts.
+
+Pump curves are generic – enter datasheet values. Validation against reference
+tools and published cases: see `docs/VALIDATION.md`.
+
+## Physics of liquids
+
+- Tube: Darcy–Weisbach, laminar 64/Re, turbulent exact Colebrook–White with
+  roughness (bridge Re 2000–2300), minor losses K·ρv²/2.
+- Fittings/valves: Δp = ρ/1000·(Q/Kv)² (Q m³/h, Δp bar) or K at a bore.
+- Fittings without a datasheet ("Smallest diameter"): Δp = K·ρv²/2 at the narrowest
+  diameter, with the same two choices as with gases, each explained in the inspector:
+  - *Edge at the smallest diameter*: **rounded / smooth** (K 1.05 = 0.05 inlet + 1 exit)
+    or **sharp-edged bore** (K 1.5 = 0.5 inlet + 1 exit; bores ≥ about 2 diameters long,
+    a thin orifice plate has K ≈ 2.7).
+  - *Flow path*: **straight through** (+ 0) or **90° elbow** (+ 0.9).
+
+  Textbook values (Crane TP-410), not checked against measured fittings. If the fitting
+  is no narrower than the hose, use "Loss coefficient K" instead (elbow ≈ 0.9), since no
+  inlet and exit loss occurs there. A datasheet Kv is always better.
+- Centrifugal pump Δp = ρgH₀(1 − (Q/Q_max)²); positive displacement with relief.
+- Cooled part: lumped m·c, heat load, channel h from Nu (VDI Heat Atlas G1:
+  laminar with entrance effects, Gnielinski turbulent), ε-NTU coolant heating, exact exponential time step.
+- Coolant temperature is carried with the flow and mixed at junctions.
+- Fluids: water 20/40 °C, water–glycol 30 %, propylene glycol 30 %, Galden.
+
+## Controls
+
+Pick a component (parts list on the left, the Parts library or its key), drag on the grid. Click valves/pumps to switch,
+double-click to edit, right-click for more (scope, reverse, duplicate). Ctrl+Z/Y,
+Ctrl+C/V, Del, Space = run/stop, wheel = zoom, Alt/middle-drag = pan.
+
+## Design report (PDF)
+
+File › Download PDF report writes an A4 report: circuit diagram, cycle with step
+times and a pressure (or temperature) curve, steady state with pump operating
+points, design warnings, all input values and the basis of calculation. The cycle
+and steady state are recalculated from the reset circuit, so the report does not
+depend on the live simulation.
+
+The circuit itself is embedded in the PDF as the attachment `circuit.json`
+(visible only in a viewer's attachments panel). File › Open file… (Ctrl+O), or
+dropping the PDF on the circuit, restores the circuit, cycle, notes and scope
+settings – also after another program re-saved the PDF with compressed streams.
+
+Files, pasted circuits and imported parts are checked when opened (`js/circuit-file.js`):
+only known fields with valid values are taken over. Replaced values are listed in a dialog.
+
+## Sharing by link
+
+File › Share link… packs the whole circuit into the part of the address after `#`
+(`js/share-link.js`), typically 80 to 310 characters including the address, plus
+the notes if wanted. No server is involved, so it works on any static host such as
+GitHub Pages, but not in the claude.ai viewer or from a local file. Opening a link
+goes through the same check as files; the circuit that was open is kept as a project.
+
+The link format is frozen: links that people have sent must still open in later
+versions. New parts, values or defaults need no change to it. `test/share-link.test.js`
+holds old links to guard this.
+
+## Tests
+
+```
+node test/build.test.mjs         # js/core.js matches src/core (needs npm install)
+node test/physics.test.js
+node test/circuit-file.test.js     # files from outside: invalid or manipulated content
+node test/share-link.test.js     # links that were sent earlier still open
+node test/liquid.test.js
+node test/substances.test.js      # state and change of state against published values, old files
+node test/refrigeration.test.js # evaporation, condensation, published refrigeration cycles
+node test/validation.test.js     # reference cases, see docs/VALIDATION.md
+node test/experiments.test.js    # published measurements reproduced, see docs/VALIDATION.md
+node test/e2e.test.js            # browser UI tests (Playwright + Chromium)
+node test/walkthrough.test.js    # every example, dialog and menu (desktop), 3 × 500 random actions, task efficiency
+node test/guidelines.test.js     # one check per applicable ux-guidelines.com rule (docs/UX.md)
+```
+
+Other features: steady state with pump operating points, pump curves in the
+pump dialog, value editing in the side panel, named projects, a kept reference
+run in the scope, and complete keyboard operation of the editor.
+
+`npm test` runs all of them. The tool targets desktop PCs; phones are not tested. The browser suite drives the real UI: tour, grouped
+toolbar and keyboard menus, drawing/undo, edit dialog validation, parts library,
+empty state, every example, substance and state, old files, persistence, reduced motion, keyboard-only editing, projects,
+reference run, WCAG AA text contrast everywhere – and checks the numbers the UI
+shows against references: pump-down time V/S·ln(p0/p) (Leybold 2.36) for three
+pump sizes via “Compare variants”, Kv flow per IEC 60534, a centrifugal pump against a Kv valve
+(intersection of pump and system curve), and the live load-lock cycle against
+the headless engine. UX rules follow ux-guidelines.com (Nielsen, Shneiderman,
+WCAG/POUR, Fitts, Doherty, alarm fatigue, progressive disclosure).
+
+## Development
+
+The calculation core is TypeScript (`src/core`), the interface JavaScript (`js`). The built core
+`js/core.js` is committed, so the page also opens without a build. After a change in `src/core`:
+
+```
+npm install
+npm run build                  # src/core → js/core.js
+npm run build -- --bundle      # also dist/fluidcircuit.html, the whole tool in one file
+npm run typecheck
+```
+
+GitHub runs the tests for every pull request (`.github/workflows/test.yml`). `.github/workflows/pages.yml`
+publishes `main` to GitHub Pages, once Pages is turned on for the repository.
+
+## Sources and accuracy
+
+Data and fonts from others are listed in [`THIRD-PARTY.md`](THIRD-PARTY.md). Product and company names belong
+to their owners; there is no connection with them. Results are estimates without warranty: check them against
+datasheets and measurements before you build or order something, especially where pressure is a hazard.
+
+## Licence
+
+MIT, see [`LICENSE`](LICENSE). Material from others keeps its own terms (`THIRD-PARTY.md`).

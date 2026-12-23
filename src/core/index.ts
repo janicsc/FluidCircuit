@@ -1,0 +1,32 @@
+/* Calculation core, built into js/core.js (npm run build). The interface and the tests use it as the global VAC;
+ * js/substance-data.js has to be loaded before. */
+import { GAUGES, MATERIALS, P, SPECS, TYPES, curveS, opening, parseCurve } from './elements.ts';
+import { PATM, clamp, fmtBar, fmtBarG, fmtC, fmtG, fmtLmin, fmtNum, fmtP, fmtQ, fmtT, fmtTime, fmtW, timerText } from './format.ts';
+import { GASES, colebrook, flowRegime, fricF, gFU, gasTube, isoQ, knudsenC, kvQ, massFlux, orificeC, rarefaction, regimeOf, slm, tubeC } from './gas-flow.ts';
+import { solveLinear } from './linear.ts';
+import { SOLIDS, channelHA, kvFlow, liqKv, liquidThermal, nuTube, tubeDp, tubeQ } from './liquid.ts';
+import { DOMAINS, modelOf } from './network.ts';
+import { charge, check, evaluate, infoTwo, init, kvM, march, massFlow, results, share, step, tubeM } from './phase.ts';
+import { entropyPh, hPT, hPs, hasPh, phCount, satPh, statePh } from './properties.ts';
+import { CycleRun, cycleFromNames, runCycle, sensorOf, simOf, steadyState, switchable, targetOf } from './sequence.ts';
+import { Sim } from './sim.ts';
+import { CUSTOM, FLUIDS, SUBSTANCES, canPhase, circuitPhase, docSubstance, gasAt, hvap, liquidAt, migrateEl, offReason, psat, satProp, stateAt, tsat } from './substances.ts';
+
+const phase = { massFlow, init, step, evaluate, check, charge, infoTwo, results, march, share, fmtG, kvM, tubeM };
+const VAC = {
+  // parts and parameters
+  TYPES, P, GAUGES, MATERIALS, SOLIDS, SPECS, opening, parseCurve, curveS, liqKv,
+  // simulation
+  Sim, DOMAINS, modelOf, solveLinear, liquidThermal, phase, phCount,
+  simOf, runCycle, steadyState, CycleRun, cycleFromNames, sensorOf, switchable, targetOf,
+  // flow and heat transfer
+  gasTube, isoQ, kvQ, massFlux, tubeC, orificeC, knudsenC, flowRegime, gFU, rarefaction, slm,
+  fricF, colebrook, regimeOf, tubeDp, tubeQ, kvFlow, channelHA, nuTube,
+  // substances
+  SUBSTANCES, GASES, FLUIDS, CUSTOM, psat, tsat, hvap, satProp, stateAt, liquidAt, gasAt, circuitPhase, canPhase, offReason, migrateEl, docSubstance,
+  hasPh, satPh, statePh, entropyPh, hPs, hPT,
+  // formatting
+  PATM, clamp, timerText, fmtNum, fmtP, fmtC, fmtQ, fmtTime, fmtBar, fmtBarG, fmtLmin, fmtT, fmtW, fmtG,
+};
+export type Vac = typeof VAC;
+(globalThis as unknown as { VAC: Vac }).VAC = VAC;

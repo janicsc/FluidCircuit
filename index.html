@@ -1,0 +1,82 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FluidCircuit – vacuum &amp; liquids circuit simulator</title>
+<meta name="description" content="Free circuit simulator for vacuum, gases and liquids: draw tubes, valves, pumps and chambers and watch pressures, flows and temperatures.">
+<meta name="claude:search" content="FluidCircuit: an interactive vacuum and liquids circuit simulator in the style of Falstad's circuit simulator. Draw chambers, tubing, fittings, valves and pumps on a grid and watch pressure, gas flow and pump-down or vent times in real time, or coolant flow, pressure drop and temperatures of cooled parts. Choose the substance; its state, gas or liquid, follows from pressure and temperature. Includes load-lock and chiller-loop examples and a scope.">
+<link rel="stylesheet" href="fonts/fonts.css">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<a class="skip" href="#cv">Skip to the circuit</a>
+<header id="bar">
+  <h1 class="brand" title="FluidCircuit – vacuum &amp; liquids circuit simulator">FluidCircuit</h1>
+  <nav id="menus">
+    <div class="menu"><button type="button">File</button><div class="items" id="m-file"></div></div>
+    <div class="menu"><button type="button">Examples</button><div class="items" id="m-ex"></div></div>
+    <div class="menu"><button type="button">Draw</button><div class="items" id="m-draw"></div></div>
+    <div class="menu"><button type="button">Options</button><div class="items" id="m-opt"></div></div>
+    <div class="menu"><button type="button">Help</button><div class="items" id="m-help"></div></div>
+  </nav>
+  <div id="medium" role="group" aria-label="Substance"><label for="sub">Substance</label><select id="sub"></select><span id="state" role="status" aria-live="polite"></span></div>
+  <div id="run" role="group" aria-label="Simulation">
+    <button type="button" id="b-run" class="primary">Stop</button>
+    <button type="button" id="b-reset" title="Reset pressures, temperatures and time">Reset</button>
+    <div id="clock">t = 0 s</div>
+    <label class="spd" for="speed">Speed <input type="range" id="speed" min="-1" max="4" step="0.05" value="1"> <span id="speed-v"></span></label>
+    <span id="saved" aria-live="off"></span>
+  </div>
+</header>
+<main id="work">
+  <nav id="tools" aria-label="Parts"></nav>
+  <section id="stage" aria-label="Circuit">
+    <canvas id="cv" tabindex="0" aria-label="Circuit editor" aria-describedby="sr"></canvas>
+    <div id="sr" class="sr" aria-live="polite"></div>
+    <div id="hint"></div>
+    <div id="zoom"><button type="button" id="z-in" title="Zoom in" aria-label="Zoom in">+</button><button type="button" id="z-out" title="Zoom out" aria-label="Zoom out">−</button><button type="button" id="z-fit" title="Fit circuit to view" aria-label="Fit circuit to view">Fit</button></div>
+    <div id="legend" aria-label="Colour scale"><div class="bar"></div><div class="ticks"></div></div>
+    <div id="tip" role="tooltip" hidden></div>
+    <div id="empty" hidden><p><b>The circuit is empty.</b><br>Pick a part on the left and drag on the grid to place it – or start from an example.</p><div class="row"><button type="button" id="e-ex" class="primary">Load an example</button><button type="button" id="e-tour">Take the tour</button></div></div>
+  </section>
+  <aside id="side" aria-label="Inspector" tabindex="-1">
+    <div id="info"><div id="info-live"></div><div id="info-edit"></div></div>
+    <div id="circ">
+      <label class="lab" for="tamb">Temperature of circuit and surroundings °C</label><input type="text" inputmode="decimal" id="tamb" value="20">
+      <div id="sel-row" hidden><label class="lab" for="sel">State</label><select id="sel"><option value="auto">Automatic (pressure, temperature)</option><option value="gas">Calculate as a gas</option><option value="liquid">Calculate as a liquid</option></select></div>
+      <div id="custom" hidden></div>
+      <p class="d" id="state-why"></p>
+      <details class="card" id="notes-box" open><summary>About this circuit</summary><div id="notes"></div></details>
+    </div>
+  </aside>
+  <section id="scope" aria-label="Scope">
+    <div class="shead">
+      <span id="s-title">Scope – pressure vs. time</span>
+      <label><input type="checkbox" id="s-logt"> log time</label>
+      <button type="button" id="s-keep" title="Keep the current curves as a dashed reference to compare the next run">Keep as reference</button><button type="button" id="s-ref" hidden>Remove reference</button><button type="button" id="s-clear">Clear</button>
+    </div>
+    <canvas id="sc" aria-label="Pressure over time"></canvas>
+  </section>
+  <section id="cycle" aria-labelledby="c-h">
+    <h2 id="c-h">Cycle &amp; analysis</h2>
+    <div class="row"><button type="button" id="c-run">Run cycle</button><button type="button" id="c-edit">Edit cycle…</button></div>
+    <div id="c-res"></div>
+    <div class="row"><button type="button" id="c-ss" title="Final pressures, flows and temperatures with everything switched as now">Steady state…</button><button type="button" id="c-cmp">Compare variants…</button></div>
+    <div class="row"><button type="button" id="c-ph" hidden title="Cycle in the pressure–enthalpy diagram">p–h diagram…</button></div>
+  </section>
+</main>
+<div id="ctx" class="items" hidden></div>
+<dialog id="dlg"></dialog>
+<div id="toast" role="status" aria-live="polite"><span id="toast-m"></span><button type="button" id="toast-a" hidden></button></div>
+<div id="tour" hidden><div id="tour-hl"></div><div id="tour-card" role="dialog" aria-modal="false" aria-labelledby="tour-t"><p class="tn" id="tour-n"></p><h2 id="tour-t"></h2><p id="tour-x"></p><div class="row"><button type="button" id="tour-skip">Skip tour</button><button type="button" id="tour-back">Back</button><button type="button" id="tour-next" class="primary">Next</button></div></div></div>
+<script src="js/substance-data.js"></script>
+<script src="js/core.js"></script>
+<script src="js/circuit-file.js"></script>
+<script src="js/share-link.js"></script>
+<script src="js/catalog.js"></script>
+<script src="js/examples.js"></script>
+<script src="js/report.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>
