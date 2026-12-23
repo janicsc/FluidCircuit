@@ -177,7 +177,10 @@ Common tasks were done in the browser from start to end, and the detours were co
 - Ctrl+S opened the browser's “Save page” dialog. Now it saves as a project.
 - Compare variants forgot its choices, and with many cycle steps the total time and “Use” were out of view.
 
-Still open: lines do not follow a part that is moved; a part dropped on a tube does not split it; several parts cannot be changed at once.
+- Moving a part tore it off its lines. Now they follow, at right angles where possible; Ctrl-drag moves the part alone.
+- Putting a valve into a tube took 10 more actions. Now it is inserted where it is drawn or dropped, and the total tube length stays the same.
+
+Still open: several parts cannot be changed at once; a click on a pump or valve that should only select it also switches it.
 
 ## Limits
 

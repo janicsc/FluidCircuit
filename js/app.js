@@ -1093,11 +1093,19 @@
       : `Drag on the grid to place: ${pr.label}${TYPES[pr.t].n === 1 ? ' (start at the connection point)' : TYPES[pr.t].pump ? ' (from inlet to outlet)' : ''} · Esc to stop`;
   }
 
+  // a part that lies on a tube or connection becomes part of it
+  function insert(e) {
+    const els = VAC.insertPart(sim.elements, e, () => nextId++);
+    if (els) sim.elements = els;
+    return !!els;
+  }
+
   function placeDrawn(d) {
     if (d.x1 === d.x2 && d.y1 === d.y2) return null;
     snapshot();
     const e = newElement(presetById(mode), d.x1, d.y1, d.x2, d.y2);
     sim.elements.push(e);
+    if (insert(e)) toast(`${elName(e)} inserted into the line`, ['Undo', undo]);
     selection = new Set([e]); // its values are in the inspector at once
     changed();
     if (e.t === 'gauge' && !isLiq()) toggleTrace(e);
@@ -1139,8 +1147,9 @@
       const list = ordered(), cur = selection.size === 1 ? [...selection][0] : null;
       if (arrows[k] && ev.shiftKey && selection.size) {
         snapshot();
-        for (const e of selection) { e.x1 += arrows[k][0] * GRID; e.x2 += arrows[k][0] * GRID; e.y1 += arrows[k][1] * GRID; e.y2 += arrows[k][1] * GRID; }
-        changed(); say('Moved');
+        const mv = new VAC.PartMove(sim.elements, [...selection], () => nextId++), ok = mv.to(arrows[k][0] * GRID, arrows[k][1] * GRID, sim.net);
+        sim.elements = mv.done();
+        changed(); say(ok ? 'Moved' : 'No room: the ends of a part would be connected with each other');
       } else if (arrows[k] && list.length) {
         const i = list.indexOf(cur), nx = list[(i + (k === 'ArrowRight' || k === 'ArrowDown' ? 1 : -1) + list.length + (i < 0 ? 1 : 0)) % list.length];
         selection = new Set([nx]); say(describe(nx) + ` (${list.indexOf(nx) + 1} of ${list.length})`);
@@ -1167,8 +1176,8 @@
         drag = { kind: 'post', e, which, snap0, moved: false };
       } else {
         if (!selection.has(e)) { if (!ev.shiftKey) selection.clear(); selection.add(e); }
-        const group = [...selection];
-        drag = { kind: 'move', w0: w, group, orig: group.map(x => [x.x1, x.y1, x.x2, x.y2]), snap0, moved: false, click: e };
+        const alone = ev.ctrlKey || ev.metaKey; // Ctrl: without the lines
+        drag = { kind: 'move', w0: w, mv: new VAC.PartMove(sim.elements, [...selection], () => nextId++, alone), at: '0,0', snap0, moved: false, click: e };
       }
       return;
     }
@@ -1197,8 +1206,10 @@
     }
     if (drag.kind === 'move') {
       const dx = snap(w.x - drag.w0.x), dy = snap(w.y - drag.w0.y);
-      drag.group.forEach((e, i) => { const o = drag.orig[i]; e.x1 = o[0] + dx; e.y1 = o[1] + dy; e.x2 = o[2] + dx; e.y2 = o[3] + dy; });
-      if (dx || dy) { if (!drag.moved) drag.moved = true; changed(); }
+      if (drag.at === dx + ',' + dy) return;
+      drag.at = dx + ',' + dy;
+      drag.mv.to(dx, dy, sim.net); sim.elements = drag.mv.elements;
+      drag.moved = true; changed();
     }
   });
   cv.addEventListener('pointerup', ev => {
@@ -1214,7 +1225,15 @@
       return;
     }
     if (d.kind === 'post' || d.kind === 'move') {
-      if (d.moved) { undoStack.push(d.snap0); redoStack = []; return; }
+      if (d.moved) {
+        undoStack.push(d.snap0); redoStack = [];
+        if (d.kind === 'move') {
+          sim.elements = d.mv.done();
+          if (!d.mv.attached && selection.size === 1 && insert(d.click)) toast(`${elName(d.click)} inserted into the line`, ['Undo', undo]);
+          changed();
+        }
+        return;
+      }
       if (d.kind === 'move' && canToggle(d.click) && ev.detail < 2 && !ev.shiftKey && !ev.ctrlKey && !ev.metaKey) { // Shift/Ctrl-click: select only
         toggle(d.click);
       }
@@ -1655,7 +1674,7 @@
 <p><b>Layout</b> – left to right as you work: <b>parts</b> (left) · <b>circuit</b> (centre) · <b>inspector</b> with the values of the selected part (right). Simulation controls sit in the top bar; the scope and the cycle &amp; analysis tools are below the circuit.</p>
 <ul>
 <li><b>Place</b>: pick a part in the list on the left (type in “Find a part…” to filter, or use the Parts library for datasheet parts) – or press its key, then drag on the grid. Pumps are drawn from inlet to outlet. One-terminal parts (chamber, gauge, atmosphere…) start at their connection point.</li>
-<li><b>Connect</b>: ends that meet on the same grid point are joined. Red rings mark unconnected (blanked-off) ends.</li>
+<li><b>Connect</b>: ends that meet on the same grid point are joined. Red rings mark unconnected (blanked-off) ends. A part moved with the mouse or Shift+arrows takes its lines along; Ctrl-drag moves it without them, and dragging one end detaches only that end. A valve, pump or fitting dropped on a tube or connection is inserted into it; the total tube length stays the same.</li>
 <li><b>Operate</b>: click a valve to open/close it, click a pump to switch it (Shift-click selects without switching; every switch can be undone). Double-click to edit values. Right-click for more (show in scope, reverse pump…).</li>
 <li><b>Colours</b>: red = atmosphere, through yellow and green, to blue/violet = ultra-high vacuum. Yellow dots show gas flow; their speed grows with log(throughput).</li>
 <li><b>Keyboard only</b>: Tab to the circuit, arrow keys select elements, Enter edits, O switches a valve or pump, Shift+arrows move, Delete removes. With a component picked (or its key pressed): arrows move a cursor, Enter sets the start, Enter again places it.</li>

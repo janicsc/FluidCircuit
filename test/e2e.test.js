@@ -269,6 +269,38 @@ const KV = {
     ok(await state() === chiller, 'Ctrl+Y opens the example again');
     await p.keyboard.press('Control+z');
 
+    // a moved part takes its lines along and keeps its pressure; Ctrl-drag leaves them; undo is one step
+    const dragBy = async (name, dx, dy, key) => {
+      const [x, y] = await mid(p, name), a = await toScreen(p, x, y), b = await toScreen(p, x + dx, y + dy);
+      await p.mouse.move(...a); if (key) await p.keyboard.down(key);
+      await p.mouse.down(); await p.mouse.move(...b, { steps: 6 }); await p.mouse.up(); if (key) await p.keyboard.up(key);
+      await p.waitForTimeout(100);
+    };
+    const loose = () => p.evaluate(() => { const c = {}; for (const e of vacsim.sim.elements) for (const q of [[e.x1, e.y1], ...(VAC.TYPES[e.t].n === 2 ? [[e.x2, e.y2]] : [])]) c[q] = (c[q] || 0) + 1; return Object.values(c).filter(v => v === 1).length; });
+    const drawn = () => p.evaluate(() => JSON.stringify(vacsim.sim.elements.map(e => [e.t, e.x1, e.y1, e.x2, e.y2])));
+    const run0 = await p.textContent('#b-run'); if (run0 === 'Stop') await p.click('#b-run');
+    const d0 = await drawn(), l0 = await loose();
+    const pIn = () => p.evaluate(() => { const e = vacsim.sim.elements.find(x => x.name === 'Dry pump'); return vacsim.sim.net.nodes[e._n[0]].p; });
+    const p0 = await pIn();
+    await dragBy('Dry pump', 32, 32);
+    ok(await drawn() !== d0 && await loose() === l0 && near(await pIn(), p0, 1e-6), 'dragging a pump keeps its lines connected and its pressures');
+    await p.focus('#cv'); await p.keyboard.press('Control+z'); await p.waitForTimeout(100);
+    ok(await drawn() === d0, 'one Ctrl+Z takes the move back');
+    await dragBy('Dry pump', 0, 32, 'Control');
+    ok(await loose() > l0, 'Ctrl-drag moves the part without its lines');
+    await p.focus('#cv'); await p.keyboard.press('Control+z'); await p.waitForTimeout(100);
+    // a valve drawn on a tube is inserted
+    const count = t => p.evaluate(t => vacsim.sim.elements.filter(e => e.t === t).length, t);
+    const n1 = [await count('pipe'), await count('valve')], tube = await p.evaluate(() => { const e = vacsim.sim.elements.find(x => x.t === 'pipe' && x.x1 === x.x2 && Math.abs(x.y2 - x.y1) >= 96); return [e.x1, Math.min(e.y1, e.y2)]; });
+    await p.click('#tools [data-id=valve]');
+    const t1 = await toScreen(p, tube[0], tube[1] + 16), t2 = await toScreen(p, tube[0], tube[1] + 64);
+    await p.mouse.move(...t1); await p.mouse.down(); await p.mouse.move(...t2, { steps: 4 }); await p.mouse.up(); await p.waitForTimeout(100);
+    ok(await count('pipe') === n1[0] + 1 && await count('valve') === n1[1] + 1 && await loose() === l0, 'a valve drawn on a tube is inserted into it');
+    await p.focus('#cv'); await p.keyboard.press('Control+z'); await p.waitForTimeout(100);
+    ok(await drawn() === d0, 'one Ctrl+Z removes the valve and joins the tube again');
+    await p.keyboard.press('Escape'); await p.keyboard.press('Escape');
+    if (run0 === 'Stop') await p.click('#b-run');
+
     // compare variants: total time first, “Use” in view, choices kept
     const rows = await sweep(p, 'Dry pump', 'S', '5, 20', 'cycle');
     ok(rows[0][1] === 'Cycle time [s]', 'the total cycle time is the first result column');
@@ -489,10 +521,10 @@ const KV = {
     await p.keyboard.press('Enter');
     ok(await p.$eval('#dlg', d => d.open), 'Enter opens the full edit dialog');
     await p.keyboard.press('Escape');
-    const n0 = await p.evaluate(() => vacsim.sim.elements.length);
+    const pipes = () => p.evaluate(() => vacsim.sim.elements.filter(e => e.t === 'pipe').length), n0 = await pipes(); // it may lie on a connection and split it
     await p.keyboard.press('Escape'); await p.keyboard.press('p'); await p.focus('#cv');
     for (const k of ['ArrowUp', 'ArrowUp', 'ArrowUp', 'ArrowUp', 'ArrowUp', 'ArrowUp', 'Enter', 'ArrowRight', 'ArrowRight', 'ArrowRight', 'Enter']) await p.keyboard.press(k);
-    ok(await p.evaluate(() => vacsim.sim.elements.length) === n0 + 1 && /placed/.test(await p.textContent('#sr')), 'a pipe can be placed with the keyboard alone');
+    ok(await pipes() === n0 + 1 && /placed/.test(await p.textContent('#sr')), 'a pipe can be placed with the keyboard alone');
 
     // steady state: Kv valve, then a centrifugal pump against it (operating point from the curves)
     await importCircuit(p, KV);
