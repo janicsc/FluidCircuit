@@ -191,17 +191,21 @@
   }
   // undo steps hold the parts and the substance with its settings
   const medium = () => ({ sub: sim.sub, sel: sim.sel, custom: sim.custom, Tamb: sim.Tamb });
-  const undoState = () => `{"m":${JSON.stringify(medium())},"els":${serialize(sim.elements)}}`;
-  function snapshot() { undoStack.push(undoState()); if (undoStack.length > 100) undoStack.shift(); redoStack = []; }
+  // whole: the step replaces the circuit (example, file, New), so cycle, notes, scope curves and project name belong to it
+  const undoState = whole => `{"m":${JSON.stringify(medium())},"els":${serialize(sim.elements)}` +
+    (whole ? `,"doc":${JSON.stringify({ cycle: sim.cycle || null, notes, project: curProject, traces: scope.traces.map(t => t.id) })}` : '') + '}';
+  function snapshot(whole) { undoStack.push(undoState(whole)); if (undoStack.length > 100) undoStack.shift(); redoStack = []; }
   function undo() {
     if (!undoStack.length) return;
-    redoStack.push(undoState());
-    restore(undoStack.pop());
+    const step = undoStack.pop();
+    redoStack.push(undoState(!!JSON.parse(step).doc));
+    restore(step);
   }
   function redo() {
     if (!redoStack.length) return;
-    undoStack.push(undoState());
-    restore(redoStack.pop());
+    const step = redoStack.pop();
+    undoStack.push(undoState(!!JSON.parse(step).doc));
+    restore(step);
   }
   function restore(json) {
     const o = JSON.parse(json), els = o.els, ids = new Set([...selection].map(e => e.id));
@@ -209,6 +213,13 @@
     sim.elements = els; hover = null;
     selection = new Set(els.filter(e => ids.has(e.id))); // undo keeps what was selected
     changed(); syncMedium();
+    if (!o.doc) return;
+    sim.cycle = o.doc.cycle; crun = null; renderCycle();
+    notes = o.doc.notes; $('#notes').textContent = notes;
+    curProject = o.doc.project;
+    scope.traces = [];
+    for (const id of o.doc.traces) { const e = els.find(x => x.id === id); if (e) toggleTrace(e); }
+    sim.reset(); clearScope(); fit();
   }
   function changed() {
     sim.rebuild(true); dirty = true;
@@ -1033,6 +1044,7 @@
         if (msg) return;
         v = empty ? null : fromUi(p, v);
       }
+      if (commit) inp.defaultValue = inp.value; // applied: Ctrl+Z now undoes the change, not the typing
       if (e[p.k] === v) return;
       if (commit) snapshot();
       if (e.part && !e.part.endsWith('(modified)') && p.k !== 'open' && p.k !== 'on') e.part += ' (modified)';
@@ -1118,11 +1130,20 @@
       : `Drag on the grid to place: ${pr.label}${TYPES[pr.t].n === 1 ? ' (start at the connection point)' : TYPES[pr.t].pump ? ' (from inlet to outlet)' : ''} · Esc to stop`;
   }
 
+  // a part that lies on a tube or connection becomes part of it
+  function insert(e) {
+    const els = VAC.insertPart(sim.elements, e, () => nextId++);
+    if (els) sim.elements = els;
+    return !!els;
+  }
+
   function placeDrawn(d) {
     if (d.x1 === d.x2 && d.y1 === d.y2) return null;
     snapshot();
     const e = newElement(presetById(mode), d.x1, d.y1, d.x2, d.y2);
     sim.elements.push(e);
+    if (insert(e)) toast(`${elName(e)} inserted into the line`, ['Undo', undo]);
+    selection = new Set([e]); // its values are in the inspector at once
     changed();
     if (e.t === 'gauge' && !isLiq()) toggleTrace(e);
     return e;
@@ -1163,8 +1184,9 @@
       const list = ordered(), cur = selection.size === 1 ? [...selection][0] : null;
       if (arrows[k] && ev.shiftKey && selection.size) {
         snapshot();
-        for (const e of selection) { e.x1 += arrows[k][0] * GRID; e.x2 += arrows[k][0] * GRID; e.y1 += arrows[k][1] * GRID; e.y2 += arrows[k][1] * GRID; }
-        changed(); say('Moved');
+        const mv = new VAC.PartMove(sim.elements, [...selection], () => nextId++), ok = mv.to(arrows[k][0] * GRID, arrows[k][1] * GRID, sim.net);
+        sim.elements = mv.done();
+        changed(); say(ok ? 'Moved' : 'No room: the ends of a part would be connected with each other');
       } else if (arrows[k] && list.length) {
         const i = list.indexOf(cur), nx = list[(i + (k === 'ArrowRight' || k === 'ArrowDown' ? 1 : -1) + list.length + (i < 0 ? 1 : 0)) % list.length];
         selection = new Set([nx]); say(describe(nx) + ` (${list.indexOf(nx) + 1} of ${list.length})`);
@@ -1191,8 +1213,8 @@
         drag = { kind: 'post', e, which, snap0, moved: false };
       } else {
         if (!selection.has(e)) { if (!ev.shiftKey) selection.clear(); selection.add(e); }
-        const group = [...selection];
-        drag = { kind: 'move', w0: w, group, orig: group.map(x => [x.x1, x.y1, x.x2, x.y2]), snap0, moved: false, click: e };
+        const alone = ev.ctrlKey || ev.metaKey; // Ctrl: without the lines
+        drag = { kind: 'move', w0: w, mv: new VAC.PartMove(sim.elements, [...selection], () => nextId++, alone), at: '0,0', snap0, moved: false, click: e };
       }
       return;
     }
@@ -1221,8 +1243,10 @@
     }
     if (drag.kind === 'move') {
       const dx = snap(w.x - drag.w0.x), dy = snap(w.y - drag.w0.y);
-      drag.group.forEach((e, i) => { const o = drag.orig[i]; e.x1 = o[0] + dx; e.y1 = o[1] + dy; e.x2 = o[2] + dx; e.y2 = o[3] + dy; });
-      if (dx || dy) { if (!drag.moved) drag.moved = true; changed(); }
+      if (drag.at === dx + ',' + dy) return;
+      drag.at = dx + ',' + dy;
+      drag.mv.to(dx, dy, sim.net); sim.elements = drag.mv.elements;
+      drag.moved = true; changed();
     }
   });
   cv.addEventListener('pointerup', ev => {
@@ -1238,7 +1262,15 @@
       return;
     }
     if (d.kind === 'post' || d.kind === 'move') {
-      if (d.moved) { undoStack.push(d.snap0); redoStack = []; return; }
+      if (d.moved) {
+        undoStack.push(d.snap0); redoStack = [];
+        if (d.kind === 'move') {
+          sim.elements = d.mv.done();
+          if (!d.mv.attached && selection.size === 1 && insert(d.click)) toast(`${elName(d.click)} inserted into the line`, ['Undo', undo]);
+          changed();
+        }
+        return;
+      }
       if (d.kind === 'move' && canToggle(d.click) && ev.detail < 2 && !ev.shiftKey && !ev.ctrlKey && !ev.metaKey) { // Shift/Ctrl-click: select only
         toggle(d.click);
       }
@@ -1341,9 +1373,17 @@
   }
 
   document.addEventListener('keydown', ev => {
-    if (ev.target.closest('input,select,textarea,dialog')) return;
     const k = ev.key;
     const mod = ev.ctrlKey || ev.metaKey;
+    if (mod && k.toLowerCase() === 's') ev.preventDefault(); // never the browser's “Save page”
+    if (ev.target.closest('dialog')) return;
+    if (mod && k.toLowerCase() === 's') { if (document.activeElement) document.activeElement.blur(); openProjects(true); return; }
+    const field = ev.target.closest('input,select,textarea');
+    if (field) { // lists, switches and applied values: undo the change in the circuit; while typing: the browser undoes the typing
+      const typing = field.matches('textarea,input:not([type=checkbox],[type=range])') && field.value !== field.defaultValue;
+      if (typing || !mod || !['z', 'y'].includes(k.toLowerCase())) return;
+      cv.focus({ preventScroll: true });
+    }
     if (mod && k.toLowerCase() === 'z') { ev.preventDefault(); ev.shiftKey ? redo() : undo(); return; }
     if (mod && k.toLowerCase() === 'y') { ev.preventDefault(); redo(); return; }
     if (mod && k.toLowerCase() === 'a') { ev.preventDefault(); selection = new Set(sim.elements); return; }
@@ -1353,7 +1393,7 @@
     if (mod && k.toLowerCase() === 'o') { ev.preventDefault(); openFile(); return; }
     if (mod) return;
     if (k === 'Delete' || k === 'Backspace') { deleteEls(selection.size ? [...selection] : hover ? [hover] : []); return; }
-    if (k === 'Escape') { setMode('select'); selection.clear(); closeMenus(); return; }
+    if (k === 'Escape') { if (mode === 'select') selection.clear(); setMode('select'); closeMenus(); return; } // first stop placing, then deselect
     if (k === ' ') { ev.preventDefault(); setRunning(!running); return; }
     const pr = PRESETS.find(p => p.key === k.toLowerCase());
     if (pr) { if (pr.id === 'lib') openLibrary(); else setMode(pr.id); }
@@ -1429,14 +1469,9 @@
   function hideToast() { if (toastEl.matches(':hover') || toastEl.contains(document.activeElement)) { toastT = setTimeout(hideToast, 1500); return; } toastEl.classList.remove('show'); }
   function newEmpty() {
     if (!sim.elements.length) return;
-    const prev = { cycle: sim.cycle, notes, traces: scope.traces.map(t => t.id) };
-    snapshot(); load([]); scope.traces = []; notes = ''; $('#notes').textContent = '';
+    snapshot(true); load([]); scope.traces = []; notes = ''; $('#notes').textContent = ''; curProject = '';
     sim.cycle = { steps: [] }; crun = null; renderCycle(); sim.reset(); clearScope();
-    toast('Circuit cleared', ['Undo', () => {
-      undo(); sim.cycle = prev.cycle; notes = prev.notes; $('#notes').textContent = notes; renderCycle();
-      for (const id of prev.traces) { const e = sim.elements.find(x => x.id === id); if (e) toggleTrace(e); }
-      sim.reset(); fit();
-    }]);
+    toast('Circuit cleared', ['Undo', undo]);
   }
 
   // ---- Parts library ------------------------------------------------------------------------
@@ -1557,10 +1592,10 @@
   // returns what had to be replaced or left out
   function importCircuit(file) {
     const { doc: o, fixed } = VAC.cleanCircuit(file), els = o.elements;
-    snapshot();
+    snapshot(true);
     setMedium(o, els);
     load(els, true); notes = o.notes; $('#notes').textContent = notes;
-    if (o.project) curProject = o.project;
+    curProject = o.project || '';
     sim.cycle = o.cycle; crun = null; renderCycle();
     scope.traces = [];
     const tr = o.traces || sim.elements.filter(e => (isLiq() ? ['lpart', 'ltemp'] : ['gauge']).includes(e.t)).map(e => e.id);
@@ -1678,13 +1713,13 @@
 <p><b>Layout</b> – left to right as you work: <b>parts</b> (left) · <b>circuit</b> (centre) · <b>inspector</b> with the values of the selected part (right). Simulation controls sit in the top bar; the scope and the cycle &amp; analysis tools are below the circuit.</p>
 <ul>
 <li><b>Place</b>: pick a part in the list on the left (type in “Find a part…” to filter, or use the Parts library for datasheet parts) – or press its key, then drag on the grid. Pumps are drawn from inlet to outlet. One-terminal parts (chamber, gauge, atmosphere…) start at their connection point.</li>
-<li><b>Connect</b>: ends that meet on the same grid point are joined. Red rings mark unconnected (blanked-off) ends.</li>
+<li><b>Connect</b>: ends that meet on the same grid point are joined. Red rings mark unconnected (blanked-off) ends. A part moved with the mouse or Shift+arrows takes its lines along; Ctrl-drag moves it without them, and dragging one end detaches only that end. A valve, pump or fitting dropped on a tube or connection is inserted into it; the total tube length stays the same.</li>
 <li><b>Operate</b>: click a valve to open/close it, click a pump to switch it (Shift-click selects without switching; every switch can be undone). Double-click to edit values. Right-click for more (show in scope, reverse pump…).</li>
 <li><b>Colours</b>: red = atmosphere, through yellow and green, to blue/violet = ultra-high vacuum. Yellow dots show gas flow; their speed grows with log(throughput).</li>
 <li><b>Keyboard only</b>: Tab to the circuit, arrow keys select elements, Enter edits, O switches a valve or pump, Shift+arrows move, Delete removes. With a component picked (or its key pressed): arrows move a cursor, Enter sets the start, Enter again places it.</li>
 <li><b>Values</b>: select a part to see its live values and change its parameters in the inspector on the right (applied with Enter); hover a part for a quick look; double-click for the full dialog with the parts library and, for pumps, the pump curve with the operating point.</li>
 <li><b>Steady state…</b> computes final pressures, flows and temperatures and the pump operating points with everything switched as now. <b>Keep as reference</b> (scope) keeps the curves dashed to compare the next run. <b>File › Projects</b> stores named versions of the circuit.</li>
-<li>Undo Ctrl+Z, redo Ctrl+Y, copy/paste Ctrl+C/V, delete Del, run/stop Space, pan with Alt- or middle-drag, zoom with the wheel.</li>
+<li>Save as project Ctrl+S, undo Ctrl+Z, redo Ctrl+Y, copy/paste Ctrl+C/V, delete Del, run/stop Space, pan with Alt- or middle-drag, zoom with the wheel.</li>
 <li><b>Cycle and variants</b>: Edit cycle… scripts valve and pump switching with wait conditions; Run cycle measures the step times. Compare variants… repeats the cycle (or the steady state) for a list of tube diameters, pump speeds, Kv values …; File › Results table exports the live values as CSV.</li>
 <li><b>Design report</b>: File › Download PDF report writes circuit, cycle times with a pressure curve, steady state, warnings and all input values to a PDF. The circuit is embedded in the PDF: File › Open file… (Ctrl+O) or dropping the PDF on the circuit continues from it.</li>
 <li><b>Share</b>: File › Share link… puts the whole circuit into a link. Opening a link keeps your own circuit under File › Projects.</li>
@@ -1731,7 +1766,7 @@
   }
   menu('#m-file', [
     ['New (empty)', newEmpty],
-    ['Projects…', () => openProjects()],
+    ['Projects…', () => openProjects(), 'Ctrl+S'],
     ['Open file…', openFile, 'Ctrl+O'],
     ['Download PDF report', () => pdfReport()],
     ['Results table…', () => openResults()],
@@ -1827,7 +1862,7 @@
   function syncMedium() {
     const liq = isLiq(), u = SUBSTANCES[sim.sub];
     $('#sub').value = sim.sub;
-    $('#tamb').value = sim.Tamb; $('#tamb').setAttribute('aria-invalid', 'false');
+    $('#tamb').value = $('#tamb').defaultValue = sim.Tamb; $('#tamb').setAttribute('aria-invalid', 'false');
     $('#sel-row').hidden = !(u.sat && u.d.Tc > sim.Tamb);
     $('#sel').value = sim.sel;
     $('#custom').hidden = !u.custom;
@@ -2202,11 +2237,14 @@
     }, 30);
   }
 
+  let lastSweep = null; // choices of the last run, offered again
   function openSweep() {
     const cand = sim.elements.filter(e => !e._off && TYPES[e.t].params.some(numeric));
     if (!cand.length) { showText('Compare variants', '<p class="desc">Add elements to the circuit first.</p>'); return; }
     const hasCycle = !!(sim.cycle && sim.cycle.steps && sim.cycle.steps.length);
     const st = { id: (selection.size === 1 && cand.includes([...selection][0]) ? [...selection][0] : cand[0]).id, key: null, vals: '', same: true, mode: hasCycle ? 'cycle' : 'steady', rows: [], cols: [], col: 0 };
+    const last = lastSweep, le = last && last.domain === sim.domain && cand.find(e => e.id === last.id && e.t === last.t);
+    if (le && (selection.size !== 1 || selection.has(le))) Object.assign(st, { id: last.id, key: last.key, vals: last.vals, same: last.same, mode: hasCycle ? last.mode : 'steady' });
     let running = false;
     dlg.className = 'wide';
     const el = () => sim.elements.find(e => e.id === st.id);
@@ -2238,7 +2276,7 @@
       const p = nparams(el()).find(q => q.k === st.key);
       return `<canvas id="v-ch" aria-label="Result chart"></canvas>
         <label class="d">Chart: <select id="v-col">${st.cols.map((c, i) => `<option value="${i}" ${i === st.col ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select></label>
-        <div class="vt"><table><tr><th>${esc(p.label)}${unitOf(p) ? ' [' + esc(unitOf(p)) + ']' : ''}</th>${st.cols.map(c => `<th>${esc(c)}</th>`).join('')}<th></th></tr>
+        <div class="vt use"><table><tr><th>${esc(p.label)}${unitOf(p) ? ' [' + esc(unitOf(p)) + ']' : ''}</th>${st.cols.map(c => `<th>${esc(c)}</th>`).join('')}<th></th></tr>
         ${st.rows.map((r, i) => `<tr><td>${r.x}</td>${st.cols.map(c => `<td>${r.err && r.m[c] == null ? '' : fmtCell(r.m[c])}</td>`).join('')}<td>${r.err ? `<span class="w">⚠ ${esc(r.err)}</span>` : ''}<button type="button" data-use="${i}" class="sm">Use</button></td></tr>`).join('')}</table></div>`;
     };
     const fmtCell = v => (v == null || !isFinite(v) ? '—' : Math.abs(v) >= 1e4 || (Math.abs(v) < 1e-2 && v !== 0) ? v.toExponential(3) : +v.toPrecision(4) + '');
@@ -2274,6 +2312,7 @@
       const xs = parseValues(st.vals);
       if (!xs.length) { dlg.querySelector('#v-vals').setAttribute('aria-invalid', 'true'); dlg.querySelector('#v-err').hidden = false; dlg.querySelector('#v-vals').focus(); return; }
       running = true; st.rows = []; st.cols = [];
+      lastSweep = { id: st.id, t: el().t, domain: sim.domain, key: st.key, vals: st.vals, same: st.same, mode: st.mode };
       const base = docNow();
       let i = 0;
       const one = () => {
@@ -2293,8 +2332,8 @@
           }
         } catch (ex) { err = ex.message; }
         for (const k of Object.keys(m)) if (!st.cols.includes(k)) st.cols.push(k);
-        if (st.mode === 'cycle' && st.cols.includes('Cycle time [s]')) { st.cols = st.cols.filter(c => c !== 'Cycle time [s]').concat('Cycle time [s]'); }
-        st.col = Math.max(0, st.cols.length - 1);
+        if (st.mode === 'cycle' && st.cols.includes('Cycle time [s]')) { st.cols = ['Cycle time [s]', ...st.cols.filter(c => c !== 'Cycle time [s]')]; }
+        st.col = st.mode === 'cycle' ? 0 : Math.max(0, st.cols.length - 1); // cycle: the total time
         if (st.mode === 'steady') { const pref = st.cols.findIndex(c => /°C|l\/min/.test(c)); if (pref >= 0) st.col = pref; }
         st.rows.push({ x, m, err });
         i++;
@@ -2502,8 +2541,11 @@
   }
 
   function loadExample(ex) {
-    snapshot();
+    const own = sim.elements.length && !isStored();
+    snapshot(true);
+    curProject = ''; // saving must not overwrite the project that was open
     toastEl.classList.remove('show'); // e.g. “Undo” of the circuit that is replaced now
+    if (own) toast('Example opened instead of your circuit', ['Undo', undo]);
     Object.assign(sim, { sub: ex.sub || 'air', sel: 'auto', custom: null, Tamb: ex.Tamb == null ? 20 : ex.Tamb });
     load(JSON.parse(JSON.stringify(ex.els)));
     sim.reset();
@@ -2578,7 +2620,8 @@
   try { projects = JSON.parse(localStorage.getItem(PROJ_KEY) || '[]').filter(x => x && x.name && x.state).flatMap(newProject); } catch (_) { projects = []; }
   let curProject = '';
   const saveProjects = () => { try { localStorage.setItem(PROJ_KEY, JSON.stringify(projects)); return true; } catch (_) { return false; } };
-  function openProjects() {
+  // quick: opened with Ctrl+S, closes after saving
+  function openProjects(quick) {
     dlg.className = 'wide';
     const draw = () => {
       const list = projects.map((x, i) => `<div class="it"><button type="button" data-open="${i}"><span>${esc(x.name)}</span><small>saved ${esc(new Date(x.at).toLocaleString())}</small></button><button type="button" class="del" data-del="${i}" aria-label="Delete ${esc(x.name)}" title="Delete">×</button></div>`).join('');
@@ -2596,7 +2639,7 @@
         const i = projects.findIndex(x => x.name === name), entry = { name, at: Date.now(), state: fullState() };
         if (i >= 0) projects[i] = entry; else projects.unshift(entry);
         if (!saveProjects()) { er.textContent = 'Could not save – browser storage is full or blocked'; er.hidden = false; return; }
-        curProject = name; draw(); toast(i >= 0 ? `Project “${name}” updated` : `Project “${name}” saved`);
+        curProject = name; if (quick) dlg.close(); else draw(); toast(i >= 0 ? `Project “${name}” updated` : `Project “${name}” saved`);
       };
       dlg.querySelector('#pj-s').onclick = doSave;
       inp.addEventListener('keydown', ev => { if (ev.key === 'Enter') { ev.preventDefault(); doSave(); } });
@@ -2614,6 +2657,7 @@
     draw();
     if (!dlg.open) dlg.showModal();
     dlg.querySelector('#pj-n').focus();
+    if (quick) dlg.querySelector('#pj-n').select();
   }
 
   function restoreSaved() {
