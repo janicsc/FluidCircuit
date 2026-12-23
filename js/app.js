@@ -260,7 +260,7 @@
     sim.elements = els; hover = null;
     selection = new Set(els.filter(e => ids.has(e.id))); // undo keeps what was selected
     const text = o.doc || o.old;
-    if (text) { notes = text.notes; $('#notes').textContent = notes; sim.cycle = text.cycle; crun = null; renderCycle(); }
+    if (text) { notes = text.notes; $('#notes').textContent = notes; sim.cycle = text.cycle; dropCycle(); renderCycle(); }
     changed(); syncMedium();
     if (!o.doc) return;
     curProject = o.doc.project;
@@ -286,7 +286,7 @@
     if (!noNotes && !noCycle) return null;
     const old = { notes, cycle: sim.cycle };
     if (noNotes) { notes = ''; $('#notes').textContent = ''; }
-    if (noCycle) { sim.cycle = { steps: [] }; crun = null; renderCycle(); }
+    if (noCycle) { sim.cycle = { steps: [] }; dropCycle(); renderCycle(); }
     return old;
   }
   function changed() {
@@ -808,7 +808,7 @@
       return;
     }
     const T = TYPES[e.t], a = Math.abs(Q);
-    if (a < (isLiq() ? 1e-6 : 1e-11)) return;
+    if (a < (isLiq() ? 1e-6 : gaugeUnit() ? 1e-5 : 1e-11)) return;
     const v = Math.sign(Q) * (isLiq() ? clamp((Math.log10(a * 60) + 3) * 22, 4, 150) : clamp((Math.log10(a) + 11) * 11, 4, 150));
     if (running) e._ph = (e._ph || 0) + v * realDt;
     const g = geom(e), L = g.L, h = bodyHalf(e);
@@ -989,9 +989,9 @@
     c.setTransform(DPR, 0, 0, DPR, 0, 0);
     c.fillStyle = C.screen; c.fillRect(0, 0, SW, SH);
     const units = [...new Set(scope.traces.map(t => t.unit).filter(Boolean))].slice(0, 2);
-    const L = 64, R = units.length > 1 ? 64 : 12, Tp = 8, B = 20, pw = SW - L - R, ph = SH - Tp - B;
+    const L = 64, R = units.length > 1 ? 64 : 12, above = SH > 130 ? 18 * (scope.rows || 0) : 0, Tp = 8 + above, B = 20, /* the names stand above the curves if there is room */ pw = SW - L - R, ph = SH - Tp - B;
     if (pw < 40 || ph < 30) return;
-    const tmax = Math.max(sim.t, 1, ...scope.refs.map(r => r.t[r.t.length - 1] || 0));
+    const tmax = Math.max(sim.t, crun && crun.done && !running ? 0.02 : 1, ...scope.refs.map(r => r.t[r.t.length - 1] || 0));
     const axes = units.map(u => axisFor(u, scope.traces.concat(scope.refs).filter(t => t.unit === u)));
     if (!axes.length) axes.push(axisFor(isLiq() ? '°C' : 'mbar', []));
     const tmin = scope.logT ? Math.max(Math.min(...scope.traces.map(t => t.t.find(x => x > 0) || 1), 1), 1e-2) : 0;
@@ -1078,7 +1078,7 @@
     c.restore();
     // legend
     c.textAlign = 'left'; c.textBaseline = 'middle'; c.font = '600 13px "Sofia Sans Semi Condensed", sans-serif';
-    let lx = L + 8, ly = Tp + 4;
+    let lx = L + 8, ly = above ? 3 : Tp + 4, rows = scope.traces.length ? 1 : 0;
     for (const tr of scope.traces) {
       const e = sim.elements.find(x => x.id === tr.id);
       if (!e) continue;
@@ -1090,13 +1090,14 @@
       }
       const str = `${elName(e)}: ${fmtUnit(v, tr.unit || 'mbar')}`;
       const w = c.measureText(str).width;
-      if (lx + w + 22 > L + pw && lx > L + 8) { lx = L + 8; ly += 18; }
+      if (lx + w + 22 > L + pw && lx > L + 8) { lx = L + 8; ly += 18; rows++; }
       c.fillStyle = C.screen + 'cc'; c.fillRect(lx - 4, ly, w + 22, 16);
       c.fillStyle = traceCol(tr); c.fillRect(lx, ly + 5, 10, 6);
       c.fillText(str, lx + 14, ly + 8);
       lx += w + 30;
       if (scope.hx != null) { c.fillStyle = C.label; c.textAlign = 'right'; c.fillText('t = ' + fmtTime(tt), L + pw - 6, Tp + ph - 10); c.textAlign = 'left'; }
     }
+    scope.rows = Math.min(rows, 3); // for the next picture
     if (scope.refs.length) {
       c.font = '12px "Sofia Sans Semi Condensed", sans-serif'; c.textAlign = 'right'; c.fillStyle = C.axis;
       c.fillText('dashed: ' + scope.refLabel, L + pw - 6, Tp + ph - 10);
@@ -1170,7 +1171,7 @@
         if (sim.two && T.two) rows.push(['Mass flow', VAC.fmtG(e._m || 0)]); else if (T.flow) rows.push(['Flow', fmtLmin(Q)]);
       } else {
         rows.push(['Pressure', fmtBarG(pa)], ['Temperature', fmtT(tOf(e))]);
-        if (e.t === 'gauge') rows.push(['Reading', T.read(e, pa, sim.ctx).txt]);
+        if (e.t === 'gauge' && T.read(e, pa, sim.ctx).txt !== fmtBarG(pa)) rows.push(['Reading', T.read(e, pa, sim.ctx).txt]);
         if (e.t === 'source' && sim.net) {
           const net = netFlow(sim, e);
           rows.push([net >= 0 ? 'Supplied flow' : 'Returned flow', sim.two ? VAC.fmtG(Math.abs(net)) : fmtLmin(Math.abs(net))]);
@@ -1720,7 +1721,7 @@
     snapshot();
     if (!sim.timerRunning()) sim.startTimer();
     if (e.t === 'needle') e.open = e.open > 0 ? 0 : 10; else e[k] = !e[k];
-    changed();
+    changed(); resume();
   }
   function deleteEls(list) {
     if (!list.length) return;
@@ -1904,7 +1905,7 @@
   function newEmpty() {
     if (!sim.elements.length) { fit(); setMode('select'); return; }
     snapshot(true); load([]); sim.Tamb = 20; scope.traces = []; notes = ''; $('#notes').textContent = ''; curProject = '';
-    sim.cycle = { steps: [] }; crun = null; renderCycle(); sim.reset(); clearScope(); syncMedium(); showPressUnit();
+    sim.cycle = { steps: [] }; dropCycle(); renderCycle(); sim.reset(); clearScope(); syncMedium(); showPressUnit();
     exampleSpeed(); fit(); setMode('select'); // the examples by field show again
     toast('Circuit cleared', ['Undo', undo]);
   }
@@ -2036,7 +2037,7 @@
     setMedium(o, els);
     load(els, true); notes = o.notes; $('#notes').textContent = notes;
     curProject = o.project || '';
-    sim.cycle = o.cycle; crun = null; renderCycle();
+    sim.cycle = o.cycle; dropCycle(); renderCycle();
     scope.traces = [];
     const tr = o.traces || sim.elements.filter(e => (isLiq() ? ['lpart', 'ltemp'] : ['gauge']).includes(e.t)).map(e => e.id);
     for (const id of tr) { const e = sim.elements.find(x => x.id === id); if (e) toggleTrace(e); }
@@ -2303,9 +2304,9 @@
   });
 
   // side panel
-  function setRunning(r) { running = r; $('#b-run').textContent = r ? 'Stop' : 'Run'; $('#b-run').classList.toggle('primary', r); }
+  function setRunning(r) { running = r; cyclePause = false; $('#b-run').textContent = r ? 'Stop' : 'Run'; $('#b-run').classList.toggle('primary', r); }
   $('#b-run').addEventListener('click', () => setRunning(!running));
-  $('#b-reset').addEventListener('click', () => { sim.reset(); clearScope(); });
+  $('#b-reset').addEventListener('click', () => { sim.reset(); clearScope(); resume(); });
   const speedEl = $('#speed');
   function showSpeed() {
     const s = 10 ** speedExp;
@@ -2385,7 +2386,7 @@
     PRESETS = presetsNow();
     for (const t of scope.traces) { const e = sim.elements.find(x => x.id === t.id); if (e) t.unit = traceUnit(e); }
     scope.refs = []; $('#s-ref').hidden = true;
-    clearScope(); crun = null;
+    clearScope(); dropCycle();
     buildDrawUI(); syncMedium(); renderCycle();
     const e = editFor;
     if (e) { editFor = null; const box = $('#info-edit'); if (box.contains(document.activeElement)) document.activeElement.blur(); box.innerHTML = ''; updateInfo(); } // fields change their units
@@ -2446,7 +2447,9 @@
   $('#z-fit').addEventListener('click', fit);
 
   // ---- Cycle sequencer (UI) -------------------------------------------------------------------
-  let crun = null;
+  let crun = null, cyclePause = false; // paused by the end of a cycle, not by the user
+  const resume = () => { if (cyclePause) setRunning(true); };
+  const dropCycle = () => { crun = null; resume(); };
   const sensorUnit = e => { const s = VAC.sensorOf(e, sim); return s ? s.unit : ''; };
   // target of a cycle step in the unit its sensor has now
   const stepTarget = (u, e) => { const v = VAC.targetOf(u, sensorUnit(e)); return typeof v === 'number' ? +v.toPrecision(10) : v; };
@@ -2458,12 +2461,19 @@
   // why a step of a cycle was stopped, with the value its sensor had then
   const failText = r => r.fail + (r.at ? ` (${fmtUnit(r.at.v, r.at.unit)} at the end)` : '');
   const fmtDur = s => (s < 120 ? s.toFixed(s < 10 ? 2 : 1) + ' s' : fmtTime(s));
+  // valves open and close, valves with a coil and pumps are switched on and off
+  const swWord = (e, on) => (e && VAC.isValve(e) ? (on ? 'open' : 'closed') : on ? 'on' : 'off');
   function startCycle() {
     if (!sim.cycle || !sim.cycle.steps || !sim.cycle.steps.length) { openCycle(); return; }
     sim.reset(); clearScope();
     crun = new VAC.CycleRun(sim, sim.cycle);
     crun.start();
     setRunning(true); renderCycle();
+  }
+  // the clock stops at the end of the cycle, so that its curves fill the scope
+  function cycleEnd() {
+    crun.shown = true; sampleScope(true); setRunning(false); cyclePause = true; renderCycle();
+    toast(crun.failed ? 'The cycle has stopped, the simulation is paused' : 'Cycle finished, the simulation is paused', ['Go on', () => setRunning(true)]);
   }
   function stopCycle() { crun = null; renderCycle(); }
   function renderCycle() {
@@ -2506,7 +2516,7 @@
         return `<div class="step" data-i="${i}">
           <div class="sh"><b>${i + 1}</b><input type="text" class="s-name" value="${esc(st.name || '')}" placeholder="Step name" aria-label="Step ${i + 1} name">
             <button type="button" data-a="up" title="Move up" aria-label="Move up">↑</button><button type="button" data-a="down" title="Move down" aria-label="Move down">↓</button><button type="button" data-a="del" title="Delete step" aria-label="Delete step">×</button></div>
-          ${(st.set || []).map((a, j) => `<div class="set" data-j="${j}">Switch <select class="a-el">${opt(sw, a.id)}</select><select class="a-on"><option value="1" ${a.on ? 'selected' : ''}>open / on</option><option value="0" ${a.on ? '' : 'selected'}>close / off</option></select><button type="button" data-a="rmset" aria-label="Remove">×</button></div>`).join('')}
+          ${(st.set || []).map((a, j) => `<div class="set" data-j="${j}">Switch <select class="a-el">${opt(sw, a.id)}</select><select class="a-on" aria-label="Position"><option value="1" ${a.on ? 'selected' : ''}>${swWord(sw.find(e => e.id === a.id), true)}</option><option value="0" ${a.on ? '' : 'selected'}>${swWord(sw.find(e => e.id === a.id), false)}</option></select><button type="button" data-a="rmset" aria-label="Remove">×</button></div>`).join('')}
           ${sw.length ? '<button type="button" data-a="addset" class="sm">+ switch a valve / pump</button>' : ''}
           <div class="until">then wait until
             <select class="u-kind"><option value="time" ${u.kind === 'time' ? 'selected' : ''}>time has passed</option>${sens.length ? `<option value="value" ${u.kind === 'value' ? 'selected' : ''}>a sensor reaches</option>` : ''}</select>
@@ -2526,7 +2536,7 @@
       const st = cyc.steps[+stEl.dataset.i], u = st.until;
       const a = t.closest('.set') ? st.set[+t.closest('.set').dataset.j] : null;
       if (t.classList.contains('s-name')) st.name = t.value;
-      else if (t.classList.contains('a-el')) a.id = +t.value;
+      else if (t.classList.contains('a-el')) { a.id = +t.value; if (ev.type === 'change') draw(); }
       else if (t.classList.contains('a-on')) a.on = t.value === '1';
       else if (t.classList.contains('u-s')) u.s = Math.max(0, num(t, 's') ?? u.s);
       else if (t.classList.contains('u-v')) { const su = sensorUnit(sens.find(e => e.id === u.id)), v = num(t, shownUnit(su)); if (v != null) u.v = su === 'mbar' ? +VAC.fromPress(v).toPrecision(8) : v; }
@@ -2907,7 +2917,7 @@
   }
   function stepText(st) {
     const byId = id => sim.elements.find(x => x.id === id);
-    const sw = (st.set || []).map(a => { const e = byId(a.id); return e ? elLabel(e) + (a.on ? ' open / on' : ' close / off') : ''; }).filter(Boolean).join('; ');
+    const sw = (st.set || []).map(a => { const e = byId(a.id); return e ? elLabel(e) + ' ' + swWord(e, a.on) : ''; }).filter(Boolean).join('; ');
     const u = st.until || { kind: 'time', s: 0 };
     let w;
     if (u.kind === 'value') { const e = byId(u.id); w = (e ? elLabel(e) : '?') + (u.op === '<' ? ' ≤ ' : ' ≥ ') + (e ? shown(stepTarget(u, e), sensorUnit(e)) : u.v) + ' ' + (e ? shownUnit(sensorUnit(e)) : ''); }
@@ -2935,10 +2945,13 @@
     return { url: o.toDataURL('image/jpeg', 0.92), w: o.width, h: o.height };
   }
   // print-friendly chart of the sensor values over a calculated cycle, step boundaries marked
-  function cycleChart(rec, res) {
-    const units = [...new Set(rec.s.map(x => x.s.unit))];
-    const unit = units.includes('mbar') ? 'mbar' : units.includes('°C') ? '°C' : units[0];
-    const ser = rec.s.filter(x => x.s.unit === unit).slice(0, 8), log = unit === 'mbar' && !gaugeUnit();
+  function cycleCharts(rec, res) { // one for each unit: of the curves in the scope, otherwise of the pressures or temperatures
+    const chosen = rec.s.filter(x => scope.traces.some(t => t.id === x.id)), units = [...new Set((chosen.length ? chosen : rec.s).map(x => x.s.unit))];
+    const list = chosen.length ? units.slice(0, 3) : [units.includes('mbar') ? 'mbar' : units.includes('°C') ? '°C' : units[0]];
+    return list.map(u => cycleChart(rec, res, u, (chosen.length ? chosen : rec.s).filter(x => x.s.unit === u).slice(0, 8))).filter(Boolean);
+  }
+  function cycleChart(rec, res, unit, ser) {
+    const log = unit === 'mbar' && !gaugeUnit();
     const N = rec.t.length, step = Math.max(1, Math.ceil(N / 900)), idx = [];
     for (let i = 0; i < N; i += step) idx.push(i);
     if (idx[idx.length - 1] !== N - 1) idx.push(N - 1);
@@ -2955,13 +2968,13 @@
     const t0 = rec.t[0], t1 = rec.t[N - 1];
     const X = t => L + (t - t0) / (t1 - t0 || 1) * (W - L - Rm), Yd = v => H - B - (fd(v) - y0) / (y1 - y0) * (H - T - B), Y = v => Yd(d(v)); // Yd: value in the unit shown
     g.font = '22px Helvetica, Arial, sans-serif'; g.lineWidth = 1.5; g.strokeStyle = '#dfe3e8'; g.fillStyle = '#444';
-    const yt = []; if (log) { const st = Math.max(1, Math.ceil((y1 - y0) / 8)); for (let d = y0; d <= y1; d += st) yt.push(10 ** d); } else { const st = niceStep(y1 - y0, 6); for (let v = Math.ceil(y0 / st) * st; v <= y1 + 1e-9; v += st) yt.push(+v.toPrecision(6)); }
+    let yst = 1; const yt = []; if (log) { const st = Math.max(1, Math.ceil((y1 - y0) / 8)); for (let d = y0; d <= y1; d += st) yt.push(10 ** d); } else { const st = yst = niceStep(y1 - y0, 6); for (let v = Math.ceil(y0 / st) * st; v <= y1 + 1e-9; v += st) yt.push(+v.toPrecision(6)); }
     g.textAlign = 'right';
-    for (const v of yt) { g.beginPath(); g.moveTo(L, Yd(v)); g.lineTo(W - Rm, Yd(v)); g.stroke(); g.fillText(log ? '10' + sup(Math.round(Math.log10(v))) : fmtNum(v), L - 10, Yd(v) + 8); }
+    for (const v of yt) { g.beginPath(); g.moveTo(L, Yd(v)); g.lineTo(W - Rm, Yd(v)); g.stroke(); g.fillText(log ? '10' + sup(Math.round(Math.log10(v))) : tickText(v, yst), L - 10, Yd(v) + 8); }
     const xs = niceStep(t1 - t0, 8); g.textAlign = 'center';
     for (let t = Math.ceil(t0 / xs) * xs; t <= t1 + 1e-9; t += xs) { g.beginPath(); g.moveTo(X(t), T); g.lineTo(X(t), H - B); g.stroke(); g.fillText(fmtNum(+t.toPrecision(6)), X(t), H - B + 30); }
     g.fillText('time [s]', (L + W - Rm) / 2, H - 14);
-    g.save(); g.translate(30, (T + H - B) / 2); g.rotate(-Math.PI / 2); g.fillText(shownUnit(unit), 0, 0); g.restore();
+    g.save(); g.translate(30, (T + H - B) / 2); g.rotate(-Math.PI / 2); g.fillText(unit === 'bar' ? 'bar(g)' : shownUnit(unit), 0, 0); g.restore();
     // step boundaries
     g.strokeStyle = '#9aa4b1'; g.setLineDash([8, 6]); g.fillStyle = '#5b6573'; g.textAlign = 'left';
     res.forEach((r, i) => { const x = X(r.start); g.beginPath(); g.moveTo(x, T); g.lineTo(x, H - B); g.stroke(); g.fillText(String(i + 1), x + 6, T + 24); });
@@ -2972,7 +2985,7 @@
     // legend
     let lx = L; g.font = 'bold 22px Helvetica, Arial, sans-serif'; g.textAlign = 'left';
     ser.forEach((x, k) => { const e = sim.elements.find(y => y.id === x.id), nm = e ? elLabel(e) : '#' + x.id; g.fillStyle = COL[k]; g.fillRect(lx, 26, 28, 6); g.fillStyle = '#222'; g.fillText(nm, lx + 36, 36); lx += 36 + g.measureText(nm).width + 34; });
-    return { url: c.toDataURL('image/jpeg', 0.92), w: W, h: H, title: (unit === 'mbar' ? 'Pressure' : unit === '°C' ? 'Temperature' : 'Sensor values') + ' over the cycle (step numbers at the dashed lines)' };
+    return { url: c.toDataURL('image/jpeg', 0.92), w: W, h: H, title: (unit === 'mbar' ? 'Pressure' : unit === '°C' ? 'Temperature' : unit === 'mm' ? 'Position' : unit === 'bar' ? 'Pressure' : unit === 'l/min' || unit === 'sl/min' ? 'Flow' : 'Sensor values') + ' over the cycle (step numbers at the dashed lines)' };
   }
   function buildReport() {
     const R = new VACPDF.Report(), when = new Date(), liq = isLiq();
@@ -2993,12 +3006,14 @@
     R.h2('Results');
     const doc = docNow();
     if (sim.cycle && sim.cycle.steps && sim.cycle.steps.length) {
-      const rec = { t: [], s: null, last: -1 };
+      let rec = { t: [], s: null, last: -1, gap: 0 };
       const onStep = (S) => {
+        if (S.t < rec.last) rec = { t: [], s: null, last: -1, gap: 0 }; // calculated again with finer steps
         if (!rec.s) rec.s = S.elements.filter(e => e.t !== 'source').map(e => ({ id: e.id, s: VAC.sensorOf(e, S), v: [] })).filter(x => x.s);
-        if (S.t - rec.last < 0.05) return;
+        if (S.t - rec.last < rec.gap) return;
         rec.last = S.t; rec.t.push(S.t);
         for (const x of rec.s) x.v.push(x.s.get(S));
+        if (rec.t.length > 3000) { rec.gap = 2 * (rec.t[2999] - rec.t[0]) / 2999; const half = (_, i) => i % 2 === 0; rec.t = rec.t.filter(half); for (const x of rec.s) x.v = x.v.filter(half); }
       };
       let r = null; try { r = VAC.runCycle(doc, { onStep }); } catch (ex) { R.para('Cycle could not be calculated: ' + ex.message, { color: '#b3261e' }); }
       R.h3('Cycle');
@@ -3008,8 +3023,7 @@
           return { cells: [`${i + 1}. ${st.name || 'Step'}`, sw, w, res ? (res.fail ? '(!) ' + failText(res) + ' after ' : '') + fmtDur(res.dur) : 'not reached'], color: res && res.fail ? '#b3261e' : undefined }; });
         rows.push({ cells: [r.failed ? 'Stopped' : 'Cycle time', '', '', fmtDur(r.total)], bold: true, color: r.failed ? '#b3261e' : undefined });
         R.table([{ label: 'Step', w: 0.2 }, { label: 'Switches', w: 0.33 }, { label: 'Waits for', w: 0.31 }, { label: 'Duration', w: 0.16, align: 'right' }], rows);
-        const img = rec.s && rec.s.length && rec.t.length > 1 ? cycleChart(rec, r.res) : null;
-        if (img) { R.h3(img.title); R.image(img.url, img.w, img.h, 260); }
+        if (rec.s && rec.s.length && rec.t.length > 1) for (const img of cycleCharts(rec, r.res)) { R.need(230); R.h3(img.title); R.image(img.url, img.w, img.h, 200); }
       }
     }
     let ss = null; try { ss = VAC.steadyState(doc); } catch (ex) { R.para('Steady state could not be calculated: ' + ex.message, { color: '#b3261e' }); }
@@ -3067,7 +3081,7 @@
     for (const nm of ex.scope || []) { const e = sim.elements.find(x => x.name === nm); if (e) toggleTrace(e); }
     clearScope();
     notes = ex.name + ' — ' + ex.notes; $('#notes').textContent = notes;
-    sim.cycle = ex.cycle ? VAC.cycleFromNames(ex.cycle, sim.elements) : { steps: [] }; crun = null; renderCycle();
+    sim.cycle = ex.cycle ? VAC.cycleFromNames(ex.cycle, sim.elements) : { steps: [] }; dropCycle(); renderCycle();
     syncMedium();
     setMode('select');
     fit();
@@ -3093,7 +3107,7 @@
     notes = d.notes; $('#notes').textContent = notes;
     if (dropStale()) dirty = true; // saved before they were removed with the parts
     clearScope(); fit();
-    crun = null; renderCycle(); syncMedium(); undoStack = []; redoStack = [];
+    dropCycle(); renderCycle(); syncMedium(); undoStack = []; redoStack = [];
     if (fixed.length) toast(`${fixed.length} invalid value${fixed.length > 1 ? 's' : ''} of the saved circuit replaced or left out: ${fixed.slice(0, 3).join(', ')}${fixed.length > 3 ? ' …' : ''}`);
   }
   // Two-circuit state (v1, v2) → [the active circuit, the other one if it holds own work]
@@ -3259,9 +3273,9 @@
       const n = crun && !crun.done ? Math.min(400, Math.max(8, Math.ceil(simDt / (isLiq() ? 0.2 : 0.05)))) : 8; // finer steps while a cycle is measured
       if (sim.two) { // large implicit steps; if the computer is too slow the clock runs slower instead of blocking the page
         const m = Math.min(crun && !crun.done ? 40 : 3, Math.max(1, Math.ceil(simDt / 2))), t0 = performance.now();
-        for (let i = 0; i < m && performance.now() - t0 < 40; i++) { sim.step(simDt / m); if (crun) crun.tick(); }
-      } else for (let i = 0; i < n; i++) { sim.step(simDt / n); if (crun) crun.tick(); }
-      sampleScope();
+        for (let i = 0; i < m && performance.now() - t0 < 40; i++) { sim.step(simDt / m); if (crun && !crun.done) { crun.tick(); if (crun.done) break; } }
+      } else for (let i = 0; i < n; i++) { sim.step(simDt / n); if (crun && !crun.done) { crun.tick(); if (crun.done) break; } }
+      if (crun && crun.done && !crun.shown) cycleEnd(); else sampleScope();
     }
     $('#clock').textContent = 't = ' + fmtTime(sim.t);
     render(realDt);

@@ -193,7 +193,7 @@ TYPES.lpump = {
   label(e) { const c = flowCurve(e); return c ? `Q(p) ≤ ${fmtNum(c.max)} l/min` : e.kind === 'positive' ? `${fmtNum(e.Qset)} l/min` : `${fmtNum(e.H0)} m · ${fmtNum(e.Qmax)} l/min`; },
   info(e, pin, pout, Q, ctx) {
     const fl = fluidOf(ctx), rise = pout - pin;
-    return [['State', !e.on ? 'off' : e.kind === 'positive' && !e.curve && rise > e.prelief ? 'running, its own relief valve is open' : 'running'], ['Pressure rise', fmtBar(rise)], ['Head', fix(rise * 1e5 / (fl.rho * 9.81), 1) + ' m'],
+    return [['State', !e.on ? 'off' : e.kind === 'positive' && !e.curve && rise > e.prelief ? 'running, its own relief valve is open' : 'running'], ['Pressure rise', fmtBar(rise)], ...(e.kind === 'positive' ? [] : [['Head', fix(rise * 1e5 / (fl.rho * 9.81), 1) + ' m']]) as Rows,
       ['Suction head available (NPSH)', ((pin + 1.01325 - (fl.pv || 0)) * 1e5 / (fl.rho * 9.81)).toFixed(1) + ' m (compare with the pump’s NPSHr)'],
       ['Hydraulic power', fmtW(Q > 1e-9 ? Math.max(0, rise * 1e5 * Q * 1e-3) : 0)]];
   },

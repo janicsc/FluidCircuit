@@ -405,6 +405,9 @@ const KV = {
     await p.waitForFunction(() => /Cycle time/.test(document.querySelector('#c-res').textContent), null, { timeout: 60000 });
     const live = await p.evaluate(() => { const t = document.querySelector('#c-res tr.tot td+td').textContent; return parseFloat(t) * (/min/.test(t) ? 60 : 1); });
     ok(near(live, ref, 0.03), `pump-down and vent cycle run live ${live} s vs headless ${ref.toFixed(1)} s (±3 %)`);
+    const t1 = await p.evaluate(() => vacsim.sim.t); await p.waitForTimeout(300);
+    ok(await p.textContent('#b-run') === 'Run' && await p.evaluate(() => vacsim.sim.t) === t1 && /Cycle finished/.test(await p.textContent('#toast')), 'the clock stops at the end of the cycle');
+    await p.click('#toast-a'); await p.waitForTimeout(300); ok(await p.evaluate(() => vacsim.sim.t) > t1, 'and goes on with one click');
     // results report
     await menuItem(p, 'File', 'Results table');
     const [dl] = await Promise.all([p.waitForEvent('download'), p.click('#r-csv')]);
