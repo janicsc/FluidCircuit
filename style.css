@@ -37,7 +37,10 @@ small.hint{display:block;grid-column:1/-1;color:var(--dim);font-size:13px;line-h
 
 /* ---- Top bar ---- */
 #bar{display:flex;align-items:center;gap:16px;padding:var(--gap) var(--gap) 0 14px}
-.brand{margin:0;font-weight:750;font-size:20px;letter-spacing:-.01em;white-space:nowrap;flex:none}
+.brand{margin:0;font:600 20px/1 Oxanium,"Sofia Sans Semi Condensed",sans-serif;white-space:nowrap;flex:none;display:flex;align-items:center;gap:7px}
+/* logo: a pump in a line, and a play button */
+.brand svg{width:28px;height:28px;flex:none;fill:none;stroke:currentColor;stroke-width:7}
+.brand .play{fill:var(--acc-t);stroke:none}
 #menus{display:flex;flex:none}
 #menus>.menu>button{background:none;border-color:transparent;padding:5px 10px}
 #menus>.menu>button:hover,#menus>.menu.open>button{background:var(--plate)}
@@ -240,16 +243,17 @@ dialog .ogl select{width:auto}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
 
 /* ---- Small windows ---- */
-@media(max-width:1340px){
+@media(max-width:1435px){
   #bar{gap:10px}
   #medium label,#run .spd{font-size:0;gap:0}
   #medium select{width:132px}
   #run .spd input{width:64px;margin-right:6px}
   #speed-v{font-size:14px;min-width:86px}
 }
-@media(max-width:1200px){
+@media(max-width:1240px){
   #bar{gap:4px;padding-left:10px}
-  .brand{font-size:18px}
+  .brand{font-size:17px;gap:5px}
+  .brand svg{width:24px;height:24px}
   #menus>.menu>button{padding:5px 7px}
   #medium{gap:6px}
   #medium select{width:112px}
