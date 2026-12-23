@@ -286,7 +286,7 @@ const KV = {
     ok(gasIds.includes('turbo') && gasIds.includes('chamber') && !gasIds.includes('lpump'), 'gas: vacuum pumps and chamber offered, liquid pumps not');
     await p.selectOption('#sub', 'water'); await p.waitForTimeout(200);
     const liqIds = await ids();
-    ok(await p.textContent('#state') === 'liquid' && liqIds.includes('lpump') && !liqIds.includes('turbo') && ['pipe', 'valve', 'cvalve', 'fitting', 'gauge'].every(x => gasIds.includes(x) && liqIds.includes(x)), 'water is recognised as liquid; tubes, valves, fittings and gauges are offered for both, pumps change');
+    ok(await p.textContent('#state') === 'liquid' && liqIds.includes('lpump') && !liqIds.includes('turbo') && ['pipe', 'valve', 'cvalve', 'fitting', 'gauge', 'lflow'].every(x => gasIds.includes(x) && liqIds.includes(x)), 'water is recognised as liquid; tubes, valves, fittings, gauges and flow meters are offered for both, pumps change');
     ok(await off() === 'chamber,gauge,rotary', 'parts that only work with gases stay in the circuit but are left out (' + await off() + ')');
     ok(/3 parts that only work with a gas/.test(await p.textContent('#toast-m')), 'a message says so and offers Undo');
     await p.click('#toast-a'); await p.waitForTimeout(200);
@@ -329,6 +329,35 @@ const KV = {
     await p.context().close();
   }
 
+  // 4b-1. Flow meter in a gas circuit: meter, inspector, scope, steady state, file with a cycle waiting for the flow
+  {
+    const p = await fresh(browser);
+    const LEAK = { v: 3, app: 'vacsim', sub: 'N2', elements: [
+      { id: 1, t: 'mfc', x1: 96, y1: 160, x2: 96, y2: 96, sccm: 2000, name: 'Inlet' },
+      { id: 2, t: 'lflow', x1: 96, y1: 160, x2: 224, y2: 160, name: 'Flow' },
+      { id: 3, t: 'chamber', x1: 224, y1: 160, x2: 224, y2: 64, V: 5, p0: 1, name: 'Chamber' },
+      { id: 4, t: 'rotary', x1: 224, y1: 160, x2: 352, y2: 160, S: 10, name: 'Pump' },
+      { id: 5, t: 'source', x1: 352, y1: 160, x2: 352, y2: 96, name: 'Outlet' }],
+      cycle: { steps: [{ name: 'Fill', set: [], until: { kind: 'value', id: 2, op: '>', v: 1.5, unit: 'sl/min' }, max: 60 }] } };
+    await importCircuit(p, LEAK);
+    ok(await p.inputValue('#sub') === 'N2', 'opening a file with another gas updates the substance in the top bar');
+    const flow = () => p.evaluate(() => { const r = [...document.querySelectorAll('#info tr')].find(r => r.cells[0].textContent === 'Flow'); return r ? r.cells[1].textContent : ''; });
+    await p.evaluate(() => { for (let i = 0; i < 50; i++) vacsim.sim.step(0.2); vacsim.select(vacsim.sim.elements[1]); }); await p.waitForTimeout(400);
+    ok(await flow() === '2.00 sl/min', `gas flow meter: 2000 sccm are shown as ${await flow()}`);
+    await p.click('#i-trace'); await p.waitForTimeout(300);
+    ok(await p.evaluate(() => { const t = vacsim.scope.traces.find(t => t.id === 2); return t && t.unit === 'sl/min'; }), 'gas flow meter: scope curve in sl/min');
+    await p.click('#c-ss'); await p.waitForSelector('#dlg h4');
+    ok(/Flow\s*2\.00 sl\/min/.test(await p.textContent('#dlg')), 'gas flow meter: listed in the steady state');
+    await p.click('#dlg menu button[value=ok]');
+    ok(await p.evaluate(() => vacsim.sim.cycle.steps[0].until.unit) === 'sl/min', 'a cycle step that waits for a gas flow keeps its unit');
+    await p.evaluate(() => { vacsim.sim.elements[0].sccm = 1e-4; for (let i = 0; i < 200; i++) vacsim.sim.step(0.5); }); await p.waitForTimeout(400);
+    ok(await flow() === '1.7·10⁻⁶ mbar·l/s', `gas flow meter: very small flows are shown as throughput (${await flow()})`);
+    await p.selectOption('#sub', 'eg30'); await p.waitForTimeout(300);
+    ok(await p.evaluate(() => !vacsim.sim.elements[1]._off && vacsim.scope.traces.find(t => t.id === 2).unit === 'l/min'), 'the same flow meter goes on in l/min when the substance is liquid');
+    ok(!p.errs.length, 'no console errors (gas flow meter) ' + p.errs.join(' | '));
+    await p.context().close();
+  }
+
   // 4b-2. Refrigerator: example, p–h diagram, steady state, drawing one from scratch ------------------------
   {
     const p = await fresh(browser);
@@ -366,7 +395,6 @@ const KV = {
     await p.waitForTimeout(3000);
     const own = await p.evaluate(() => { const g = t => vacsim.sim.elements.find(e => e.t === t); return [vacsim.sim.elements.length, vacsim.sim.net.nodes.length, vacsim.sim.t, g('evaporator') && g('evaporator')._r.q, g('compressor') && g('compressor')._m]; });
     ok(own[0] === 5 && own[1] === 4 && own[3] > 0 && own[4] > 0, 'five parts drawn with the mouse make a working refrigerator: ' + own.map(x => typeof x === 'number' ? +x.toPrecision(3) : x).join(', '));
-    if (process.env.SHOT) await p.screenshot({ path: process.env.SHOT });
     ok(!p.errs.length, 'no console errors (refrigerator) ' + p.errs.join(' | '));
     await p.context().close();
   }
