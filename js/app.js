@@ -30,35 +30,36 @@
   // ---- Presets (toolbar + Draw menu) ---------------------------------------
   // ph: offered only while the substance is gaseous / liquid; parts whose type fits one state only follow from TYPES[t].only
   // find: other names, for the search field and the tooltip
-  const VF = 'valve, angle or gate valve, ball valve, shut-off valve, datasheet valve, fitting, coupling, connector, elbow, bend, filter, silencer, muffler, throttle';
+  const VF = 'valve, angle or gate valve, ball valve, shut-off valve, datasheet valve, fitting, coupling, connector, elbow, bend, filter, silencer, muffler, throttle, switch, resistor, bypass, dryer';
   const ALL_PRESETS = [
     { id: 'select', label: 'Select', key: 'Escape' },
     { id: 'lib', label: 'Parts library…', key: 'y' },
     { g: 'Lines & valves' },
-    { id: 'wire', t: 'wire', label: 'Connection', key: 'w', q: 1, find: 'ideal line, wire, joint, tee' },
-    { id: 'pipe', t: 'pipe', label: 'Pipe / hose', key: 'p', q: 1, find: 'tube, tubing, line, bellows, duct' },
+    { id: 'wire', t: 'wire', label: 'Connection', key: 'w', q: 1, find: 'ideal line, wire, joint, tee, conductor, node, junction' },
+    { id: 'pipe', t: 'pipe', label: 'Pipe / hose', key: 'p', q: 1, find: 'tube, tubing, line, bellows, duct, resistor, inductor, cable' },
     // one block for everything that only resists the flow; the inspector offers bore or datasheet values and whether it can be switched
     { id: 'valve', t: 'valve', label: 'Valve / fitting', key: 'v', q: 1, ph: 'gas', find: VF },
     { id: 'valve', t: 'cvalve', label: 'Valve / fitting', key: 'v', q: 1, ph: 'liquid', find: VF, p: { spec: 'kv', Kv: 1.5 } },
     { id: 'valve3', t: 'valve3', label: '3/2 valve', key: 'x', find: 'three-way valve, changeover valve, solenoid valve, vent valve' },
     { id: 'valve4', t: 'valve4', label: '4/2, 5/2 valve', find: 'directional valve, four-way valve, five-way valve, spool valve, solenoid valve, cylinder valve, manifold' },
-    { id: 'check', t: 'check', label: 'Check valve', find: 'non-return valve, one-way valve' },
+    { id: 'check', t: 'check', label: 'Check valve', find: 'non-return valve, one-way valve, diode' },
     { id: 'regulator', t: 'regulator', label: 'Pressure regulator', find: 'reducing valve, pressure reducer, controller' },
     { id: 'relief', t: 'relief', label: 'Relief valve', find: 'safety valve, overpressure valve, overflow valve' },
-    { id: 'needle', t: 'needle', label: 'Needle valve', key: 'n', find: 'variable leak valve, dosing valve, throttle, flow control valve' },
-    { id: 'orifice', t: 'orifice', label: 'Orifice', key: 'o', find: 'aperture, nozzle, restrictor, throttle' },
+    { id: 'needle', t: 'needle', label: 'Needle valve', key: 'n', find: 'variable leak valve, dosing valve, throttle, flow control valve, proportional valve, servo valve, control valve, variable resistor, potentiometer, bypass' },
+    { id: 'orifice', t: 'orifice', label: 'Orifice', key: 'o', find: 'aperture, nozzle, restrictor, throttle, resistor, air gun, blow-off, spray nozzle, leak hole' },
     { g: 'Volumes & supplies' },
-    { id: 'chamber', t: 'chamber', label: 'Chamber', key: 'k', find: 'vessel, tank, volume, reservoir, receiver, accumulator, buffer' },
-    { id: 'atm', t: 'source', label: 'Atmosphere', key: 'a', ph: 'gas', find: 'ambient air, exhaust, outlet, open end' },
-    { id: 'bottle', t: 'source', label: 'Gas supply', ph: 'gas', find: 'compressed air, compressor, shop air, bottle, cylinder, constant pressure', p: { p: 1500, name: 'Gas supply' } },
-    { id: 'supply', t: 'source', label: 'Supply', key: 'a', ph: 'liquid', find: 'tap water, cooling water, chiller, constant pressure', p: { p: 5013, name: 'Supply' } },
-    { id: 'return', t: 'source', label: 'Return / open tank', ph: 'liquid', find: 'reservoir, expansion tank, drain, outlet', p: { name: 'Return' } },
+    { id: 'chamber', t: 'chamber', label: 'Chamber', key: 'k', find: 'vessel, tank, volume, reservoir, receiver, accumulator, buffer, capacitor, suction cup, vacuum gripper, expansion vessel, air spring, dryer' },
+    { id: 'atm', t: 'source', label: 'Atmosphere', key: 'a', ph: 'gas', find: 'ambient air, exhaust, outlet, open end, ground, earth, vent, silencer, muffler' },
+    { id: 'bottle', t: 'source', label: 'Gas supply', ph: 'gas', find: 'compressed air, compressor, shop air, bottle, cylinder, constant pressure, voltage source, battery', p: { p: 1500, name: 'Gas supply' } },
+    { id: 'supply', t: 'source', label: 'Supply', key: 'a', ph: 'liquid', find: 'tap water, cooling water, chiller, constant pressure, voltage source, battery, water mains', p: { p: 5013, name: 'Supply' } },
+    { id: 'return', t: 'source', label: 'Return / open tank', ph: 'liquid', find: 'reservoir, expansion tank, drain, outlet, ground, expansion vessel, accumulator, pressure of a closed loop', p: { name: 'Return' } },
     { id: 'leak', t: 'leak', label: 'Leak', key: 'l' },
-    { id: 'mfc', t: 'mfc', label: 'Gas inlet (MFC)', key: 'm' },
+    { id: 'mfc', t: 'mfc', label: 'Gas inlet (MFC)', key: 'm', find: 'current source, constant flow, dosing, mass flow controller' },
     { g: 'Pumps' },
-    { id: 'rotary', t: 'rotary', label: 'Backing pump', key: 'r', find: 'vacuum pump, roughing pump, fore pump, rotary vane, scroll, diaphragm or screw pump, ejector, suction' },
-    { id: 'lpump', t: 'lpump', label: 'Centrifugal pump', key: 'u', find: 'circulation pump, water pump', p: { H0: 10, Qmax: 20 } },
-    { id: 'lgear', t: 'lpump', label: 'Gear pump', find: 'positive displacement pump, metering pump, piston pump', p: { kind: 'positive', name: 'Gear pump' } },
+    { id: 'rotary', t: 'rotary', label: 'Backing pump', key: 'r', find: 'vacuum pump, roughing pump, fore pump, rotary vane, scroll, diaphragm or screw pump, ejector, suction, venturi, vacuum generator' },
+    { id: 'lpump', t: 'lpump', label: 'Centrifugal pump', key: 'u', find: 'circulation pump, water pump, voltage source', p: { H0: 10, Qmax: 20 } },
+    { id: 'lgear', t: 'lpump', label: 'Gear pump', find: 'positive displacement pump, metering pump, piston pump, current source, constant flow, hydraulic pump', p: { kind: 'positive', name: 'Gear pump' } },
+    { id: 'fan', t: 'fan', label: 'Fan', find: 'blower, ventilator, side channel blower, ventilation, duct, cabinet cooling, extraction, vacuum cleaner' },
     { g: 'High-vacuum pumps' },
     { id: 'roots', t: 'roots', label: 'Roots', key: 'b', find: 'blower, booster' },
     { id: 'turbo', t: 'turbo', label: 'Turbo', key: 't', find: 'turbomolecular pump' },
@@ -66,11 +67,11 @@
     { id: 'cryo', t: 'cryo', label: 'Cryo', key: 'c' },
     { id: 'ion', t: 'ion', label: 'Ion pump', key: 'i' },
     { g: 'Cooling' },
-    { id: 'lpart', t: 'lpart', label: 'Cooled part', key: 'k', q: 1, find: 'heat sink, cold plate, heat load, heater, heat source', p: { dch: 8 } },
-    { id: 'radiator', t: 'radiator', label: 'Radiator', find: 'heat exchanger, cooler, chiller, fan' },
+    { id: 'lpart', t: 'lpart', label: 'Cooled part', key: 'k', q: 1, find: 'heat sink, cold plate, heat load, heater, heat source, motor, drive, inverter, power electronics, brake, housing', p: { dch: 8 } },
+    { id: 'radiator', t: 'radiator', label: 'Radiator', find: 'heat exchanger, cooler, chiller, fan, blower, thermal resistance' },
     { g: 'Drives' },
     { id: 'speed', t: 'needle', label: 'Speed controller', find: 'one-way flow control valve, throttle check valve, exhaust throttle, meter-out', p: { back: true, amax: 5, open: 20, name: 'Speed controller' } },
-    { id: 'cyl', t: 'cyl', label: 'Cylinder', find: 'actuator, piston, ram, jack, linear drive, press, clamp, pneumatic, hydraulic' },
+    { id: 'cyl', t: 'cyl', label: 'Cylinder', find: 'actuator, piston, ram, jack, linear drive, press, clamp, pneumatic, hydraulic, motor, lift, gas spring' },
     { g: 'Refrigeration' },
     { id: 'compressor', t: 'compressor', label: 'Compressor' },
     { id: 'condenser', t: 'condenser', label: 'Condenser' },
@@ -78,11 +79,11 @@
     { id: 'evaporator', t: 'evaporator', label: 'Evaporator' },
     { id: 'receiver', t: 'receiver', label: 'Receiver / filling' },
     { g: 'Gauges & sensors' },
-    { id: 'gauge', t: 'gauge', label: 'Pressure gauge', key: 'g', find: 'manometer, pressure sensor, transmitter', p: { kind: 'mano' } },
+    { id: 'gauge', t: 'gauge', label: 'Pressure gauge', key: 'g', find: 'manometer, pressure sensor, transmitter, voltmeter, pressure switch', p: { kind: 'mano' } },
     // one entry for the gauges with a limited range; the inspector offers the kinds
     { id: 'pirani', t: 'gauge', label: 'Vacuum gauge', find: 'Pirani, capacitance diaphragm gauge, ion gauge, combi gauge, sensor', p: { kind: 'pirani' } },
-    { id: 'lflow', t: 'lflow', label: 'Flow meter', key: 'q', find: 'flow sensor' },
-    { id: 'ltemp', t: 'ltemp', label: 'Temperature sensor', key: 'h', find: 'thermometer, thermocouple' },
+    { id: 'lflow', t: 'lflow', label: 'Flow meter', key: 'q', find: 'flow sensor, ammeter, flow switch, rotameter' },
+    { id: 'ltemp', t: 'ltemp', label: 'Temperature sensor', key: 'h', find: 'thermometer, thermocouple, thermostat, temperature switch, Pt100' },
   ];
   const fits = (t, params) => !VAC.offReason(Object.assign({ t }, params), sim.domain, VAC.canPhase(sim.sub, sim.sel));
   function presetsNow() {
@@ -123,9 +124,11 @@
   // Unit for the pressures of gases (Options). Automatic: compressed-air circuits in bar above the atmosphere, others in mbar absolute
   const gaugeUnit = () => /\(g\)$/.test(VAC.pressUnit());
   try { opts.press = localStorage.getItem('vacsim.press') || 'auto'; } catch (_) { /* storage blocked */ }
+  const ventilated = () => !isLiq() && sim.elements.some(e => e.t === 'fan') && !sim.elements.some(e => TYPES[e.t].pump && e.t !== 'fan' && !e._off);
+  const autoUnit = () => (ventilated() ? 'Pa(g)' : compressed() ? 'bar(g)' : 'mbar');
   const compressed = () => !isLiq() && !sim.elements.some(e => TYPES[e.t].pump && !e._off) && sim.elements.some(e => (e.t === 'source' ? e.p : e.t === 'chamber' ? e.p0 : 0) > 2000);
   function syncPressUnit() { // true if it changed
-    const u = opts.press === 'auto' ? (compressed() ? 'bar(g)' : 'mbar') : opts.press;
+    const u = opts.press === 'auto' ? autoUnit() : opts.press;
     if (u === VAC.pressUnit()) return false;
     VAC.setPressUnit(u); return true;
   }
@@ -146,7 +149,7 @@
   function updateTRange() {
     if (!isLiq() && sim.net && gaugeUnit()) {
       const l = sim.net.nodes.filter(x => x.conn).map(x => x.p);
-      prange.lo = Math.min(PATM, ...l); prange.hi = Math.max(PATM + 100, ...l);
+      prange.lo = Math.min(PATM, ...l); prange.hi = Math.max(PATM + (VAC.pressUnit() === 'Pa(g)' ? 0.1 : 100), ...l);
     }
     if (!isLiq() || !sim.net) return;
     let lo = Infinity, hi = -Infinity;
@@ -187,7 +190,7 @@
 
   // ---- Element helpers -----------------------------------------------------
   // usual sizes for liquids and compressed air; the standard values of the parts are those of vacuum lines
-  const usual = t => (isLiq() ? { pipe: { dmm: 10 }, cyl: { dbore: 40, drod: 25, stroke: 300, load: 500, mass: 50 }, valve4: { Kv: 3 } } : gaugeUnit() ? { pipe: { dmm: 6 }, valve: { dmm: 6, lmm: 20 }, chamber: { V: 2 } } : {})[t];
+  const usual = t => (isLiq() ? { pipe: { dmm: 10 }, cyl: { dbore: 40, drod: 25, stroke: 300, load: 500, mass: 50 }, valve4: { Kv: 3 } } : VAC.pressUnit() === 'Pa(g)' ? { pipe: { dmm: 100, lm: 2 }, valve: { dmm: 100, lmm: 100 }, orifice: { dia: 50 }, chamber: { V: 200 } } : gaugeUnit() ? { pipe: { dmm: 6 }, valve: { dmm: 6, lmm: 20 }, chamber: { V: 2 }, leak: { QL: 0.1 } } : {})[t];
   function newElement(preset, x1, y1, x2, y2) {
     const T = TYPES[preset.t];
     const e = { id: nextId++, t: preset.t, x1, y1, x2, y2 };
@@ -355,7 +358,7 @@
       case 'orifice': return 4;
       case 'check': return 8;
       case 'regulator': case 'relief': return 12;
-      case 'rotary': case 'roots': case 'turbo': case 'diffusion': case 'lpump': case 'compressor': return 17;
+      case 'rotary': case 'roots': case 'turbo': case 'diffusion': case 'lpump': case 'compressor': case 'fan': return 17;
       case 'txv': return 11;
       case 'lflow': return 11;
       case 'lpart': case 'condenser': case 'evaporator': case 'radiator': return 30;
@@ -390,6 +393,9 @@
         break;
       case 'turbo':
         for (let k = 0; k < 5; k++) { cx.rotate(Math.PI * 2 / 5); cx.beginPath(); cx.moveTo(0, 0); cx.quadraticCurveTo(g * 0.6, -g * 0.3, g, 0); cx.stroke(); }
+        break;
+      case 'fan':
+        for (let k = 0; k < 3; k++) { cx.rotate(Math.PI * 2 / 3); cx.beginPath(); cx.moveTo(0, 0); cx.quadraticCurveTo(g * 0.2, -g * 0.9, g, -g * 0.25); cx.quadraticCurveTo(g * 0.7, g * 0.15, 0, 0); cx.fill(); }
         break;
       case 'diffusion':
         for (const s of [-1, 0, 1]) { cx.beginPath(); cx.moveTo(-g * 0.6, s * g * 0.6 + g * 0.2); cx.lineTo(0, s * g * 0.6 - g * 0.2); cx.lineTo(g * 0.6, s * g * 0.6 + g * 0.2); cx.stroke(); }
@@ -722,7 +728,7 @@
         circle(x, y, 9, BG, C.leak, 1.5);
         cx.strokeStyle = C.leak; cx.lineWidth = 1.5; cx.beginPath();
         cx.moveTo(x - 5, y + 2); cx.quadraticCurveTo(x - 2, y - 5, x, y); cx.quadraticCurveTo(x + 2, y + 5, x + 5, y - 2); cx.stroke();
-        if (opts.labels) text('leak ' + fmtNum(e.QL), x, y + 18, C.label);
+        if (opts.labels) text('leak ' + VAC.fmtQ(e.QL), x, y + 18, C.label);
         return;
       }
       if (e.t === 'mfc') {
@@ -746,7 +752,7 @@
       const parts = [];
       if (e.name) parts.push(e.name);
       else if (T.only === 'phase') parts.push(e.t === 'txv' ? 'Expansion valve' : T.name);
-      else if (T.pump) parts.push({ rotary: 'Backing pump', roots: 'Roots', turbo: 'Turbo', diffusion: 'Diffusion', lpump: e.kind === 'positive' ? 'Gear pump' : 'Pump' }[e.t]);
+      else if (T.pump) parts.push({ rotary: 'Backing pump', roots: 'Roots', turbo: 'Turbo', diffusion: 'Diffusion', fan: 'Fan', lpump: e.kind === 'positive' ? 'Gear pump' : 'Pump' }[e.t]);
       parts.push(offText(e) + labelOf(e));
       const col = e.warn ? C.warn : C.label;
       if (side) parts.forEach((s, i) => text(s, lx, ly + (i - (parts.length - 1) / 2) * 13, col, 'left'));
@@ -873,7 +879,7 @@
   const scope = { traces: [], refs: [], logT: false, last: -1, hx: null };
   const byMass = () => VAC.phase.massFlow(sim); // two-phase circuits: flow in g/s
   const flowText = e => (byMass() ? VAC.fmtG(e._m || 0) : isLiq() ? fmtLmin(e._Q || 0) : gasFlow(VAC.slmOf(e._Q || 0, sim.ctx)));
-  const gasFlow = v => VAC.fmtSlm(v, sim.ctx.gas && sim.ctx.gas.T);
+  const gasFlow = v => (VAC.pressUnit() === 'Pa(g)' ? fmtNum(v * 0.06) + ' m³/h' : VAC.fmtSlm(v, sim.ctx.gas && sim.ctx.gas.T)); // standard volume
   function traceUnit(e) {
     if (e.t === 'cyl') return 'mm';
     if (sim.two && TYPES[e.t].only === 'phase') return e.t === 'evaporator' ? '°C' : e.t === 'receiver' ? 'bar' : 'g/s';
@@ -893,7 +899,7 @@
     if (e.t === 'lflow' || e.t === 'lpump') return (e._Q || 0) * 60;
     return p;
   }
-  const fmtUnit = (v, u) => (u === '' ? '—' : (!isFinite(v) ? '—' : u === 'mbar' ? fmtP(v) : u === 'bar' ? fmtBarG(v) : u === '°C' ? fmtT(v) : u === 'W' ? VAC.fmtW(v) : u === 'sl/min' ? gasFlow(v) : (Math.abs(v) < 0.005 ? 0 : v).toFixed(Math.abs(v) >= 10 ? 1 : 2) + ' ' + u));
+  const fmtUnit = (v, u) => (u === '' ? '—' : (!isFinite(v) ? '—' : u === 'mbar' ? fmtP(v) : u === 'bar' ? fmtBarG(v) : u === '°C' ? fmtT(v) : u === 'W' ? VAC.fmtW(v) : u === 'sl/min' ? VAC.fmtSlm(v, sim.ctx.gas && sim.ctx.gas.T) : (Math.abs(v) < 0.005 ? 0 : v).toFixed(Math.abs(v) >= 10 ? 1 : 2) + ' ' + u));
   function toggleTrace(e) {
     const i = scope.traces.findIndex(t => t.id === e.id);
     if (i >= 0) scope.traces.splice(i, 1);
@@ -1379,6 +1385,7 @@
     [/flow meter belongs/, 'Draw the flow meter between two parts so that the flow passes through it, or drop it on a tube or connection. Pressure and temperature are measured beside the line.'],
     [/^not connected at/, 'Draw the circuit on from here. It also needs a supply or a tank, which sets the pressure.'],
     [/^no tank or supply/, 'Connect “Return / open tank” to one point, best at the pump inlet: like an expansion tank it sets the pressure of the loop.'],
+    [/^no flow through this part/, 'Open the valves and switch the pump on. Both ends must lead on: from a supply or pump, and back to a return, tank or the pump.'],
     [/would boil/, 'Raise the pressure (supply/return), reduce losses upstream of this point, or keep the liquid colder.'],
     [/would condense/, 'Lower the pressure or raise the temperature of the circuit; if the substance is meant to be liquid, set State to Automatic.'],
     [/^not calculated/, 'Choose another substance or replace this part; it works again as soon as the state fits.'],
@@ -1747,7 +1754,8 @@
   // Typed number, with or without a unit, in the unit of the field: "7 bar" in a field in mbar is 7000.
   // Returns { v } or { v: null, err }: a unit that does not fit is never ignored.
   const UNITS = { pa: ['p', 0.01], hpa: ['p', 1], mbar: ['p', 1], torr: ['p', 1.333224], mmhg: ['p', 1.333224], psi: ['p', 68.94757], kpa: ['p', 10], bar: ['p', 1000], mpa: ['p', 1e4], mm: ['l', 1], cm: ['l', 10], m: ['l', 1000],
-    mm2: ['A', 0.01], cm2: ['A', 1], m2: ['A', 1e4], ml: ['V', 0.001], l: ['V', 1], m3: ['V', 1000], s: ['t', 1], min: ['t', 60], h: ['t', 3600], 'l/min': ['S', 1 / 60], 'l/s': ['S', 1], 'm3/h': ['S', 1 / 3.6] };
+    mm2: ['A', 0.01], cm2: ['A', 1], m2: ['A', 1e4], ml: ['V', 0.001], l: ['V', 1], m3: ['V', 1000], s: ['t', 1], min: ['t', 60], h: ['t', 3600], 'l/min': ['S', 1 / 60], 'l/s': ['S', 1], 'm3/h': ['S', 1 / 3.6],
+    'mbar·l/s': ['Q', 1], 'mbarl/s': ['Q', 1], 'mbar*l/s': ['Q', 1], 'pa·m3/s': ['Q', 10], 'pam3/s': ['Q', 10], sccm: ['Q', PATM / 60000], 'ml/min': ['Q', PATM / 60000], 'cm3/min': ['Q', PATM / 60000], 'sl/min': ['Q', PATM / 60] };
   function unitParts(u) { // 'bar(g)' → bar, g
     const n = u.toLowerCase().replace(/\s/g, '').replace('²', '2').replace('³', '3'), m = n.match(/^(m?bar|[hkm]?pa|torr|mmhg|psi)\(?(g|a)?(?:auge|bs\.?)?\)?$/);
     return m ? { name: m[1], ref: m[2] } : { name: n };
@@ -1763,7 +1771,7 @@
     if (a.name === b.name && (a.ref || b.ref) === b.ref) return { v };
     if (!A || !B || A[0] !== B[0] || (a.ref === 'g' && !b.ref)) return { v: null, err: unit ? `Enter the value in ${unit}` : 'Enter a number without a unit' };
     const zero = ref => (ref === 'g' ? PATM : 0); // gauge pressures count from the atmosphere
-    return { v: +((v * A[1] + zero(a.ref || b.ref) - zero(b.ref)) / B[1]).toPrecision(12) };
+    return { v: +((v * A[1] + zero(a.ref || b.ref) - zero(b.ref)) / B[1]).toPrecision(7) };
   }
   const parseNum = (s, unit) => parseField(s, unit).v;
   const ZERO_OK = ['rough', 'lm', 'bend', 'open', 'p0', 'K', 'eps', 'Rc', 'hamb', 'P', 'target', 'pos', 'T0', 'T', 'p', 'QL', 'sccm', 'Qset', 'b', 'b2', 'tsw', 'pult'];
@@ -1819,7 +1827,7 @@
   function hideToast() { if (toastEl.matches(':hover') || toastEl.contains(document.activeElement)) { toastT = setTimeout(hideToast, 1500); return; } toastEl.classList.remove('show'); }
   function newEmpty() {
     if (!sim.elements.length) return;
-    snapshot(true); load([]); scope.traces = []; notes = ''; $('#notes').textContent = ''; curProject = '';
+    snapshot(true); load([]); sim.Tamb = 20; scope.traces = []; notes = ''; $('#notes').textContent = ''; curProject = '';
     sim.cycle = { steps: [] }; crun = null; renderCycle(); sim.reset(); clearScope();
     exampleSpeed();
     toast('Circuit cleared', ['Undo', undo]);
@@ -2065,8 +2073,9 @@
   const HELP = `<div class="help">
 <p><b>Substance</b> (top bar): choose what flows through the circuit – one substance per circuit. Pressure and temperature of the supplies and chambers decide whether it is calculated as a <b>gas</b> or a <b>liquid</b>; the state is shown next to the substance and the reason in the inspector. Gases show pressure in mbar absolute (including vacuum), liquids in bar gauge. Parts that do not fit the state, e.g. a turbo pump with water, stay in the circuit greyed out and are left out of the calculation. If a liquid reaches its boiling point, <b>evaporation and condensation</b> are calculated; hover over a point to see the vapour share. Water–glycol, Galden and own liquids have no phase change: there a warning appears instead.</p>
 <p><b>Pneumatics and hydraulics</b>: a double-acting <b>cylinder</b> is switched by a <b>4/2 or 5/2 valve</b> (P supply, A and B to the cylinder, R exhaust or tank), one with spring return by a 3/2 valve. Enter bore, stroke and load; select the cylinder to read force, speed and the time of the last stroke. A <b>speed controller</b> throttles the flow in one direction only. The examples show both kinds.</p>
+<p><b>Ventilation</b>: a <b>fan</b> needs two values from its datasheet, free flow and highest pressure. Pressures are then shown in Pa against the surroundings, flows in m³/h.</p>
 <p><b>Refrigerator</b>: choose a refrigerant (R134a, propane, CO₂) and connect compressor, condenser, receiver, expansion valve and evaporator to a closed circuit. The receiver holds the filling; Reset starts with the whole circuit at the temperature of the surroundings. The <b>p–h diagram</b> shows the cycle.</p>
-<p>Build a circuit like an electric one: <b>pressure</b> plays the role of voltage, <b>throughput</b> (pV flow, mbar·l/s) that of current, and <b>conductance</b> (l/s) that of electrical conductance – “Ohm's law of vacuum technology”, q = C·Δp. Chambers are capacitors (their volume stores gas), pumps are sinks or sources, the atmosphere is a fixed-pressure source.</p>
+<p>Build a circuit like an electric one: <b>pressure</b> plays the role of voltage, <b>throughput</b> (pV flow, mbar·l/s) that of current, and <b>conductance</b> (l/s) that of electrical conductance – “Ohm's law of vacuum technology”, q = C·Δp. In other words: tubes, valves and orifices are resistors, a chamber is a capacitor, a check valve a diode, a valve a switch, the atmosphere or an open tank the ground, a supply a voltage source, a gear pump a current source, a pressure gauge a voltmeter and a flow meter an ammeter. These words also work in “Find a part…”. Two differences: resistance mostly grows with the flow, and pressure has a zero (vacuum).</p>
 <p><b>Layout</b> – left to right as you work: <b>parts</b> (left) · <b>circuit</b> (centre) · <b>inspector</b> with the values of the selected part (right). Simulation controls sit in the top bar, the scope is below the circuit, and the cycle &amp; analysis tools are at the bottom right (click their title to fold them).</p>
 <p><b>More room</b>: the buttons at the top right of the circuit, or the keys <b>1</b> parts, <b>2</b> scope and <b>3</b> properties, hide and show the panels; <b>0</b> shows the drawing only. Drag the borders between the panels to resize them (keyboard: Tab to a border, arrow keys), double-click a border to reset it. In narrow windows panels fold away by themselves.</p>
 <ul>
@@ -2187,7 +2196,7 @@
   function optMenu() {
     const tick = (on, s) => (on ? '✓ ' : ' ') + s, lbl = (k, s) => tick(opts[k], s);
     const flipOpt = k => () => { opts[k] = !opts[k]; optMenu(); };
-    const units = Object.keys(VAC.PRESS_UNITS), auto = compressed() ? 'bar(g)' : 'mbar';
+    const units = Object.keys(VAC.PRESS_UNITS), auto = autoUnit();
     const press = [['auto', `Automatic (${auto})`], ...units.map(u => [u, u + (/\(g\)/.test(u) ? ' – above the atmosphere' : ' absolute')])];
     menu('#m-opt', [[tick(panels.shown('tools'), 'Show parts'), () => panels.toggle('tools'), '1'], [tick(panels.shown('scope'), 'Show scope'), () => panels.toggle('scope'), '2'],
       [tick(panels.shown('side'), 'Show properties'), () => panels.toggle('side'), '3'], [tick(panels.isOnly(), 'Drawing only'), panels.only, '0'], [tick(false, 'Reset panels'), panels.reset], '-',
@@ -2497,7 +2506,7 @@
     g.fillStyle = C.dot; for (const [x, y] of pts) { g.beginPath(); g.arc(X(x), Y(y), 3.5, 0, 7); g.fill(); }
   }
   // ---- Pump curves ------------------------------------------------------------------------------
-  const hasCurve = e => !e._off && TYPES[e.t].pump && TYPES[e.t].n === 2 && !!TYPES[e.t].flow;
+  const hasCurve = e => !e._off && TYPES[e.t].pump && e.t !== 'fan' && TYPES[e.t].n === 2 && !!TYPES[e.t].flow;
   function pumpCurve(c, e) {
     if (!c) return;
     const T = TYPES[e.t], ctx = sim.ctx, pts = [];

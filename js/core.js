@@ -17,7 +17,7 @@
   }
   var SUP = { "-": "⁻", 0: "⁰", 1: "¹", 2: "²", 3: "³", 4: "⁴", 5: "⁵", 6: "⁶", 7: "⁷", 8: "⁸", 9: "⁹" };
   var supNum = (s) => String(+s).split("").map((c) => SUP[c] || c).join("");
-  var PRESS_UNITS = { mbar: { f: 1, ref: 0 }, "bar(g)": { f: 1e3, ref: PATM }, Pa: { f: 0.01, ref: 0 }, Torr: { f: 1.333224, ref: 0 }, "psi(g)": { f: 68.94757, ref: PATM } };
+  var PRESS_UNITS = { mbar: { f: 1, ref: 0 }, "bar(g)": { f: 1e3, ref: PATM }, "Pa(g)": { f: 0.01, ref: PATM }, Pa: { f: 0.01, ref: 0 }, Torr: { f: 1.333224, ref: 0 }, "psi(g)": { f: 68.94757, ref: PATM } };
   var unit = "mbar";
   var pressUnit = () => unit;
   function setPressUnit(u2) {
@@ -28,6 +28,7 @@
   function fmtP(p) {
     if (unit === "bar(g)") return fmtBarG((p - PATM) / 1e3);
     const x = toPress(p);
+    if (unit === "Pa(g)") return fix(x, Math.abs(x) >= 10 || Math.abs(x) < 0.05 ? 0 : 1) + " Pa(g)";
     if (unit === "psi(g)") return fix(x, Math.abs(x) >= 100 ? 0 : 1) + " psi(g)";
     if (!(x > 0)) return "0 " + unit;
     if (x >= 0.1 && x < (unit === "Pa" ? 1e6 : 1e4)) return (x >= 10 ? x.toFixed(0) : x.toPrecision(2)) + " " + unit;
@@ -947,8 +948,8 @@
     name: "Leak",
     n: 1,
     key: "l",
-    params: [P("QL", "Leak rate (to atmosphere)", "mbar·l/s", 1e-6)],
-    desc: "Leak to atmosphere: Q = Q_L·(1 − p/1013 mbar).",
+    params: [P("QL", "Leak rate (to atmosphere)", "mbar·l/s", 1e-6, { hint: "At 1 bar pressure difference. From a pressure test: volume × pressure change ÷ time, e.g. 2 l × 10 mbar ÷ 60 s = 0.33 mbar·l/s. You can also type e.g. “20 ml/min”. For a hole of known size use an orifice." })],
+    desc: "Leak to or from the atmosphere, proportional to the pressure difference: Q = Q_L·(1 − p/1013 mbar).",
     flow(e, p) {
       return -e.QL * (1 - p / PATM);
     },
@@ -1561,6 +1562,7 @@
         ["Coolant in → out", fmtT(e._Tin) + " → " + fmtT(e._Tout)],
         ["h (channel)", fmtNum(ht.h) + " W/(m²·K)"],
         ["UA", fmtNum(e._UA || 0) + " W/K"],
+        ["Thermal resistance to coolant", e._UA ? fmtNum(1 / e._UA) + " K/W" : "—"],
         ["Time constant m·c/UA", e._UA ? fmtNum(e.m * (SOLIDS[e.mat] || SOLIDS.al).c / e._UA) + " s" : "—"]
       ].concat(tubeInfo2(Q, pa, pb, e.dch / 1e3, fl));
     }
@@ -1649,6 +1651,7 @@
         const pv = pvAt(bi), T = nodes[bi].T, tb = u2.sat ? tsat(sim.sub, bara(bi)) : NaN;
         w.push(!isFinite(pv) ? `above the critical temperature (${fmtNum(u2.d.Tc)} °C) there is no liquid – not calculated` : `would boil here: pressure ${fmtBar(Math.max(bara(bi), 0))} abs is below the vapour pressure ${fmtBar(pv)} abs at ${fmtT(T)}${isFinite(tb) ? ` (boils at ${fmtT(tb)})` : ""}; ${ends.loop(e) ? "evaporation is not calculated in a closed loop" : "no evaporation is calculated for this substance or state setting"}`);
       } else if (e.t === "lpump" && e.on && !free(e) && (bara(e._n[0]) - pvAt(e._n[0])) * 1e5 / (fl.rho * 9.81) < 2) w.push("NPSH available < 2 m – cavitation risk");
+      if (e.t === "lpart" && e.P > 0 && !(Math.abs(e._Q || 0) > 1e-7)) w.push("no flow through this part, so it keeps heating up");
       const cw = e.t === "lpump" && curveWarn(e, nodes[e._n[1]].p - nodes[e._n[0]].p, fl.rho);
       if (cw) w.push(cw);
       if (u2.sat && e._n.some((i) => nodes[i].T < u2.d.Tt)) w.push(`below the freezing point (${fmtNum(u2.d.Tt)} °C) – solid state is not calculated`);
@@ -2555,6 +2558,39 @@
       e._Qh = -r.q * 1e3;
     }
   };
+
+  // src/core/fan.ts
+  var EPS = 2e-3;
+  var volume = (e, pin, pout) => {
+    const rise = (pout - pin) * 100 / Math.max(e.pmax, 1e-6), r = e.on ? 1 - rise : -rise, q = (Math.sqrt(EPS * EPS + 4 * Math.abs(r)) - EPS) / 2;
+    return Math.sign(r) * q * e.Vmax / 3.6;
+  };
+  var fan = {
+    only: "gas",
+    name: "Fan / blower",
+    n: 2,
+    toggle: "on",
+    pump: true,
+    params: [P("Vmax", "Free flow (without back pressure)", "m³/h", 200), P("pmax", "Highest pressure (no flow)", "Pa", 300, { hint: "Both ends of the fan curve in the datasheet. In between the pressure falls with the square of the flow." }), P("on", "Running", "", true, { type: "bool" })],
+    desc: "Fan, ventilator or blower. Pressure rise Δp = p_max·(1 − (V/V_max)²). Switched off, the air can pass through it against the same resistance. Drawn from inlet to outlet.",
+    flow(e, pin, pout) {
+      const v = volume(e, pin, pout);
+      return v * (v > 0 ? pin : pout);
+    },
+    label: (e) => `${fmtNum(e.Vmax)} m³/h · ${fmtNum(e.pmax)} Pa`,
+    info(e, pin, pout, _, c) {
+      const v = volume(e, pin, pout), T = c.gas.T || 293.15, cp = c.gas.g / (c.gas.g - 1) * 8.314 / c.gas.M;
+      const heat = Math.abs(v) * (v > 0 ? pin : pout) / 10 / (8.314 * T) * c.gas.M * cp * 10;
+      return [
+        ["State", e.on ? "running" : "off"],
+        ["Flow", `${fmtNum(v * 3.6)} m³/h`],
+        ["Pressure rise", `${fix((pout - pin) * 100, 0)} Pa`],
+        ["Air power", fmtW(Math.max(0, (pout - pin) * v / 10))],
+        ["Heat carried off at +10 K", fmtW(heat)]
+      ];
+    }
+  };
+  TYPES.fan = fan;
 
   // src/core/cylinder.ts
   var ACT = {

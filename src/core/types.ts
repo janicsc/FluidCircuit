@@ -94,6 +94,7 @@ export interface El {
   tHit: number | null; pStart: number | null; warn: string; wait: string;
   // 3/2 valve: values of the path 2–3, position of the spool, the two paths as calculated parts
   no: string; tsw: number; cross: string; mirror: boolean; C2: number; b2: number; Kv2: number; Cv2: number; deq2: number;
+  /** fan: free flow m³/h, highest pressure Pa */ Vmax: number; pmax: number;
   // cylinder
   act: string; dbore: number; drod: number; stroke: number; spring: number; mass: number; fric: number; start: number;
   /** position m, speed m/s */ _x?: number; _v?: number; /** times of the last strokes, s */ _out?: number | null; _in?: number | null; _ts?: { from: number; t: number } | null;
