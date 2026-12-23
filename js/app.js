@@ -607,25 +607,24 @@
     }
   }
 
-  function drawDots(e, realDt) {
-    const T = TYPES[e.t];
-    if ((!T.flow && !T.two) || e.t === 'gauge') return;
-    const Q = e._Q || 0;
-    const a = Math.abs(Q);
+  // Q: flow from end 1 to end 2, or into a part with one connection
+  function drawDots(e, Q, realDt) {
+    const T = TYPES[e.t], a = Math.abs(Q);
     if (a < (isLiq() ? 1e-6 : 1e-11)) return;
     const v = Math.sign(Q) * (isLiq() ? clamp((Math.log10(a * 60) + 3) * 22, 4, 150) : clamp((Math.log10(a) + 11) * 11, 4, 150));
-    if (running) e._ph = ((e._ph || 0) + v * realDt) % 16;
-    const g = geom(e);
-    let L = g.L;
-    let skip0 = -1, skip1 = -1;
-    if (T.n === 1) L = Math.max(0, L - (e.t === 'chamber' ? 0 : 14));
-    else if (bodyHalf(e) > 4) { skip0 = L / 2 - bodyHalf(e) - 2; skip1 = L / 2 + bodyHalf(e) + 2; }
-    cx.fillStyle = C.dot;
-    let ph = e._ph || 0; if (ph < 0) ph += 16;
-    for (let s = ph; s < L; s += 16) {
-      if (s > skip0 && s < skip1) continue;
-      if (e.t === 'chamber' && s > L - 24) continue;
-      cx.fillRect(e.x1 + g.ux * s - 1.8, e.y1 + g.uy * s - 1.8, 3.6, 3.6);
+    if (running) e._ph = (e._ph || 0) + v * realDt;
+    const g = geom(e), L = g.L, h = bodyHalf(e);
+    // visible pieces of the line
+    const body = e.t === 'chamber' ? (Math.abs(g.ux) > Math.abs(g.uy) ? 42 : 24) : e.t === 'receiver' ? (Math.abs(g.ux) > Math.abs(g.uy) ? 13 : 22) : 14;
+    const pieces = T.n === 1 ? [[0, L - body]] : h > 4 ? [[0, L / 2 - h - 2], [L / 2 + h + 2, L]] : [[0, L]];
+    for (const [s0, s1] of pieces) {
+      const d = Math.min(16, s1 - s0); // closer together on a short piece, so that it always shows one
+      if (d < 2) continue;
+      for (let s = s0 + ((((e._ph || 0) - s0) % d) + d) % d; s < s1; s += d) {
+        const x = e.x1 + g.ux * s, y = e.y1 + g.uy * s;
+        if (C === DARK) { cx.fillStyle = BG; cx.fillRect(x - 2.8, y - 2.8, 5.6, 5.6); } // yellow lines (1–100 mbar) have the colour of the dots
+        cx.fillStyle = C.dot; cx.fillRect(x - 1.8, y - 1.8, 3.6, 3.6);
+      }
     }
   }
 
@@ -685,7 +684,7 @@
     // draw wires & pipes first, then bodies
     for (const e of els) if (e.t === 'wire' || e.t === 'pipe') drawElement(e);
     for (const e of els) if (e.t !== 'wire' && e.t !== 'pipe') drawElement(e);
-    if (opts.dots) for (const e of els) drawDots(e, realDt);
+    if (opts.dots) { const lines = VAC.lineFlows(sim); for (const e of els) drawDots(e, (lines.has(e) ? lines.get(e) : e._Q) || 0, realDt); }
     // posts
     const cnt = new Map();
     for (const e of els) {

@@ -1001,6 +1001,49 @@ const KV = {
     srv.close();
   }
 
+  // Moving dots on every line that carries flow, in every picture ----------------------------------------
+  for (const colorScheme of ['dark', 'light']) {
+    const p = await fresh(browser, { colorScheme });
+    // lines with flow but without a dot on the screen, collected over some pictures
+    const missing = () => p.evaluate(async () => {
+      const { sim, view } = vacsim, cv = document.querySelector('#cv'), out = new Set(); let lines = 0;
+      const rgb = matchMedia('(prefers-color-scheme: light)').matches ? [28, 37, 40] : [255, 210, 63];
+      const frame = () => new Promise(r => requestAnimationFrame(() => setTimeout(r)));
+      for (let k = 0; k < 8; k++) {
+        await frame();
+        const flows = VAC.lineFlows(sim), im = cv.getContext('2d').getImageData(0, 0, cv.width, cv.height), f = cv.width / cv.clientWidth * view.s;
+        for (const e of sim.elements) {
+          const q = Math.abs((flows.has(e) ? flows.get(e) : e._Q) || 0), L = Math.hypot(e.x2 - e.x1, e.y2 - e.y1);
+          if (e.t === 'gauge' || L < 48 || q < 1e-5) continue;
+          lines++;
+          let seen = false;
+          for (let s = 5; s <= L - 5 && !seen; s += 0.5) { // without the ends: connection points look like dots
+            const x = Math.round((e.x1 + (e.x2 - e.x1) * s / L) * f + view.ox * cv.width / cv.clientWidth), y = Math.round((e.y1 + (e.y2 - e.y1) * s / L) * f + view.oy * cv.height / cv.clientHeight), i = 4 * (y * im.width + x);
+            seen = rgb.every((c, j) => Math.abs(im.data[i + j] - c) < 3);
+          }
+          if (!seen) out.add(e.t + ' ' + (e.name || e.id));
+        }
+      }
+      return { lines, out: [...out] };
+    });
+    let lines = 0; const bad = [];
+    for (const [id, name] of await p.evaluate(() => VAC_EXAMPLES.map(e => [e.id, e.name]))) {
+      await menuItem(p, 'Examples', name);
+      await p.evaluate(() => { for (const e of vacsim.sim.elements) if (e.open === false) e.open = true; });
+      await p.waitForTimeout(250);
+      const m = await missing(); lines += m.lines; bad.push(...m.out.map(x => id + ': ' + x));
+    }
+    ok(lines > 500 && !bad.length, `${colorScheme}: dots on every line with flow in all examples${bad.length ? ' – missing: ' + bad.join(', ') : ''}`);
+    // the same while a part is dragged and after it is dropped
+    await importCircuit(p, KV); await p.waitForTimeout(200);
+    const [x, y] = await toScreen(p, ...await mid(p, 'Valve'));
+    await p.mouse.move(x, y); await p.mouse.down(); await p.mouse.move(x, y + 30); await p.mouse.move(x, y + 70);
+    const d1 = await missing(); await p.mouse.up(); const d2 = await missing();
+    ok(d1.lines > 0 && d2.lines > 0 && !d1.out.length && !d2.out.length && await p.evaluate(() => vacsim.sim.elements.some(e => e.t === 'wire')), `${colorScheme}: dots on the new connections while a part is moved and afterwards ${[...d1.out, ...d2.out].join(', ')}`);
+    ok(!p.errs.length, 'no page errors (dots) ' + p.errs.join());
+    await p.context().close();
+  }
+
   await browser.close();
   console.log(`\n${n - fails}/${n} passed`);
   process.exit(fails ? 1 : 0);

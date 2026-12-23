@@ -962,6 +962,98 @@
     return x;
   }
 
+  // src/core/line-flow.ts
+  var NOISE = 1e-6;
+  function lineFlows(sim) {
+    const out = /* @__PURE__ */ new Map(), up = /* @__PURE__ */ new Map(), posts = /* @__PURE__ */ new Map(), rho = /* @__PURE__ */ new Map();
+    const find = (k) => {
+      while (up.has(k)) k = up.get(k);
+      return k;
+    };
+    const post = (k) => {
+      let p = posts.get(k);
+      if (!p) posts.set(k, p = { q: 0, sink: 0, V: 0, src: [], vessels: [] });
+      return p;
+    };
+    const ends = (e) => TYPES[e.t].n === 2 ? [e.x1 + "," + e.y1, e.x2 + "," + e.y2] : [e.x1 + "," + e.y1];
+    const wires = sim.elements.filter((e) => e.t === "wire");
+    for (const e of wires) {
+      const [a, b] = ends(e);
+      post(a);
+      post(b);
+      const ra = find(a), rb = find(b);
+      if (ra !== rb) up.set(ra, rb);
+    }
+    for (const e of sim.elements) {
+      if (e.t === "wire" || e._off) continue;
+      const T = TYPES[e.t], k = ends(e), vessel = e.t === "chamber" || e.t === "receiver";
+      if (sim.two && e._n) k.forEach((x, i) => {
+        const s = sim._st[e._n[i]];
+        if (s) rho.set(find(x), s.rho);
+      });
+      if (e.t === "source") {
+        post(k[0]).src.push(e);
+        continue;
+      }
+      const V = sim.two ? k.map(() => T.vol ? T.vol(e) / k.length : 0) : sim.domain === "gas" && T.volume ? T.volume(e) : [];
+      k.forEach((x, i) => {
+        if (V[i]) post(x).V += V[i];
+      });
+      if (vessel) {
+        post(k[0]).vessels.push({ e, V: V[0] || 0 });
+        continue;
+      }
+      const q = (sim.two ? e._m : e._Q) || 0;
+      post(k[0]).q -= q;
+      if (k[1] != null) post(k[1]).q += q;
+    }
+    const nodes = /* @__PURE__ */ new Map();
+    const node = (k) => {
+      const r = find(k);
+      let n = nodes.get(r);
+      if (!n) nodes.set(r, n = { posts: [], ix: /* @__PURE__ */ new Map(), wires: [] });
+      return n;
+    };
+    for (const [k, p] of posts) {
+      const n = node(k);
+      n.ix.set(k, n.posts.length);
+      n.posts.push(p);
+    }
+    for (const e of wires) node(ends(e)[0]).wires.push(e);
+    for (const [root2, { posts: ps, ix, wires: ws }] of nodes) {
+      const scale = ps.reduce((m, p) => Math.max(m, Math.abs(p.q)), 0);
+      const rest = ps.reduce((s, p) => s + p.q, 0);
+      const share2 = (f) => {
+        const s = ps.reduce((a, p) => a + f(p), 0);
+        if (s > 0) for (const p of ps) p.sink = rest * f(p) / s;
+        return s > 0;
+      };
+      share2((p) => p.src.length) || share2((p) => p.V) || share2((p) => Math.abs(p.q));
+      const val = (q) => Math.abs(q) <= NOISE * scale ? 0 : sim.two ? q / (rho.get(root2) || 1e3) * 1e3 : q;
+      for (const p of ps) {
+        for (const e of p.src) out.set(e, val(p.sink / p.src.length));
+        for (const { e, V } of p.vessels) out.set(e, val(p.src.length || !p.V ? 0 : p.sink * V / p.V));
+      }
+      if (!ws.length) continue;
+      const n = ps.length - 1, A = Array.from({ length: n }, () => new Float64Array(n)), b = Float64Array.from({ length: n }, (_, i) => ps[i].q - ps[i].sink);
+      const lines = ws.map((e) => {
+        const [i, j] = ends(e).map((k) => ix.get(k));
+        return { e, i, j, g: i === j ? 0 : 1 / Math.hypot(e.x2 - e.x1, e.y2 - e.y1) };
+      });
+      for (const { i, j, g } of lines) {
+        if (i < n) A[i][i] += g;
+        if (j < n) A[j][j] += g;
+        if (i < n && j < n) {
+          A[i][j] -= g;
+          A[j][i] -= g;
+        }
+      }
+      const u = scale ? solveLinear(A, b) : b;
+      for (const { e, i, j, g } of lines) out.set(e, val(scale ? g * ((i < n ? u[i] : 0) - (j < n ? u[j] : 0)) : 0));
+    }
+    return out;
+  }
+
   // src/core/substances.ts
   var DATA = globalThis.VAC_SUBSTANCE_DATA;
   var K0 = 273.15;
@@ -2943,6 +3035,7 @@
     Sim,
     DOMAINS,
     modelOf,
+    lineFlows,
     solveLinear,
     liquidThermal,
     phase,
