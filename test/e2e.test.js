@@ -716,6 +716,32 @@ const KV = {
     await p.context().close();
   }
 
+  // 8c. Bends of a pipe ---------------------------------------------------------------------------------
+  {
+    const p = await fresh(browser);
+    await menuItem(p, 'Examples', 'Vacuum chamber');
+    const pipe = () => p.evaluate(() => { const e = vacsim.sim.elements.find(x => x.t === 'pipe' && x.dmm === 25); return e.bends || ''; });
+    await p.evaluate(() => vacsim.select(vacsim.sim.elements.find(x => x.t === 'pipe' && x.dmm === 25))); await p.waitForTimeout(200);
+    ok(await p.isHidden('#i_bend'), 'the old angle sum is not offered when it is not used');
+    await p.click('#i_bends [data-add]'); await p.waitForTimeout(100);
+    ok(await pipe() === '1x90R37.5', 'Add bend: one of 90° with 1.5 × the diameter as radius (' + await pipe() + ')');
+    await p.keyboard.type('2'); await p.keyboard.press('Tab'); await p.keyboard.type('45'); await p.keyboard.press('Tab'); await p.keyboard.type('60'); await p.keyboard.press('Enter'); await p.waitForTimeout(100);
+    ok(await pipe() === '2x45R60' && /90°, K 0\.\d\d, 94\.\d mm/.test(await p.textContent('#i_bends small')), 'number, angle and radius by keyboard; sums are shown (' + await p.textContent('#i_bends small') + ')');
+    await p.fill('#i_bends [data-k=a]', '270'); await p.keyboard.press('Enter');
+    ok(await p.isVisible('#i_bends-err') && await pipe() === '2x45R60', 'an angle above 180° is explained and not applied');
+    if (process.env.SHOT_BENDS) await p.screenshot({ path: process.env.SHOT_BENDS });
+    await p.click('#i_bends [data-del]'); await p.waitForTimeout(100);
+    ok(await pipe() === '' && await p.isHidden('#i_bends-err'), 'a bend can be removed');
+    await p.focus('#cv'); await p.keyboard.press('Control+z'); await p.waitForTimeout(200);
+    ok(await pipe() === '2x45R60', 'Ctrl+Z brings it back');
+    await p.evaluate(() => vacsim.edit(vacsim.sim.elements.find(x => x.t === 'pipe' && x.dmm === 25))); await p.waitForTimeout(200);
+    await p.click('#f_bends [data-add]');
+    ok(await pipe() === '2x45R60;1x90R37.5' && await p.$eval('#dlg', d => d.open), 'the edit dialog has the same list');
+    await p.keyboard.press('Escape');
+    ok(!p.errs.length, 'no console errors (bends) ' + p.errs.join(' | '));
+    await p.context().close();
+  }
+
   // 9. PDF design report: readable report, circuit embedded, opened again -----------------------------
   {
     const fs = require('fs'), os = require('os'), zlib = require('zlib'), { spawnSync } = require('child_process');

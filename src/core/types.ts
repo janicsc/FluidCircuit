@@ -73,7 +73,7 @@ export interface El {
   t: string; id?: number; name?: string;
   x1: number; y1: number; x2: number; y2: number;
   // parameters, see TYPES[t].params
-  dmm: number; lm: number; lmm: number; K: number; ends: boolean; bend: number; rough: number; angle: boolean;
+  dmm: number; lm: number; lmm: number; K: number; ends: boolean; bend: number; /** bends as text, see parseBends */ bends?: string; rough: number; angle: boolean;
   /** valve open, or opening of the needle valve in % */ open: boolean | number;
   spec: string; C: number; b: number; Kv: number; Cv: number; d: number; deq: number; inlet: string; shape: string; pos: number; sw: boolean;
   amax: number; dia: number; cd: number;
@@ -91,12 +91,17 @@ export interface El {
   tHit: number | null; pStart: number | null; warn: string; wait: string;
   // results and caches of the calculation
   _off?: string; _n: number[]; _Q?: number; _m?: number; _r?: TwoResult | null; _hm?: number;
+  _b?: BendSum; _bKey?: string;
   _vPrev?: number; _tcFix?: number; _cv?: CurvePoint[] | null; _cvKey?: string;
   _UA?: number; _UAk?: number; _md: number; _eps: number; _Tin?: number; _Tout?: number; _Qh?: number;
   _sl?: number; _sh?: number | null;
   // parameters of earlier versions
   l?: number; L?: number;
 }
+/** n equal bends: angle in °, radius of the centre line in mm */
+export interface Bend { n: number; a: number; r: number }
+/** Bends of a pipe together: angle in °, loss coefficient without wall friction, length of the centre line in m */
+export interface BendSum { a: number; K: number; l: number }
 export type CurvePoint = [p: number, S: number];
 export type Separation = 'liquid' | 'gas' | 'mix';
 
@@ -135,8 +140,8 @@ export interface SimState {
 // ---- Part types --------------------------------------------------------------------------------
 export interface Option { name: string; desc?: string }
 export interface Param {
-  k: keyof El; label: string; unit: string; def: number | string | boolean | null;
-  type?: 'bool' | 'enum' | 'curve' | 'optnum';
+  k: keyof El; label: string; unit: string; def: number | string | boolean | null | undefined;
+  type?: 'bool' | 'enum' | 'curve' | 'optnum' | 'bends';
   opts?: Record<string, Option>; hint?: string;
   /** choices and hint shown for liquids */ optsL?: Record<string, Option>; hintL?: string;
   /** stored in mbar absolute, shown in the unit of the present state */ press?: boolean;
