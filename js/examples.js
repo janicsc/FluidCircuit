@@ -320,6 +320,26 @@
       scope: ['Flow', 'p riser'],
     },
     {
+      id: 'leaktest', group: 'Compressed air and ventilation', name: 'Leak test by pressure drop',
+      notes: 'A part with 2 l is filled to 6 bar (gauge), then the valve closes and the pressure is watched for one minute. Run cycle lists the pressure at the end of every step: ' +
+        'the drop while measuring gives the leak, volume × pressure drop ÷ time. The leak rate of 20 ml/min is meant at 1 bar; at 6 bar about six times as much escapes. Change the leak rate or the volume, and see which drop your gauge would have to resolve. ' +
+        'In a real test wait longer before measuring, until the temperature has settled; it is constant here.',
+      els: [
+        E('source', 3, 8, 3, 4, { p: barg(6), name: 'Shop air' }),
+        E('valve', 3, 8, 10, 8, { dmm: 6, lmm: 20, open: false, name: 'Fill valve' }),
+        E('chamber', 10, 8, 10, 13, { V: 2, name: 'Part' }),
+        E('wire', 10, 8, 16, 8),
+        E('gauge', 16, 8, 16, 4, { kind: 'mano', name: 'Pressure' }),
+        E('leak', 16, 8, 21, 8, { QL: 0.337667, name: 'Leak' }),
+      ],
+      scope: ['Pressure'],
+      cycle: [
+        { name: 'Fill', set: [['Fill valve', true]], until: { kind: 'time', s: 5 } },
+        { name: 'Settle', set: [['Fill valve', false]], until: { kind: 'time', s: 10 } },
+        { name: 'Measure', set: [], until: { kind: 'time', s: 60 } },
+      ],
+    },
+    {
       id: 'hydr', group: 'Hydraulics', sub: 'oil46', speed: 0, name: 'Hydraulic power unit with cylinder',
       notes: 'Gear pump 10 l/min → 4/2 valve → cylinder ⌀40/25 × 300 mm that works against 10 kN (the weight of 1 t). The speed is flow ÷ piston area, the pressure is load ÷ area: about 80 bar. At the end of the stroke the oil has nowhere to go and the relief valve opens at 120 bar. The throttle keeps the load from running ahead on the way back. ' +
         'Click the valve to move the cylinder; Run cycle measures both strokes. Change the load, the flow of the pump or the diameters.',

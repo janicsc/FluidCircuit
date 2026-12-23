@@ -207,6 +207,7 @@ small.err{color:var(--warn);font-size:14px;grid-column:1/-1}
 #c-res td{padding:1px 0}
 #c-res td+td{text-align:right;font-weight:600;white-space:nowrap}
 #c-res tr.cur td{color:var(--acc-t);font-weight:700}
+#c-res tr.at td{color:var(--dim);font-size:13px;font-weight:400;text-align:left;white-space:normal;padding:0 0 4px 14px}
 #c-res tr.tot td{border-top:1px solid var(--line);font-weight:700;padding-top:3px}
 #c-res .d,dialog .d{color:var(--dim);font-size:14px;margin:6px 0 0}
 

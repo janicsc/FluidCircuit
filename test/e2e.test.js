@@ -407,7 +407,13 @@ const KV = {
     ok(near(live, ref, 0.03), `pump-down and vent cycle run live ${live} s vs headless ${ref.toFixed(1)} s (±3 %)`);
     const t1 = await p.evaluate(() => vacsim.sim.t); await p.waitForTimeout(300);
     ok(await p.textContent('#b-run') === 'Run' && await p.evaluate(() => vacsim.sim.t) === t1 && /Cycle finished/.test(await p.textContent('#toast')), 'the clock stops at the end of the cycle');
+    ok(await p.locator('#c-res tr.at').count() === 5 && /Diaphragm (5|4)\d mbar/.test(await p.locator('#c-res tr.at').first().textContent()), 'the values of the scope are listed for the end of each step');
     await p.click('#toast-a'); await p.waitForTimeout(300); ok(await p.evaluate(() => vacsim.sim.t) > t1, 'and goes on with one click');
+    // comparing a leak test: all steps have a given time, so the pressure at the end is what counts
+    await menuItem(p, 'Examples', 'Leak test'); await p.waitForTimeout(300);
+    const lt = await sweep(p, 'Leak', 'QL', '10, 40', 'cycle');
+    ok(lt[0].join('|').includes('Pressure at the end [bar(g)]') && !lt[0].join().includes('Settle') && +lt[1][2] > 5.95 && +lt[2][2] < 5.9, 'leak test: pressure at the end for each leak rate: ' + JSON.stringify(lt)); await p.keyboard.press('Escape');
+    await menuItem(p, 'Examples', 'vacuum chamber'); await p.waitForTimeout(300);
     // results report
     await menuItem(p, 'File', 'Results table');
     const [dl] = await Promise.all([p.waitForEvent('download'), p.click('#r-csv')]);
@@ -1084,6 +1090,8 @@ const KV = {
     await info('orifice'); await p.waitForTimeout(300);
     ok(/Δp\s*6.00 bar/.test(await p.innerText('#info')) && !/Conductance/.test(await p.innerText('#info')), 'compressed air: Δp is listed, the conductance is folded away');
     ok(await p.textContent('#legend .unit') === 'bar(g)', 'any pressure above the atmosphere without a vacuum pump is shown in bar(g)');
+    await put('leak', 8, 10, 8, 14); await info('leak'); await p.waitForTimeout(300); ok(/ml\/min/.test(await p.innerText('#info-edit')) && +await p.inputValue('#i_QL') === 10, 'compressed air: leak rate in ml/min'); await p.fill('#i_QL', '20'); await p.press('#i_QL', 'Tab');
+    ok(await p.evaluate(() => Math.abs(vacsim.sim.elements.find(e => e.t === 'leak').QL - 20 * VAC.PATM / 60000) < 1e-6), 'and stored in mbar·l/s'); await p.evaluate(() => { vacsim.sim.elements.find(e => e.t === 'leak').QL = 0; });
     await menuItem(p, 'Options', 'mbar absolute'); await p.waitForTimeout(150);
     await info('source'); await p.fill('#i_p', '7 bar'); await p.press('#i_p', 'Enter'); await p.waitForTimeout(400);
     ok(/taken as absolute/.test(await p.textContent('#toast')) && await p.evaluate(() => vacsim.sim.elements[0].p) === 7000, 'a pressure without (g) is taken as absolute, and this is said');
