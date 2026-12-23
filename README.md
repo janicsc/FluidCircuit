@@ -155,8 +155,9 @@ tools and published cases: see `docs/VALIDATION.md`.
 ## Controls
 
 Pick a component (parts list on the left, the Parts library or its key), drag on the grid. Click valves/pumps to switch,
-double-click to edit, right-click for more (scope, reverse, duplicate). Ctrl+Z/Y,
+double-click to edit, right-click for more (scope, reverse, duplicate). Ctrl+S = save as project, Ctrl+Z/Y,
 Ctrl+C/V, Del, Space = run/stop, wheel = zoom, Alt/middle-drag = pan.
+A moved part takes its lines along (Ctrl-drag: without them). A valve, pump or fitting drawn or dropped on a tube is inserted into it.
 
 ## Design report (PDF)
 
@@ -193,6 +194,7 @@ node test/build.test.mjs         # js/core.js matches src/core (needs npm instal
 node test/check-links.test.mjs   # no links to Claude conversations in files, commits and pull requests
 node test/open-pr.test.mjs       # when a workflow opens a pull request, and with which text
 node test/physics.test.js
+node test/drawing.test.js          # moving parts with their lines, inserting parts into tubes
 node test/circuit-file.test.js     # files from outside: invalid or manipulated content
 node test/share-link.test.js     # links that were sent earlier still open
 node test/liquid.test.js
