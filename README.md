@@ -40,7 +40,7 @@ browser; circuits are stored there and in the files you save, nothing is sent to
   state set by hand, a gas that would condense – the parts are marked red with the
   boiling point.
 - Pressures are stored in mbar absolute. Liquids are shown in bar(g). Gases are shown in mbar absolute, compressed
-  air (a supply or chamber above 2 bar absolute, no vacuum pump) in bar(g), circuits with a fan in Pa(g);
+  air (a supply or chamber above the atmosphere, no vacuum pump) in bar(g), circuits with a fan in Pa(g);
   Options offers mbar, bar(g), Pa(g), Pa, Torr and psi(g).
 - Tables: `js/substance-data.js`, generated from CoolProp by
   `validation/substance_tables.py` (vapour pressure, density, viscosity, heat capacity,
