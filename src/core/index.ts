@@ -5,6 +5,7 @@ import { CURVES, curveS, curveText, flowCurve, parseCurve, readCurve } from './c
 import { PATM, PRESS_UNITS, clamp, fmtBar, fmtBarG, fmtC, fmtG, fmtLmin, fmtNum, fmtP, fmtQ, fmtSlm, fmtT, fmtTime, fmtW, fromPress, pressUnit, setPressUnit, timerText, toPress } from './format.ts';
 import { GASES, colebrook, flowRegime, fricF, gFU, gasTube, isoQ, knudsenC, kvQ, massFlux, orificeC, rarefaction, regimeOf, slm, slmOf, tubeC } from './gas-flow.ts';
 import './control.ts';
+import './fan.ts';
 import { pistonForce, position } from './cylinder.ts';
 import { expm, solveLinear } from './linear.ts';
 import { lineFlows } from './line-flow.ts';

@@ -67,4 +67,12 @@ const part = (s, t) => s.elements.find(e => e.t === t);
   const q = (a, b, sub) => { const s = sim(sub, [src(0, 0, a), E('needle', 0, 0, 8, 0, { amax: 2, open: 10, back: true }), src(8, 0, b)]); return Math.abs(part(s, 'needle')._Q); };
   ok(near(q(5013, 7013, 'air') / q(7013, 5013, 'air'), 10, 0.01) && q(5013, 7013, 'water') / q(7013, 5013, 'water') > 9, 'speed controller: ten times the flow in the free direction at 10 % opening');
 }
+// ---- Fan: its curve, and the duct behind it by Darcy–Weisbach
+{
+  const s = sim('air', [src(0, 0, PATM), E('fan', 0, 0, 8, 0, { Vmax: 200, pmax: 300 }), E('pipe', 8, 0, 20, 0, { dmm: 80, lm: 10, ends: false, rough: 0.0015 }), src(20, 0, PATM)]);
+  run(s, 5, 0.1);
+  const f = part(s, 'fan'), dp = (s.nodeP(f, 1) - PATM) * 100, V = f._Q / PATM * 3.6, rho = PATM * 100 * 28.96e-3 / 8.314 / 293.15;
+  const duct = VAC.tubeDp(V / 3600, 0.08, 10, 0, 1.5e-6, { rho, mu: 18.2e-6 });
+  ok(near(dp, 300 * (1 - (V / 200) ** 2), 5e-3) && near(dp, duct, 0.02), `fan with duct: ${V.toFixed(0)} m³/h at ${dp.toFixed(0)} Pa (duct by Darcy–Weisbach ${duct.toFixed(0)} Pa)`);
+}
 console.log(bad ? `${bad} FAILED` : 'All tests passed'); process.exit(bad ? 1 : 0);

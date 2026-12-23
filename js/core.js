@@ -17,7 +17,7 @@
   }
   var SUP = { "-": "⁻", 0: "⁰", 1: "¹", 2: "²", 3: "³", 4: "⁴", 5: "⁵", 6: "⁶", 7: "⁷", 8: "⁸", 9: "⁹" };
   var supNum = (s) => String(+s).split("").map((c) => SUP[c] || c).join("");
-  var PRESS_UNITS = { mbar: { f: 1, ref: 0 }, "bar(g)": { f: 1e3, ref: PATM }, Pa: { f: 0.01, ref: 0 }, Torr: { f: 1.333224, ref: 0 }, "psi(g)": { f: 68.94757, ref: PATM } };
+  var PRESS_UNITS = { mbar: { f: 1, ref: 0 }, "bar(g)": { f: 1e3, ref: PATM }, "Pa(g)": { f: 0.01, ref: PATM }, Pa: { f: 0.01, ref: 0 }, Torr: { f: 1.333224, ref: 0 }, "psi(g)": { f: 68.94757, ref: PATM } };
   var unit = "mbar";
   var pressUnit = () => unit;
   function setPressUnit(u2) {
@@ -28,6 +28,7 @@
   function fmtP(p) {
     if (unit === "bar(g)") return fmtBarG((p - PATM) / 1e3);
     const x = toPress(p);
+    if (unit === "Pa(g)") return fix(x, Math.abs(x) >= 10 || Math.abs(x) < 0.05 ? 0 : 1) + " Pa(g)";
     if (unit === "psi(g)") return fix(x, Math.abs(x) >= 100 ? 0 : 1) + " psi(g)";
     if (!(x > 0)) return "0 " + unit;
     if (x >= 0.1 && x < (unit === "Pa" ? 1e6 : 1e4)) return (x >= 10 ? x.toFixed(0) : x.toPrecision(2)) + " " + unit;
@@ -2557,6 +2558,39 @@
       e._Qh = -r.q * 1e3;
     }
   };
+
+  // src/core/fan.ts
+  var EPS = 2e-3;
+  var volume = (e, pin, pout) => {
+    const rise = (pout - pin) * 100 / Math.max(e.pmax, 1e-6), r = e.on ? 1 - rise : -rise, q = (Math.sqrt(EPS * EPS + 4 * Math.abs(r)) - EPS) / 2;
+    return Math.sign(r) * q * e.Vmax / 3.6;
+  };
+  var fan = {
+    only: "gas",
+    name: "Fan / blower",
+    n: 2,
+    toggle: "on",
+    pump: true,
+    params: [P("Vmax", "Free flow (without back pressure)", "m³/h", 200), P("pmax", "Highest pressure (no flow)", "Pa", 300, { hint: "Both ends of the fan curve in the datasheet. In between the pressure falls with the square of the flow." }), P("on", "Running", "", true, { type: "bool" })],
+    desc: "Fan, ventilator or blower. Pressure rise Δp = p_max·(1 − (V/V_max)²). Switched off, the air can pass through it against the same resistance. Drawn from inlet to outlet.",
+    flow(e, pin, pout) {
+      const v = volume(e, pin, pout);
+      return v * (v > 0 ? pin : pout);
+    },
+    label: (e) => `${fmtNum(e.Vmax)} m³/h · ${fmtNum(e.pmax)} Pa`,
+    info(e, pin, pout, _, c) {
+      const v = volume(e, pin, pout), T = c.gas.T || 293.15, cp = c.gas.g / (c.gas.g - 1) * 8.314 / c.gas.M;
+      const heat = Math.abs(v) * (v > 0 ? pin : pout) / 10 / (8.314 * T) * c.gas.M * cp * 10;
+      return [
+        ["State", e.on ? "running" : "off"],
+        ["Flow", `${fmtNum(v * 3.6)} m³/h`],
+        ["Pressure rise", `${fix((pout - pin) * 100, 0)} Pa`],
+        ["Air power", fmtW(Math.max(0, (pout - pin) * v / 10))],
+        ["Heat carried off at +10 K", fmtW(heat)]
+      ];
+    }
+  };
+  TYPES.fan = fan;
 
   // src/core/cylinder.ts
   var ACT = {

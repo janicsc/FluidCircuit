@@ -86,6 +86,23 @@
       ],
     },
     {
+      id: 'fan', name: 'Cabinet ventilation: fan, filter and duct',
+      notes: 'A fan (170 m³/h free flow, 60 Pa) draws air through a filter mat and a control cabinet and blows it through 3 m of duct. Pressures are shown in Pa against the surroundings, as in the fan datasheet. ' +
+        'Select the fan to see the flow that is left and the heat it carries off when the air warms up by 10 K. Try a clogged filter (loss coefficient K 40), a wider duct or another fan.',
+      els: [
+        E('source', 4, 8, 4, 12, { name: 'Surroundings' }),
+        E('valve', 4, 8, 10, 8, { dmm: 120, lmm: 20, K: 8, name: 'Filter mat' }),
+        E('chamber', 10, 8, 10, 13, { V: 400, A: 0, name: 'Cabinet' }),
+        E('gauge', 10, 8, 10, 4, { kind: 'mano', name: 'p cabinet' }),
+        E('fan', 10, 8, 17, 8, { Vmax: 170, pmax: 60, name: 'Fan' }),
+        E('gauge', 17, 8, 17, 4, { kind: 'mano', name: 'p duct' }),
+        E('pipe', 17, 8, 26, 8, { dmm: 100, lm: 3, name: 'Duct' }),
+        E('lflow', 26, 8, 31, 8, { name: 'Flow' }),
+        E('source', 31, 8, 31, 12, { name: 'Outside' }),
+      ],
+      scope: ['p cabinet', 'p duct'],
+    },
+    {
       id: 'rough', name: 'Rough pump-down',
       notes: 'A 100 l chamber is pumped by a 36 m³/h (10 l/s) rotary vane pump through a DN25 line. ' +
         'Theory (eq. 2.36): t = V/S_eff · ln(1013/p) ≈ 70 s to 1 mbar. Near the ultimate pressure the pump speed falls off and the wall outgassing becomes visible. ' +

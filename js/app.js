@@ -59,6 +59,7 @@
     { id: 'rotary', t: 'rotary', label: 'Backing pump', key: 'r', find: 'vacuum pump, roughing pump, fore pump, rotary vane, scroll, diaphragm or screw pump, ejector, suction, venturi, vacuum generator' },
     { id: 'lpump', t: 'lpump', label: 'Centrifugal pump', key: 'u', find: 'circulation pump, water pump, voltage source', p: { H0: 10, Qmax: 20 } },
     { id: 'lgear', t: 'lpump', label: 'Gear pump', find: 'positive displacement pump, metering pump, piston pump, current source, constant flow, hydraulic pump', p: { kind: 'positive', name: 'Gear pump' } },
+    { id: 'fan', t: 'fan', label: 'Fan', find: 'blower, ventilator, side channel blower, ventilation, duct, cabinet cooling, extraction, vacuum cleaner' },
     { g: 'High-vacuum pumps' },
     { id: 'roots', t: 'roots', label: 'Roots', key: 'b', find: 'blower, booster' },
     { id: 'turbo', t: 'turbo', label: 'Turbo', key: 't', find: 'turbomolecular pump' },
@@ -123,9 +124,11 @@
   // Unit for the pressures of gases (Options). Automatic: compressed-air circuits in bar above the atmosphere, others in mbar absolute
   const gaugeUnit = () => /\(g\)$/.test(VAC.pressUnit());
   try { opts.press = localStorage.getItem('vacsim.press') || 'auto'; } catch (_) { /* storage blocked */ }
+  const ventilated = () => !isLiq() && sim.elements.some(e => e.t === 'fan') && !sim.elements.some(e => TYPES[e.t].pump && e.t !== 'fan' && !e._off);
+  const autoUnit = () => (ventilated() ? 'Pa(g)' : compressed() ? 'bar(g)' : 'mbar');
   const compressed = () => !isLiq() && !sim.elements.some(e => TYPES[e.t].pump && !e._off) && sim.elements.some(e => (e.t === 'source' ? e.p : e.t === 'chamber' ? e.p0 : 0) > 2000);
   function syncPressUnit() { // true if it changed
-    const u = opts.press === 'auto' ? (compressed() ? 'bar(g)' : 'mbar') : opts.press;
+    const u = opts.press === 'auto' ? autoUnit() : opts.press;
     if (u === VAC.pressUnit()) return false;
     VAC.setPressUnit(u); return true;
   }
@@ -146,7 +149,7 @@
   function updateTRange() {
     if (!isLiq() && sim.net && gaugeUnit()) {
       const l = sim.net.nodes.filter(x => x.conn).map(x => x.p);
-      prange.lo = Math.min(PATM, ...l); prange.hi = Math.max(PATM + 100, ...l);
+      prange.lo = Math.min(PATM, ...l); prange.hi = Math.max(PATM + (VAC.pressUnit() === 'Pa(g)' ? 0.1 : 100), ...l);
     }
     if (!isLiq() || !sim.net) return;
     let lo = Infinity, hi = -Infinity;
@@ -187,7 +190,7 @@
 
   // ---- Element helpers -----------------------------------------------------
   // usual sizes for liquids and compressed air; the standard values of the parts are those of vacuum lines
-  const usual = t => (isLiq() ? { pipe: { dmm: 10 }, cyl: { dbore: 40, drod: 25, stroke: 300, load: 500, mass: 50 }, valve4: { Kv: 3 } } : gaugeUnit() ? { pipe: { dmm: 6 }, valve: { dmm: 6, lmm: 20 }, chamber: { V: 2 }, leak: { QL: 0.1 } } : {})[t];
+  const usual = t => (isLiq() ? { pipe: { dmm: 10 }, cyl: { dbore: 40, drod: 25, stroke: 300, load: 500, mass: 50 }, valve4: { Kv: 3 } } : VAC.pressUnit() === 'Pa(g)' ? { pipe: { dmm: 100, lm: 2 }, valve: { dmm: 100, lmm: 100 }, orifice: { dia: 50 }, chamber: { V: 200 } } : gaugeUnit() ? { pipe: { dmm: 6 }, valve: { dmm: 6, lmm: 20 }, chamber: { V: 2 }, leak: { QL: 0.1 } } : {})[t];
   function newElement(preset, x1, y1, x2, y2) {
     const T = TYPES[preset.t];
     const e = { id: nextId++, t: preset.t, x1, y1, x2, y2 };
@@ -355,7 +358,7 @@
       case 'orifice': return 4;
       case 'check': return 8;
       case 'regulator': case 'relief': return 12;
-      case 'rotary': case 'roots': case 'turbo': case 'diffusion': case 'lpump': case 'compressor': return 17;
+      case 'rotary': case 'roots': case 'turbo': case 'diffusion': case 'lpump': case 'compressor': case 'fan': return 17;
       case 'txv': return 11;
       case 'lflow': return 11;
       case 'lpart': case 'condenser': case 'evaporator': case 'radiator': return 30;
@@ -390,6 +393,9 @@
         break;
       case 'turbo':
         for (let k = 0; k < 5; k++) { cx.rotate(Math.PI * 2 / 5); cx.beginPath(); cx.moveTo(0, 0); cx.quadraticCurveTo(g * 0.6, -g * 0.3, g, 0); cx.stroke(); }
+        break;
+      case 'fan':
+        for (let k = 0; k < 3; k++) { cx.rotate(Math.PI * 2 / 3); cx.beginPath(); cx.moveTo(0, 0); cx.quadraticCurveTo(g * 0.2, -g * 0.9, g, -g * 0.25); cx.quadraticCurveTo(g * 0.7, g * 0.15, 0, 0); cx.fill(); }
         break;
       case 'diffusion':
         for (const s of [-1, 0, 1]) { cx.beginPath(); cx.moveTo(-g * 0.6, s * g * 0.6 + g * 0.2); cx.lineTo(0, s * g * 0.6 - g * 0.2); cx.lineTo(g * 0.6, s * g * 0.6 + g * 0.2); cx.stroke(); }
@@ -746,7 +752,7 @@
       const parts = [];
       if (e.name) parts.push(e.name);
       else if (T.only === 'phase') parts.push(e.t === 'txv' ? 'Expansion valve' : T.name);
-      else if (T.pump) parts.push({ rotary: 'Backing pump', roots: 'Roots', turbo: 'Turbo', diffusion: 'Diffusion', lpump: e.kind === 'positive' ? 'Gear pump' : 'Pump' }[e.t]);
+      else if (T.pump) parts.push({ rotary: 'Backing pump', roots: 'Roots', turbo: 'Turbo', diffusion: 'Diffusion', fan: 'Fan', lpump: e.kind === 'positive' ? 'Gear pump' : 'Pump' }[e.t]);
       parts.push(offText(e) + labelOf(e));
       const col = e.warn ? C.warn : C.label;
       if (side) parts.forEach((s, i) => text(s, lx, ly + (i - (parts.length - 1) / 2) * 13, col, 'left'));
@@ -873,7 +879,7 @@
   const scope = { traces: [], refs: [], logT: false, last: -1, hx: null };
   const byMass = () => VAC.phase.massFlow(sim); // two-phase circuits: flow in g/s
   const flowText = e => (byMass() ? VAC.fmtG(e._m || 0) : isLiq() ? fmtLmin(e._Q || 0) : gasFlow(VAC.slmOf(e._Q || 0, sim.ctx)));
-  const gasFlow = v => VAC.fmtSlm(v, sim.ctx.gas && sim.ctx.gas.T);
+  const gasFlow = v => (VAC.pressUnit() === 'Pa(g)' ? fmtNum(v * 0.06) + ' m³/h' : VAC.fmtSlm(v, sim.ctx.gas && sim.ctx.gas.T)); // standard volume
   function traceUnit(e) {
     if (e.t === 'cyl') return 'mm';
     if (sim.two && TYPES[e.t].only === 'phase') return e.t === 'evaporator' ? '°C' : e.t === 'receiver' ? 'bar' : 'g/s';
@@ -893,7 +899,7 @@
     if (e.t === 'lflow' || e.t === 'lpump') return (e._Q || 0) * 60;
     return p;
   }
-  const fmtUnit = (v, u) => (u === '' ? '—' : (!isFinite(v) ? '—' : u === 'mbar' ? fmtP(v) : u === 'bar' ? fmtBarG(v) : u === '°C' ? fmtT(v) : u === 'W' ? VAC.fmtW(v) : u === 'sl/min' ? gasFlow(v) : (Math.abs(v) < 0.005 ? 0 : v).toFixed(Math.abs(v) >= 10 ? 1 : 2) + ' ' + u));
+  const fmtUnit = (v, u) => (u === '' ? '—' : (!isFinite(v) ? '—' : u === 'mbar' ? fmtP(v) : u === 'bar' ? fmtBarG(v) : u === '°C' ? fmtT(v) : u === 'W' ? VAC.fmtW(v) : u === 'sl/min' ? VAC.fmtSlm(v, sim.ctx.gas && sim.ctx.gas.T) : (Math.abs(v) < 0.005 ? 0 : v).toFixed(Math.abs(v) >= 10 ? 1 : 2) + ' ' + u));
   function toggleTrace(e) {
     const i = scope.traces.findIndex(t => t.id === e.id);
     if (i >= 0) scope.traces.splice(i, 1);
@@ -2067,6 +2073,7 @@
   const HELP = `<div class="help">
 <p><b>Substance</b> (top bar): choose what flows through the circuit – one substance per circuit. Pressure and temperature of the supplies and chambers decide whether it is calculated as a <b>gas</b> or a <b>liquid</b>; the state is shown next to the substance and the reason in the inspector. Gases show pressure in mbar absolute (including vacuum), liquids in bar gauge. Parts that do not fit the state, e.g. a turbo pump with water, stay in the circuit greyed out and are left out of the calculation. If a liquid reaches its boiling point, <b>evaporation and condensation</b> are calculated; hover over a point to see the vapour share. Water–glycol, Galden and own liquids have no phase change: there a warning appears instead.</p>
 <p><b>Pneumatics and hydraulics</b>: a double-acting <b>cylinder</b> is switched by a <b>4/2 or 5/2 valve</b> (P supply, A and B to the cylinder, R exhaust or tank), one with spring return by a 3/2 valve. Enter bore, stroke and load; select the cylinder to read force, speed and the time of the last stroke. A <b>speed controller</b> throttles the flow in one direction only. The examples show both kinds.</p>
+<p><b>Ventilation</b>: a <b>fan</b> needs two values from its datasheet, free flow and highest pressure. Pressures are then shown in Pa against the surroundings, flows in m³/h.</p>
 <p><b>Refrigerator</b>: choose a refrigerant (R134a, propane, CO₂) and connect compressor, condenser, receiver, expansion valve and evaporator to a closed circuit. The receiver holds the filling; Reset starts with the whole circuit at the temperature of the surroundings. The <b>p–h diagram</b> shows the cycle.</p>
 <p>Build a circuit like an electric one: <b>pressure</b> plays the role of voltage, <b>throughput</b> (pV flow, mbar·l/s) that of current, and <b>conductance</b> (l/s) that of electrical conductance – “Ohm's law of vacuum technology”, q = C·Δp. In other words: tubes, valves and orifices are resistors, a chamber is a capacitor, a check valve a diode, a valve a switch, the atmosphere or an open tank the ground, a supply a voltage source, a gear pump a current source, a pressure gauge a voltmeter and a flow meter an ammeter. These words also work in “Find a part…”. Two differences: resistance mostly grows with the flow, and pressure has a zero (vacuum).</p>
 <p><b>Layout</b> – left to right as you work: <b>parts</b> (left) · <b>circuit</b> (centre) · <b>inspector</b> with the values of the selected part (right). Simulation controls sit in the top bar, the scope is below the circuit, and the cycle &amp; analysis tools are at the bottom right (click their title to fold them).</p>
@@ -2189,7 +2196,7 @@
   function optMenu() {
     const tick = (on, s) => (on ? '✓ ' : ' ') + s, lbl = (k, s) => tick(opts[k], s);
     const flipOpt = k => () => { opts[k] = !opts[k]; optMenu(); };
-    const units = Object.keys(VAC.PRESS_UNITS), auto = compressed() ? 'bar(g)' : 'mbar';
+    const units = Object.keys(VAC.PRESS_UNITS), auto = autoUnit();
     const press = [['auto', `Automatic (${auto})`], ...units.map(u => [u, u + (/\(g\)/.test(u) ? ' – above the atmosphere' : ' absolute')])];
     menu('#m-opt', [[tick(panels.shown('tools'), 'Show parts'), () => panels.toggle('tools'), '1'], [tick(panels.shown('scope'), 'Show scope'), () => panels.toggle('scope'), '2'],
       [tick(panels.shown('side'), 'Show properties'), () => panels.toggle('side'), '3'], [tick(panels.isOnly(), 'Drawing only'), panels.only, '0'], [tick(false, 'Reset panels'), panels.reset], '-',
@@ -2499,7 +2506,7 @@
     g.fillStyle = C.dot; for (const [x, y] of pts) { g.beginPath(); g.arc(X(x), Y(y), 3.5, 0, 7); g.fill(); }
   }
   // ---- Pump curves ------------------------------------------------------------------------------
-  const hasCurve = e => !e._off && TYPES[e.t].pump && TYPES[e.t].n === 2 && !!TYPES[e.t].flow;
+  const hasCurve = e => !e._off && TYPES[e.t].pump && e.t !== 'fan' && TYPES[e.t].n === 2 && !!TYPES[e.t].flow;
   function pumpCurve(c, e) {
     if (!c) return;
     const T = TYPES[e.t], ctx = sim.ctx, pts = [];

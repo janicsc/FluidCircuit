@@ -89,7 +89,7 @@ ok(warn('air', [E('chamber', 0, 0, { V: 20 }), E('rotary', 0, 4, { S: 4 }), src(
 // ---- Units of gas pressures
 {
   const { fmtP, setPressUnit, toPress, fromPress, PRESS_UNITS } = globalThis.VAC, at = (u, p) => { setPressUnit(u); const t = fmtP(p); setPressUnit('mbar'); return t; };
-  ok([['mbar', 1013, '1013 mbar'], ['mbar', 2e-6, '2.0·10⁻⁶ mbar'], ['bar(g)', 7013, '6.00 bar(g)'], ['bar(g)', 1013, '0 bar(g)'], ['Pa', 1013, '101300 Pa'], ['Pa', 1e-3, '0.10 Pa'], ['Torr', 1013, '760 Torr'], ['psi(g)', 1013 + 68.94757 * 90, '90.0 psi(g)']].every(([u, p, t]) => at(u, p) === t), 'pressures of gases in mbar, bar(g), Pa, Torr and psi(g)');
+  ok([['mbar', 1013, '1013 mbar'], ['mbar', 2e-6, '2.0·10⁻⁶ mbar'], ['bar(g)', 7013, '6.00 bar(g)'], ['bar(g)', 1013, '0 bar(g)'], ['Pa', 1013, '101300 Pa'], ['Pa(g)', 1013.5, '50 Pa(g)'], ['Pa(g)', 1012.96, '-4.0 Pa(g)'], ['Pa', 1e-3, '0.10 Pa'], ['Torr', 1013, '760 Torr'], ['psi(g)', 1013 + 68.94757 * 90, '90.0 psi(g)']].every(([u, p, t]) => at(u, p) === t), 'pressures of gases in mbar, bar(g), Pa(g), Pa, Torr and psi(g)');
   ok(Object.keys(PRESS_UNITS).every(u => { setPressUnit(u); const r = near(fromPress(toPress(345.6)), 345.6, 1e-12); setPressUnit('mbar'); return r; }), 'and back');
 }
 console.log(fails ? `${fails} test(s) FAILED` : 'All tests passed'); process.exit(fails ? 1 : 0);
