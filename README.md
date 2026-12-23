@@ -170,6 +170,7 @@ Pick a component (parts list on the left, the Parts library or its key), drag on
 double-click to edit, right-click for more (scope, reverse, duplicate). Ctrl+S = save as project, Ctrl+Z/Y,
 Ctrl+C/V, Del, Space = run/stop, wheel = zoom, Alt/middle-drag = pan.
 Keys 1, 2, 3 hide and show parts, scope and properties, 0 shows the drawing only; the borders between the panels can be dragged.
+Values can be typed with a unit (`7 bar`, `700 kPa`, `2.5 cm`); they are converted to the unit of the field.
 A moved part takes its lines along (Ctrl-drag: without them). A valve, pump or fitting drawn or dropped on a tube is inserted into it.
 
 ## Design report (PDF)
@@ -208,6 +209,7 @@ node test/check-links.test.mjs   # no links to Claude conversations in files, co
 node test/open-pr.test.mjs       # when a workflow opens a pull request, and with which text
 node test/physics.test.js
 node test/drawing.test.js          # moving parts with their lines, inserting parts into tubes
+node test/line-flow.test.js        # flow through connections and leads, shown as moving dots
 node test/circuit-file.test.js     # files from outside: invalid or manipulated content
 node test/share-link.test.js     # links that were sent earlier still open
 node test/liquid.test.js

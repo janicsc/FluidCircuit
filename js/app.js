@@ -635,26 +635,30 @@
     }
   }
 
-  function drawDots(e, realDt) {
-    const T = TYPES[e.t];
-    if (e._parts) { for (const q of e._parts) drawDots(q, realDt); return; }
-    if ((!T.flow && !T.two) || e.t === 'gauge') return;
-    const Q = e._Q || 0;
-    const a = Math.abs(Q);
+  // Q: flow from end 1 to end 2, or into a part with one connection
+  function drawDots(e, Q, realDt) {
+    if (e._parts) { // 3/2 valve: each lead shows the flow of its port
+      const [a, b] = e._parts.map(x => x._Q || 0), m = VAC.middle(e);
+      e._leads = e._leads || [{}, {}, {}];
+      VAC.postsOf(e).forEach((p, i) => drawDots(Object.assign(e._leads[i], { t: 'source', x1: p.x, y1: p.y, x2: m.x, y2: m.y }), [a, b - a, -b][i], realDt));
+      return;
+    }
+    const T = TYPES[e.t], a = Math.abs(Q);
     if (a < (isLiq() ? 1e-6 : 1e-11)) return;
     const v = Math.sign(Q) * (isLiq() ? clamp((Math.log10(a * 60) + 3) * 22, 4, 150) : clamp((Math.log10(a) + 11) * 11, 4, 150));
-    if (running) e._ph = ((e._ph || 0) + v * realDt) % 16;
-    const g = geom(e);
-    let L = g.L;
-    let skip0 = -1, skip1 = -1;
-    if (T.n === 1) L = Math.max(0, L - (e.t === 'chamber' ? 0 : 14));
-    else if (bodyHalf(e) > 4) { skip0 = L / 2 - bodyHalf(e) - 2; skip1 = L / 2 + bodyHalf(e) + 2; }
-    cx.fillStyle = C.dot;
-    let ph = e._ph || 0; if (ph < 0) ph += 16;
-    for (let s = ph; s < L; s += 16) {
-      if (s > skip0 && s < skip1) continue;
-      if (e.t === 'chamber' && s > L - 24) continue;
-      cx.fillRect(e.x1 + g.ux * s - 1.8, e.y1 + g.uy * s - 1.8, 3.6, 3.6);
+    if (running) e._ph = (e._ph || 0) + v * realDt;
+    const g = geom(e), L = g.L, h = bodyHalf(e);
+    // visible pieces of the line
+    const body = e.t === 'chamber' ? (Math.abs(g.ux) > Math.abs(g.uy) ? 42 : 24) : e.t === 'receiver' ? (Math.abs(g.ux) > Math.abs(g.uy) ? 13 : 22) : 14;
+    const pieces = T.n === 1 ? [[0, L - body]] : h > 4 ? [[0, L / 2 - h - 2], [L / 2 + h + 2, L]] : [[0, L]];
+    for (const [s0, s1] of pieces) {
+      const d = Math.min(16, s1 - s0); // closer together on a short piece, so that it always shows one
+      if (d < 2) continue;
+      for (let s = s0 + ((((e._ph || 0) - s0) % d) + d) % d; s < s1; s += d) {
+        const x = e.x1 + g.ux * s, y = e.y1 + g.uy * s;
+        if (C === DARK) { cx.fillStyle = BG; cx.fillRect(x - 2.8, y - 2.8, 5.6, 5.6); } // yellow lines (1–100 mbar) have the colour of the dots
+        cx.fillStyle = C.dot; cx.fillRect(x - 1.8, y - 1.8, 3.6, 3.6);
+      }
     }
   }
 
@@ -714,7 +718,7 @@
     // draw wires & pipes first, then bodies
     for (const e of els) if (e.t === 'wire' || e.t === 'pipe') drawElement(e);
     for (const e of els) if (e.t !== 'wire' && e.t !== 'pipe') drawElement(e);
-    if (opts.dots) for (const e of els) drawDots(e, realDt);
+    if (opts.dots) { const lines = VAC.lineFlows(sim); for (const e of els) drawDots(e, (lines.has(e) ? lines.get(e) : e._Q) || 0, realDt); }
     // posts
     const cnt = new Map();
     for (const e of els) {
@@ -1084,12 +1088,13 @@
     const fail = (inp, msg) => { inp.setAttribute('aria-invalid', msg ? 'true' : 'false'); er.textContent = msg; er.hidden = !msg; };
     box._sums = sums;
     box.addEventListener('change', ev => {
-      const inp = ev.target, i = +inp.dataset.i, k = inp.dataset.k, v = parseNum(inp.value), l = VAC.parseBends(e.bends) || [];
+      const inp = ev.target, i = +inp.dataset.i, k = inp.dataset.k, { v, err } = parseField(inp.value, F.find(x => x[0] === k)[2]), l = VAC.parseBends(e.bends) || [];
       if (!l[i] || l[i][k] === v) { if (l[i]) fail(inp, ''); return; }
-      const msg = v == null ? 'Enter a number' : k === 'n' ? (Number.isInteger(v) && v >= 1 && v <= 999 ? '' : 'Whole number from 1 to 999')
+      const msg = v == null ? err || 'Enter a number' : k === 'n' ? (Number.isInteger(v) && v >= 1 && v <= 999 ? '' : 'Whole number from 1 to 999')
         : k === 'a' ? (v > 0 && v <= 180 ? '' : 'More than 0 and at most 180°; enter a coil as several bends') : v >= e.dmm / 2 && v <= 1e6 ? '' : `At least half the diameter (${fmtNum(e.dmm / 2)} mm)`;
       fail(inp, msg);
       if (msg) return;
+      if (/[a-z°]/i.test(inp.value)) inp.value = v; // typed with a unit
       l[i][k] = v; apply(l);
       sums();
     });
@@ -1109,6 +1114,9 @@
     if (p.type === 'curve') { bindCurve(e, p, root, pre, commit); return; }
     const inp = root.querySelector('#' + pre + p.k), er = root.querySelector('#' + pre + p.k + '-err');
     const ev = (p.type && p.type !== 'optnum') || commit || p.press ? 'change' : 'input';
+    // the field shows the number that is used, not the typed unit
+    const tidy = () => { const v = parseNum(inp.value, unitOf(p)); if (v != null && /[^\d.,\s]/.test(inp.value) && parseField(inp.value).v == null) inp.value = v; };
+    if (ev === 'input' && numeric(p)) inp.addEventListener('change', tidy);
     const bound = sim.domain; // state for whose unit the field was drawn
     inp.addEventListener(ev, () => {
       if (p.press && sim.domain !== bound) return; // Enter fires twice; after gas ↔ liquid the text is still in the old unit
@@ -1117,12 +1125,14 @@
       else if (p.type === 'enum') v = inp.value;
       else {
         const empty = p.type === 'optnum' && !inp.value.trim();
-        v = parseNum(inp.value);
-        const msg = empty ? '' : numError(p, v);
+        const typed = parseField(inp.value, unitOf(p));
+        v = typed.v;
+        const msg = empty ? '' : typed.err || numError(p, v);
         inp.setAttribute('aria-invalid', msg ? 'true' : 'false');
         if (msg) inp.setAttribute('aria-describedby', er.id); else inp.removeAttribute('aria-describedby');
         er.textContent = msg; er.hidden = !msg;
         if (msg) return;
+        if (ev === 'change') tidy();
         v = empty ? null : fromUi(p, v);
       }
       if (commit) inp.defaultValue = inp.value; // applied: Ctrl+Z now undoes the change, not the typing
@@ -1196,7 +1206,7 @@
       syncSpec(e, root, pre);
       changed();
     };
-    const num = s => (/^\+?(\d+([.,]\d*)?|[.,]\d+)(e[-+]?\d+)?$/i.test(s) ? parseNum(s) : NaN);
+    const num = s => (/^\+?(\d+([.,]\d*)?|[.,]\d+)(e[-+]?\d+)?$/i.test(s) ? parseNum(s) ?? NaN : NaN);
     box.addEventListener('input', () => apply(false));
     // the table is finished once the focus leaves it; a wrong number is reported at its own field
     box.addEventListener('focusout', ev => { if (!box.contains(ev.relatedTarget)) apply(true); });
@@ -1580,7 +1590,28 @@
     if (editFor) { const e = editFor; editFor = null; buildPanelEdit(e); } // the dialog may have changed values shown in the inspector
     setTimeout(() => { if (dlg.open) return; (o && o.isConnected && o.offsetParent !== null ? o : cv).focus({ preventScroll: true }); });
   });
-  function parseNum(s) { const v = parseFloat(String(s).trim().replace(',', '.').replace(/·?10\^/, 'e').replace('E', 'e')); return isFinite(v) ? v : null; }
+  // Typed number, with or without a unit, in the unit of the field: "7 bar" in a field in mbar is 7000.
+  // Returns { v } or { v: null, err }: a unit that does not fit is never ignored.
+  const UNITS = { pa: ['p', 0.01], hpa: ['p', 1], mbar: ['p', 1], kpa: ['p', 10], bar: ['p', 1000], mpa: ['p', 1e4], mm: ['l', 1], cm: ['l', 10], m: ['l', 1000],
+    mm2: ['A', 0.01], cm2: ['A', 1], m2: ['A', 1e4], ml: ['V', 0.001], l: ['V', 1], m3: ['V', 1000], s: ['t', 1], min: ['t', 60], h: ['t', 3600], 'l/min': ['S', 1 / 60], 'l/s': ['S', 1], 'm3/h': ['S', 1 / 3.6] };
+  function unitParts(u) { // 'bar(g)' → bar, g
+    const n = u.toLowerCase().replace(/\s/g, '').replace('²', '2').replace('³', '3'), m = n.match(/^(m?bar|[hkm]?pa)\(?(g|a)?(?:auge|bs\.?)?\)?$/);
+    return m ? { name: m[1], ref: m[2] } : { name: n };
+  }
+  function parseField(s, unit) {
+    const m = String(s).trim().match(/^([-+−]?(?:\d+[.,]?\d*|[.,]\d+))((?:e|·?10\^)[-+−]?\d+)?\s*(.*)$/i);
+    if (!m) return { v: null };
+    if (/^[-+−]?[1-9]\d{0,2},\d{3}$/.test(m[1]) && !m[2]) return { v: null, err: `Write ${m[1].replace(',', '')} or ${m[1].replace(',', '.')} – the comma can mean both` };
+    const v = parseFloat((m[1].replace(',', '.') + (m[2] || '').replace(/·?10\^/, 'e')).replace(/−/g, '-'));
+    if (!isFinite(v)) return { v: null };
+    if (!m[3]) return { v };
+    const a = unitParts(m[3]), b = unitParts(unit || ''), A = UNITS[a.name], B = UNITS[b.name];
+    if (a.name === b.name && (a.ref || b.ref) === b.ref) return { v };
+    if (!A || !B || A[0] !== B[0] || (a.ref === 'g' && !b.ref)) return { v: null, err: unit ? `Enter the value in ${unit}` : 'Enter a number without a unit' };
+    const zero = ref => (ref === 'g' ? PATM : 0); // gauge pressures count from the atmosphere
+    return { v: +((v * A[1] + zero(a.ref || b.ref) - zero(b.ref)) / B[1]).toPrecision(12) };
+  }
+  const parseNum = (s, unit) => parseField(s, unit).v;
   const ZERO_OK = ['rough', 'lm', 'bend', 'open', 'p0', 'K', 'eps', 'Rc', 'hamb', 'P', 'target', 'pos', 'T0', 'T', 'p', 'QL', 'sccm', 'Qset', 'b', 'b2', 'tsw', 'pult'];
   const NEG_OK = ['p', 'T', 'T0'];
   function openEdit(e, again) {
@@ -2028,8 +2059,8 @@
   $('#sub').innerHTML = Object.entries(SUBSTANCES).map(([k, u]) => `<option value="${k}">${esc(u.name)}</option>`).join('');
   const CUSTOM_F = [['rho', 'Density', 'kg/m³', 1], ['mu', 'Viscosity', 'mPa·s', 1e3], ['cp', 'Heat capacity', 'J/(kg·K)', 1], ['k', 'Thermal conductivity', 'W/(m·K)', 1], ['pv', 'Vapour pressure', 'bar abs.', 1]];
   $('#custom').innerHTML = CUSTOM_F.map(([k, l, u]) => `<label class="lab" for="cu_${k}">${esc(l)} <span class="u">${esc(u)}</span></label><input type="text" inputmode="decimal" id="cu_${k}">`).join('');
-  for (const [k, , , f] of CUSTOM_F) $('#cu_' + k).addEventListener('change', ev => {
-    const v = parseNum(ev.target.value), bad = v == null || (k === 'pv' ? v < 0 : v <= 0);
+  for (const [k, , u, f] of CUSTOM_F) $('#cu_' + k).addEventListener('change', ev => {
+    const v = parseNum(ev.target.value, u), bad = v == null || (k === 'pv' ? v < 0 : v <= 0);
     ev.target.setAttribute('aria-invalid', bad ? 'true' : 'false');
     if (bad) return;
     snapshot(); sim.custom = Object.assign({}, CUSTOM, sim.custom, { [k]: v / f }); changed();
@@ -2121,7 +2152,7 @@
   $('#sub').addEventListener('change', ev => changeMedium(() => { sim.sub = ev.target.value; sim.sel = 'auto'; }));
   $('#sel').addEventListener('change', ev => changeMedium(() => { sim.sel = ev.target.value; }));
   $('#tamb').addEventListener('change', ev => {
-    const v = parseNum(ev.target.value), bad = v == null || v <= -273.15;
+    const v = parseNum(ev.target.value, '°C'), bad = v == null || v <= -273.15;
     ev.target.setAttribute('aria-invalid', bad ? 'true' : 'false');
     if (!bad) changeMedium(() => { sim.Tamb = v; });
   });
@@ -2203,7 +2234,7 @@
         <menu><button type="button" data-a="cancel">Cancel</button><button type="button" data-a="save" class="primary">Save</button></menu></form>`;
     };
     draw();
-    const num = x => parseNum(x);
+    const num = (t, unit) => { const v = parseNum(t.value, unit), ok = v != null && (v > 0 || !t.classList.contains('u-max')); t.setAttribute('aria-invalid', ok ? 'false' : 'true'); return ok ? v : null; };
     dlg.oninput = dlg.onchange = ev => {
       const t = ev.target, stEl = t.closest('.step'); if (!stEl) return;
       const st = cyc.steps[+stEl.dataset.i], u = st.until;
@@ -2211,9 +2242,9 @@
       if (t.classList.contains('s-name')) st.name = t.value;
       else if (t.classList.contains('a-el')) a.id = +t.value;
       else if (t.classList.contains('a-on')) a.on = t.value === '1';
-      else if (t.classList.contains('u-s') && num(t.value) != null) u.s = Math.max(0, num(t.value));
-      else if (t.classList.contains('u-v') && num(t.value) != null) u.v = num(t.value);
-      else if (t.classList.contains('u-max') && num(t.value) > 0) st.max = num(t.value);
+      else if (t.classList.contains('u-s')) u.s = Math.max(0, num(t, 's') ?? u.s);
+      else if (t.classList.contains('u-v')) u.v = num(t, sensorUnit(sens.find(e => e.id === u.id))) ?? u.v;
+      else if (t.classList.contains('u-max')) st.max = num(t, 's') ?? st.max;
       else if (t.classList.contains('u-op')) u.op = t.value;
       else if (ev.type === 'change' && t.classList.contains('u-el')) { u.id = +t.value; u.unit = sensorUnit(sens.find(e => e.id === u.id)); draw(); }
       else if (ev.type === 'change' && t.classList.contains('u-kind')) {
@@ -2234,7 +2265,8 @@
         case 'addset': (st.set || (st.set = [])).push({ id: sw[0].id, on: true }); break;
         case 'rmset': st.set.splice(+b.closest('.set').dataset.j, 1); break;
         case 'cancel': dlg.onclick = dlg.oninput = dlg.onchange = null; dlg.close(); return;
-        case 'save': sim.cycle = cyc; crun = null; dirty = true; dlg.onclick = dlg.oninput = dlg.onchange = null; dlg.close(); renderCycle(); return;
+        case 'save': { const bad = dlg.querySelector('[aria-invalid=true]'); if (bad) { bad.focus(); return; } }
+          sim.cycle = cyc; crun = null; dirty = true; dlg.onclick = dlg.oninput = dlg.onchange = null; dlg.close(); renderCycle(); return;
         default: return;
       }
       draw();
@@ -2244,21 +2276,25 @@
   $('#c-run').addEventListener('click', () => (crun && !crun.done ? stopCycle() : startCycle()));
   $('#c-edit').addEventListener('click', openCycle);
   $('#c-cmp').addEventListener('click', openSweep);
-  $('#c-ss').addEventListener('click', openSteady);
+  $('#c-ss').addEventListener('click', () => openSteady());
   $('#c-ph').addEventListener('click', openPh);
 
   // ---- Compare variants (parameter sweep) ------------------------------------------------------
   const docNow = () => ({ ...medium(), elements: JSON.parse(serialize(sim.elements)), cycle: sim.cycle });
-  function parseValues(str) {
+  // "4, 6, 8", "4,6,8", "4 6 8", "4,5; 6" or "2:1:8", each value with or without a unit; [] if a value is not understood
+  function parseValues(str, unit) {
     const m = str.trim().match(/^(\S+)\s*:\s*(\S+)\s*:\s*(\S+)$/);
     if (m) {
-      const a = parseNum(m[1]), st = parseNum(m[2]), b = parseNum(m[3]);
+      const a = parseNum(m[1], unit), st = parseNum(m[2], unit), b = parseNum(m[3], unit);
       if (a == null || !st || b == null || (b - a) / st < 0) return [];
       const out = [];
       for (let i = 0; i <= Math.min(50, Math.floor((b - a) / st + 1e-9)); i++) out.push(+(a + i * st).toPrecision(10));
       return out;
     }
-    return str.split(/[;\s]+|,\s+/).map(parseNum).filter(v => v != null);
+    const parts = str.trim().replace(/(\d)\s+(?=[^\d\s.,;:+−-])/g, '$1').split(/[;\s]+|,\s+/).filter(Boolean)
+      .flatMap(x => (/,.*,|\..*,/.test(x) ? x.split(',') : [x])).filter(Boolean); // one comma alone is a decimal comma
+    const vals = parts.map(x => (/^0\d/.test(x) ? null : parseNum(x, unit)));
+    return vals.includes(null) ? [] : vals;
   }
   function drawChart(c, xs, ys, xl, yl) {
     c._redraw = () => drawChart(c, xs, ys, xl, yl); // when the light or dark setting changes
@@ -2490,7 +2526,7 @@
     };
     const run = () => {
       if (running) return;
-      const xs = parseValues(st.vals);
+      const xs = parseValues(st.vals, unitOf(paramOf()));
       if (!xs.length) { dlg.querySelector('#v-vals').setAttribute('aria-invalid', 'true'); dlg.querySelector('#v-err').hidden = false; dlg.querySelector('#v-vals').focus(); return; }
       running = true; st.rows = []; st.cols = [];
       lastSweep = { id: st.id, t: el().t, domain: sim.domain, key: st.key, vals: st.vals, same: st.same, mode: st.mode };
@@ -2819,10 +2855,12 @@
       const doSave = () => {
         const name = inp.value.trim();
         if (!name) { er.textContent = 'Enter a name for the project'; er.hidden = false; inp.setAttribute('aria-invalid', 'true'); inp.focus(); return; }
-        const i = projects.findIndex(x => x.name === name), entry = { name, at: Date.now(), state: fullState() };
+        const i = projects.findIndex(x => x.name === name), old = projects[i], entry = { name, at: Date.now(), state: fullState() };
         if (i >= 0) projects[i] = entry; else projects.unshift(entry);
         if (!saveProjects()) { er.textContent = 'Could not save – browser storage is full or blocked'; er.hidden = false; return; }
-        curProject = name; if (quick) dlg.close(); else draw(); toast(i >= 0 ? `Project “${name}” updated` : `Project “${name}” saved`);
+        curProject = name; if (quick) dlg.close(); else draw(); 
+        if (!old) { toast(`Project “${name}” saved`); return; }
+        toast(`Project “${name}” replaced`, ['Undo', () => { const j = projects.indexOf(entry); if (j < 0) return; projects[j] = old; saveProjects(); if (dlg.open && dlg.querySelector('#pj-n')) draw(); }]);
       };
       dlg.querySelector('#pj-s').onclick = doSave;
       inp.addEventListener('keydown', ev => { if (ev.key === 'Enter') { ev.preventDefault(); doSave(); } });
