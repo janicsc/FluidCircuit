@@ -3387,7 +3387,7 @@
   window.vacsim = { sim, view, scope, opts, select: e => { selection = new Set([e]); updateInfo(); }, edit: e => openEdit(e) }; // handle for tests and the console
   resize();
   buildDrawUI();
-  if (!restoreSaved()) loadExample(VAC_EXAMPLES.find(e => e.id === 'cycle'));
+  if (!restoreSaved()) loadExample(VAC_EXAMPLES.find(e => e.id === 'pneu')); // first visit: a circuit that most engineers know;
   undoStack = []; redoStack = [];
   syncMedium();
   renderCycle();
