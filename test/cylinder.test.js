@@ -118,4 +118,10 @@ for (const [gasn, n] of [['slow', 1], ['fast', 1.4]]) {
   const r = VAC.runCycle({ sub: 'air', elements: els, cycle: { steps: [{ name: 'Fill', set: [{ id: els[1].id, on: true }], until: { kind: 'value', id: els[3].id, op: '>', v: 6013 }, max: 60 }] } });
   ok(near(r.used, 2 * 5000 / PATM, 0.03), `a cycle that fills 2 l to 5 bar(g) uses ${r.used.toFixed(2)} sl (${(2 * 5000 / PATM).toFixed(2)})`);
 }
+// ---- The flow into a full vessel ends, also through a wide tube, where a tiny pressure difference already drives a large flow
+for (const [dmm, lm] of [[12, 1], [20, 0.05]]) {
+  const s = sim('air', [src(0, 0, 7000), E('pipe', 0, 0, 10, 0, { dmm, lm }), E('chamber', 10, 0, 10, 4, { V: 0.1, A: 0, mat: 'none' })]);
+  run(s, 3, 0.01);
+  ok(Math.abs(VAC.slmOf(part(s, 'pipe')._Q, s.ctx)) < 0.2, `full vessel behind a tube ⌀${dmm} mm × ${lm} m: ${VAC.slmOf(part(s, 'pipe')._Q, s.ctx).toFixed(3)} sl/min`);
+}
 console.log(bad ? `${bad} FAILED` : 'All tests passed'); process.exit(bad ? 1 : 0);

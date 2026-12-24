@@ -8,7 +8,6 @@ import { position } from './cylinder.ts';
 import { speed } from './motor.ts';
 import { PATM } from './format.ts';
 import { METER_C, slmOf } from './gas-flow.ts';
-import { netFlow } from './line-flow.ts';
 import * as phase from './phase.ts';
 import { Sim } from './sim.ts';
 import { docSubstance } from './substances.ts';
@@ -59,7 +58,7 @@ export class CycleRun {
   constructor(sim: CycleRun['sim'], cycle?: Cycle | null) { this.sim = sim; this.cycle = cycle; this.steps = (cycle && cycle.steps) || []; this.res = []; this.i = -1; this.done = !this.steps.length; }
   byId(id: number) { return this.sim.elements.find(e => e.id === id); }
   start() {
-    this.res = []; this.i = -1; this.done = false; this.t0 = this.tUse = this.sim.t; this.used = 0;
+    this.res = []; this.i = -1; this.done = false; this.t0 = this.tUse = this.sim.t; this.used = 0; this.sim.taken = 0;
     this.sim.startTimer();
     this.next();
   }
@@ -80,9 +79,8 @@ export class CycleRun {
   // call after every sim.step
   tick() {
     if (this.done || this.i < 0) return;
-    let q = 0; const tUse = this.tUse; // sl/min
-    if (this.sim.domain === 'gas') for (const e of this.sim.elements) if (e.t === 'source' && e.p > PATM * 1.01 && e._n) q += Math.max(slmOf(netFlow(this.sim, e), this.sim.ctx), 0);
-    this.tUse = this.sim.t;
+    const tUse = this.tUse, q = this.sim.domain === 'gas' && this.sim.t > tUse ? slmOf((this.sim.taken || 0) / (this.sim.t - tUse), this.sim.ctx) : 0; // sl/min
+    this.sim.taken = 0; this.tUse = this.sim.t;
     const st = this.steps[this.i], u: Until = st.until || { kind: 'time', s: 0 }, t = this.sim.t;
     let tHit: number | null = null;
     if (u.kind === 'time') { if (t - this.tStart >= (u.s || 0) - 1e-9) tHit = this.tStart + (u.s || 0); }

@@ -193,5 +193,49 @@ for (const [V0, p2, p1, p0, gasn, ref] of [[15, 8.5, 3.8, 3.5, 'slow', 6.7], [1.
   }
 }
 
+// 12 Suction cups ⌀32 mm of 7 types on ground steel (Ra 0.8 µm), pulled off at 20 mm/min: Sandor et al., Materiale Plastice 60 (2023) No. 1.
+//   The simulator gives the ideal force, pressure difference × area. The hint "at least three times the weight" has to cover every measured point.
+{
+  const cup = { on: true, dcup: 32, cups: 1 }, levels = [300, 500, 700, 900], all = [];
+  const F = { BS: [13.6, 20.53, 24.6, 31.13], BU: [15.27, 26.67, 33, 35.6], BN: [16.47, 30.2, 36.4, 39.67], CN: [16.8, 28.33, 38.2, 47.07], CS: [15, 23.67, 25.87, 25.93], UN: [16.07, 26.07, 34.73, 37.93], US: [15.27, 24.73, 29.87, 30.67] };
+  levels.forEach((v, i) => {
+    const r = Object.values(F).map(f => f[i] / V.holdingForce(cup, 1013 - v)); all.push(...r);
+    is(`Suction cups at ${v} mbar vacuum: they tear off at ${(Math.min(...r) * 100).toFixed(0)} … ${(Math.max(...r) * 100).toFixed(0)} % of the calculated force`, r.every(x => x > 1 / 3 && x < 0.8));
+  });
+  is(`28 points, mean ${(all.reduce((a, b) => a + b) / all.length * 100).toFixed(0)} %`, all.length === 28);
+  // sideways force at 600 mbar vacuum on a dry, smooth surface, measured by the manufacturer (Schmalz SAF 30 … 125)
+  const side = Object.entries({ 30: 30, 40: 52, 50: 80, 60: 105, 80: 205, 100: 310, 125: 475 }).map(([d, f]) => f / V.holdingForce({ on: true, dcup: +d, cups: 1 }, 413));
+  is(`Suction cups pushed sideways: ${(Math.min(...side) * 100).toFixed(0)} … ${(Math.max(...side) * 100).toFixed(0)} % of the calculated force`, side.every(x => x > 0.55 && x < 0.75));
+}
+
+// 13 Small hermetic compressors, R134a, calorimeter tables of the datasheets: Huayi L30HL (3.10 cm³) and Danfoss GD24AA (2.44 cm³).
+//   Suction gas and liquid at 32 °C, 2900 rpm assumed. Dead volume 5 %, efficiency from the COP at the rated point (−23.3 / 55 °C).
+{
+  const K = 'R134a', TE = [-35, -30, -25, -23.3, -20, -15, -10], st = (p, h) => ({ ...V.statePh(K, p, h), p, h });
+  const TABLES = { L30HL: [3.1, 33.5, { 40: '33/61 46/64 63/69 69/71 83/76 106/85 133/95', 45: '30/60 43/64 59/70 65/72 79/77 102/87 128/98', 50: '27/59 40/64 55/71 62/73 75/79 97/89 123/101', 55: '24/59 36/64 52/72 58/74 71/81 93/92 118/105' }],
+    GD24AA: [2.44, 25, { 55: '13/52 23/59 36/67 41/70 51/76 69/85 90/94' }] };
+  for (const [name, [disp, eta, rows]] of Object.entries(TABLES)) {
+    const at = (te, tc, c, e) => {
+      const p1 = V.psat(K, te), p2 = V.psat(K, tc), a = st(p1, V.hPT(K, p1, 32)), r = V.TYPES.compressor.two({ on: true, disp, rpm: 2900, c, eta: e }, a, st(p2, V.hPT(K, p2, tc + 20)), { key: K });
+      return [r.m * (a.h - V.hPT(K, p2, 32)) * 1000, r.m * (r.h - a.h) * 1000]; // cooling and power in W
+    };
+    const dev = (c, e, from) => Object.entries(rows).flatMap(([tc, row]) => row.split(' ').map((x, i) => { const [q, w] = x.split('/').map(Number), [Q, W] = at(TE[i], +tc, c, e); return [TE[i], Q / (q * 1.163) * 100 - 100, W / w * 100 - 100]; })).filter(x => x[0] >= from);
+    const span = (d, k) => `${Math.min(...d.map(x => x[k])).toFixed(0)} … ${Math.max(...d.map(x => x[k])).toFixed(0)} %`;
+    const d = dev(5, eta, -25), rated = d.find(x => x[0] === -23.3), old = dev(3, 60, -25);
+    console.log(`     ${name} with 3 % and 60 %: cooling ${span(old, 1)}, power ${span(old, 2)}`);
+    is(`Compressor ${name}, evaporating −25 … −10 °C: cooling ${span(d, 1)}, power ${span(d, 2)}`, d.every(x => x[1] > -16 && x[1] < 35 && x[2] > -20 && x[2] < 55));
+  }
+}
+
+// 14 Compressed air per cycle of a cylinder ⌀32/12 × 200 mm at 7 bar abs, hose ⌀5.5 mm × 0.5 m to each end: 2.20 standard litres measured
+//   (TU Dresden, Actuators 13 (2024) 44, table 3). Assumed: spool valve that closes both paths while it switches, friction 25 N.
+{
+  const valve = E(1, 'valve4', 0, 0, 128, 0, { on: false, cross: 'closed', spec: 'iso', C: 3, b: 0.3 }), [, , B, R] = V.postsOf(valve), cyl = E(9, 'cyl', 480, 0, 800, 0, { dbore: 32, drod: 12, stroke: 200, mass: 3, fric: 25 });
+  const els = [valve, E(2, 'source', 0, 0, 0, -48, { p: 7000 }), E(3, 'source', R.x, R.y, -48, R.y, { p: 1013 }), E(4, 'pipe', 128, 0, 480, 0, { dmm: 5.5, lm: 0.5 }), E(5, 'wire', B.x, B.y, 320, 480), E(6, 'pipe', 320, 480, 800, 480, { dmm: 5.5, lm: 0.5 }), E(7, 'wire', 800, 480, 800, 0), cyl];
+  const move = on => [{ name: 'move', set: [{ id: 1, on }], until: { kind: 'time', s: 2 } }], used = steps => V.runCycle({ sub: 'air', elements: structuredClone(els), cycle: { steps } }).used;
+  const one = [...move(true), ...move(false)];
+  rel('Compressed air per cycle, cylinder ⌀32 × 200 mm [sl]', used([...one, ...one]) - used(one), 2.2, 8);
+}
+
 console.log(fail ? `${fail} experiment comparison(s) out of tolerance` : 'all experiments reproduced within tolerance');
 process.exit(fail ? 1 : 0);

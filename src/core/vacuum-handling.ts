@@ -47,7 +47,7 @@ export const cup: OnePort = {
   params: [P('dcup', 'Cup diameter', 'mm', 40, { hint: 'Diameter of the sealed area. Under vacuum it is often 5 to 10 % smaller than the diameter in the catalogue.' }), P('cups', 'Number of cups', '', 1), P('mwork', 'Mass of the workpiece', 'kg', 2),
     P('on', 'Workpiece on the cup', '', true, { type: 'bool' }), P('qleak', 'Leakage at the lip (all cups)', 'sl/min', 0.5, { hint: 'At full vacuum. Smooth and dense: almost 0. Rough or porous, e.g. cardboard: many sl/min; measure it with a flow meter.' }),
     P('vcup', 'Inner volume per cup', 'cm³', 10), P('dopen', 'Bore of the cup fitting', 'mm', 4, { hint: 'Air flows in through it while no workpiece covers the cup.' })],
-  desc: 'Suction cup with a workpiece. Holding force = pressure below the atmosphere × area. For lifting straight up, the force should be at least twice the weight; for fast or sideways movement four times or more. Click to put the workpiece on or take it away.',
+  desc: 'Suction cup with a workpiece. Holding force = pressure below the atmosphere × area. Real cups tear off earlier: in a published test at 36 to 75 % of this force. For lifting straight up, plan at least three times the weight; for fast or sideways movement four times or more. Click to put the workpiece on or take it away.',
   flow(e, p, c) {
     if (e.on) return -e.qleak * perSlm(c) * (1 - p / PATM);
     const d = e.dopen / 10, a = Math.PI / 4 * d * d * e.cups;
@@ -60,7 +60,7 @@ export const cup: OnePort = {
   info(e, p) {
     if (!e.on) return [['State', 'no workpiece']] as Rows;
     const f = holdingForce(e, p), w = weight(e), s = w > 0 ? f / w : Infinity;
-    return [['State', s < 1 ? 'workpiece not held' : s < 2 ? 'held, but less than twice the weight' : 'workpiece held'], ['Vacuum', `${fix(Math.max(0, 1 - p / PATM) * 100, 0)} %`],
+    return [['State', s < 1 ? 'workpiece not held' : s < 3 ? 'little reserve, less than three times the weight' : 'workpiece held'], ['Vacuum', `${fix(Math.max(0, 1 - p / PATM) * 100, 0)} %`],
       ['Holding force', `${fmtNum(f)} N`], ['Weight of the workpiece', `${fmtNum(w)} N`], ...(w > 0 ? [['Force ÷ weight', fix(s, 1)] as [string, string]] : [])];
   },
 };

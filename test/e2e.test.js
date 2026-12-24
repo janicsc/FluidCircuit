@@ -543,7 +543,7 @@ const KV = {
     ok(/Pressure–enthalpy/.test(await p.textContent('#dlg')) && await p.$eval('#ph', c => c.width > 300 && new Set(c.getContext('2d').getImageData(0, 0, c.width, c.height).data).size > 20), 'the p–h diagram opens and is drawn');
     await p.keyboard.press('Escape');
     await p.click('#c-ss'); await p.waitForSelector('#dlg h4', { timeout: 30000 });
-    ok(/COP of the circuit/.test(await p.textContent('#dlg')) && /-22\.\d °C/.test(await p.textContent('#dlg')), 'steady state lists compartment temperature, power and COP');
+    ok(/COP of the circuit/.test(await p.textContent('#dlg')) && /-20\.\d °C/.test(await p.textContent('#dlg')), 'steady state lists compartment temperature, power and COP');
     await p.keyboard.press('Escape');
     // the same parts with air: left out, with the reason
     await p.focus('#cv'); await p.keyboard.press('Escape'); await p.selectOption('#sub', 'air'); await p.waitForTimeout(200);

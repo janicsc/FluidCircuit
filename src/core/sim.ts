@@ -41,6 +41,7 @@ export class Sim implements SimState {
   /** a liquid is at its boiling point, set by liquidThermal */ boils = false;
   elements: El[] = []; parts: El[] = []; net!: Net; t = 0; /** start of the cycle timer */ tEvent = 0;
   floor = -Infinity;
+  taken?: number;
   /** temperature of the liquid properties: mean of the circuit */ propT = 20;
   /** net flow into the nodes and its derivatives by the pressures */ F!: Float64Array; J!: Float64Array[];
   _sub?: string; _fl?: { sub: string; T: number; c: CustomLiquid; f: Liquid };
@@ -183,8 +184,9 @@ export class Sim implements SimState {
         A[i][i] += c;
         b[i] = this.F[i] - (held(i, p[i]) - held(i, p0[i])) / dt;
       }
+      // a wide, short tube carries a lot of flow at a tiny pressure difference: what is out of balance must be small, too
+      conv = !pos || nodes.every((x, i) => x.fixed != null || Math.abs(b[i]) * dt < 1e-5 * x.V * p[i]); worst = 0;
       const d = solveLinear(A, b);
-      conv = true; worst = 0;
       const full = new Float64Array(n);
       for (let i = 0; i < n; i++) {
         if (nodes[i].fixed != null) { full[i] = p[i]; continue; }
@@ -214,7 +216,8 @@ export class Sim implements SimState {
           evalFlows(this.parts, q, ctx, Ft, null);
           const rq = resid(q, Ft);
           if (rq < bestR) { bestR = rq; best = q; }
-          if (rq <= r0 * (1 - 1e-4 * lam)) break;
+          else if (bestR < r0) break; // the shorter step was no better
+          if (rq <= 0.1 * r0) break;
           lam /= 2;
         }
       }
@@ -228,7 +231,13 @@ export class Sim implements SimState {
     const r = this.solve(p0, dt);
     const ctx = Object.assign(this.ctx, { dt, p0 }), moved = this.parts.filter(e => !e._off && e._n[0] !== e._n[1] && TYPES[e.t].store);
     const each = (f: (T: PartType, e: El, pa: number, pb: number) => unknown) => moved.some(e => f(TYPES[e.t], e, r.p[e._n[0]], r.p[e._n[1]]));
-    if (depth >= 10 || (r.conv && !each((T, e, pa, pb) => T.coarse!(e, pa, pb, ctx)))) { each((T, e, pa, pb) => T.commit!(e, pa, pb, ctx)); return r.p; }
+    if (depth >= 10 || (r.conv && !each((T, e, pa, pb) => T.coarse!(e, pa, pb, ctx)))) {
+      if (this.taken != null) { // in every part of the step, because the flow changes quickly when a valve switches
+        evalFlows(this.parts, r.p, ctx, this.F, null);
+        this.net.nodes.forEach((x, i) => { if (x.fixed != null && x.fixed > PATM * 1.01) this.taken! += Math.max(-this.F[i], 0) * dt; });
+      }
+      each((T, e, pa, pb) => T.commit!(e, pa, pb, ctx)); return r.p;
+    }
     const pm = this.solveAdaptive(p0, dt / 2, depth + 1);
     return this.solveAdaptive(pm, dt / 2, depth + 1);
   }

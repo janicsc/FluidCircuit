@@ -2001,8 +2001,8 @@
     params: [
       P("disp", "Displacement", "cm³", 5),
       P("rpm", "Speed", "1/min", 2900),
-      P("c", "Dead volume", "% of displacement", 3),
-      P("eta", "Isentropic efficiency", "%", 60, { hint: "Ideal power divided by real power, incl. motor when its heat goes into the refrigerant. Small hermetic compressors: 45–65 %." }),
+      P("c", "Dead volume", "% of displacement", 3, { hint: "Lowers the flow at a high pressure ratio. Small hermetic compressors: about 5 %, which also covers leakage and warm suction gas. Adjust it until the cooling power agrees with the datasheet." }),
+      P("eta", "Isentropic efficiency", "%", 60, { hint: "Ideal power divided by real power, incl. motor when its heat goes into the refrigerant. Small hermetic compressors: 40–55 %, below 4 cm³ often only 25–35 %. Adjust it until the power agrees with the datasheet." }),
       P("on", "Running", "", true, { type: "bool" })
     ],
     desc: "Piston compressor: volume flow = displacement × speed × volumetric efficiency (gas expanding from the dead volume). The power is the isentropic power divided by the efficiency; all of it heats the vapour. It sucks vapour from its shell, where liquid collects. Drawn from suction to discharge; a stopped compressor is closed.",
@@ -2890,7 +2890,7 @@
       P("vcup", "Inner volume per cup", "cm³", 10),
       P("dopen", "Bore of the cup fitting", "mm", 4, { hint: "Air flows in through it while no workpiece covers the cup." })
     ],
-    desc: "Suction cup with a workpiece. Holding force = pressure below the atmosphere × area. For lifting straight up, the force should be at least twice the weight; for fast or sideways movement four times or more. Click to put the workpiece on or take it away.",
+    desc: "Suction cup with a workpiece. Holding force = pressure below the atmosphere × area. Real cups tear off earlier: in a published test at 36 to 75 % of this force. For lifting straight up, plan at least three times the weight; for fast or sideways movement four times or more. Click to put the workpiece on or take it away.",
     flow(e, p, c) {
       if (e.on) return -e.qleak * perSlm(c) * (1 - p / PATM);
       const d = e.dopen / 10, a = Math.PI / 4 * d * d * e.cups;
@@ -2909,7 +2909,7 @@
       if (!e.on) return [["State", "no workpiece"]];
       const f = holdingForce(e, p), w = weight(e), s = w > 0 ? f / w : Infinity;
       return [
-        ["State", s < 1 ? "workpiece not held" : s < 2 ? "held, but less than twice the weight" : "workpiece held"],
+        ["State", s < 1 ? "workpiece not held" : s < 3 ? "little reserve, less than three times the weight" : "workpiece held"],
         ["Vacuum", `${fix(Math.max(0, 1 - p / PATM) * 100, 0)} %`],
         ["Holding force", `${fmtNum(f)} N`],
         ["Weight of the workpiece", `${fmtNum(w)} N`],
@@ -3424,6 +3424,7 @@
     /** start of the cycle timer */
     tEvent = 0;
     floor = -Infinity;
+    taken;
     /** temperature of the liquid properties: mean of the circuit */
     propT = 20;
     /** net flow into the nodes and its derivatives by the pressures */
@@ -3635,9 +3636,9 @@
           A[i][i] += c;
           b[i] = this.F[i] - (held(i, p[i]) - held(i, p0[i])) / dt;
         }
-        const d = solveLinear(A, b);
-        conv = true;
+        conv = !pos || nodes.every((x, i) => x.fixed != null || Math.abs(b[i]) * dt < 1e-5 * x.V * p[i]);
         worst = 0;
+        const d = solveLinear(A, b);
         const full = new Float64Array(n);
         for (let i = 0; i < n; i++) {
           if (nodes[i].fixed != null) {
@@ -3674,8 +3675,8 @@
             if (rq < bestR) {
               bestR = rq;
               best = q;
-            }
-            if (rq <= r0 * (1 - 1e-4 * lam)) break;
+            } else if (bestR < r0) break;
+            if (rq <= 0.1 * r0) break;
             lam /= 2;
           }
         }
@@ -3689,6 +3690,12 @@
       const ctx = Object.assign(this.ctx, { dt, p0 }), moved = this.parts.filter((e) => !e._off && e._n[0] !== e._n[1] && TYPES[e.t].store);
       const each = (f) => moved.some((e) => f(TYPES[e.t], e, r.p[e._n[0]], r.p[e._n[1]]));
       if (depth >= 10 || r.conv && !each((T, e, pa, pb) => T.coarse(e, pa, pb, ctx))) {
+        if (this.taken != null) {
+          evalFlows(this.parts, r.p, ctx, this.F, null);
+          this.net.nodes.forEach((x, i) => {
+            if (x.fixed != null && x.fixed > PATM * 1.01) this.taken += Math.max(-this.F[i], 0) * dt;
+          });
+        }
         each((T, e, pa, pb) => T.commit(e, pa, pb, ctx));
         return r.p;
       }
@@ -3820,6 +3827,7 @@
       this.done = false;
       this.t0 = this.tUse = this.sim.t;
       this.used = 0;
+      this.sim.taken = 0;
       this.sim.startTimer();
       this.next();
     }
@@ -3848,11 +3856,8 @@
     // call after every sim.step
     tick() {
       if (this.done || this.i < 0) return;
-      let q = 0;
-      const tUse = this.tUse;
-      if (this.sim.domain === "gas") {
-        for (const e of this.sim.elements) if (e.t === "source" && e.p > PATM * 1.01 && e._n) q += Math.max(slmOf(netFlow(this.sim, e), this.sim.ctx), 0);
-      }
+      const tUse = this.tUse, q = this.sim.domain === "gas" && this.sim.t > tUse ? slmOf((this.sim.taken || 0) / (this.sim.t - tUse), this.sim.ctx) : 0;
+      this.sim.taken = 0;
       this.tUse = this.sim.t;
       const st = this.steps[this.i], u2 = st.until || { kind: "time", s: 0 }, t = this.sim.t;
       let tHit = null;
