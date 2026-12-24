@@ -169,13 +169,12 @@
     if (!isLiq() || !sim.net) return;
     let lo = Infinity, hi = -Infinity;
     for (const n of sim.net.nodes) { lo = Math.min(lo, n.T); hi = Math.max(hi, n.T); }
-    for (const e of sim.elements) if (e.t === 'lpart' && e.T != null) { lo = Math.min(lo, e.T); hi = Math.max(hi, e.T); }
-    for (const e of sim.elements) if (e.t === 'evaporator' && sim.two) { const t = TYPES.evaporator.T(e, sim); lo = Math.min(lo, t); hi = Math.max(hi, t); }
+    for (const e of sim.elements) { const t = VIEW[e.t].temp && VIEW[e.t].temp(e); if (t != null) { lo = Math.min(lo, t); hi = Math.max(hi, t); } }
     if (!isFinite(lo)) { lo = 18; hi = 22; }
     const same = hi - lo < 0.5;
     if (hi - lo < 2) { const m = (hi + lo) / 2; lo = m - 1; hi = m + 1; }
     trange.lo = lo; trange.hi = hi;
-    byP = !sim.two && same && !sim.elements.some(e => ['lpart', 'radiator', 'ltemp'].includes(e.t));
+    byP = !sim.two && same && !sim.elements.some(e => VIEW[e.t].byTemp);
     if (byP) { const l = sim.net.nodes.filter(x => x.conn).map(x => x.p); prange.lo = Math.min(0, ...l); if (prange.lo > -5e-3) prange.lo = 0; prange.hi = Math.max(0.1, ...l); }
   }
 
@@ -205,7 +204,8 @@
 
   // ---- Element helpers -----------------------------------------------------
   // usual sizes for liquids and compressed air; the standard values of the parts are those of vacuum lines
-  const usual = t => (isLiq() && /^oil/.test(sim.sub) ? { pipe: { dmm: 10 }, cyl: { dbore: 40, drod: 25, stroke: 300, load: 5000, mass: 50 }, valve4: { Kv: 3 }, lpump: { prelief: 200 }, relief: { pset: 1e5 + 1013 }, accu: { ppre: 6e4 + 1013, gasn: 'fast' }, regulator: { pset: 5e4 + 1013 }, needle: { amax: 10, open: 50 } } : isLiq() ? { pipe: { dmm: 10 }, cyl: { dbore: 40, drod: 25, stroke: 300, load: 500, mass: 50 }, valve4: { Kv: 3 }, needle: { amax: 50, open: 50 } } : VAC.pressUnit() === 'Pa(g)' ? { pipe: { dmm: 100, lm: 2 }, valve: { dmm: 100, lmm: 100 }, orifice: { dia: 50 }, chamber: { V: 200 } } : gaugeUnit() ? { pipe: { dmm: 6 }, valve: { dmm: 6, lmm: 20 }, chamber: { V: 2 }, leak: { QL: 10 * VAC.PATM / 60000 }, needle: { amax: 5, open: 50 } } : {})[t];
+  const useOf = () => (isLiq() ? (/^oil/.test(sim.sub) ? 'oil' : 'liquid') : VAC.pressUnit() === 'Pa(g)' ? 'duct' : gaugeUnit() ? 'air' : '');
+  const usual = t => (VIEW[t].usual || {})[useOf()];
   function newElement(preset, x1, y1, x2, y2) {
     const T = TYPES[preset.t];
     const e = { id: nextId++, t: preset.t, x1, y1, x2, y2 };
@@ -221,7 +221,7 @@
     if (ny < -0.01 || (Math.abs(ny) < 0.01 && nx < 0)) { nx = -nx; ny = -ny; }
     return { dx, dy, L, ux, uy, nx, ny, mx: (e.x1 + e.x2) / 2, my: (e.y1 + e.y2) / 2 };
   }
-  const typeName = e => (VAC.isValve(e) ? (e.sw === false ? 'Fitting' : 'Valve') : e.t === 'lpump' ? (e.kind === 'positive' ? 'Gear pump' : 'Centrifugal pump') : e.t === 'source' && e.p != null ? (Math.abs(e.p - VAC.PATM) < 1 ? (isLiq() ? 'Return / open tank' : 'Atmosphere') : isLiq() ? 'Supply' : 'Gas supply') : e.t === 'gauge' && e.kind !== 'mano' ? 'Vacuum gauge' : TYPES[e.t].name);
+  const typeName = e => (VIEW[e.t].title ? VIEW[e.t].title(e) : TYPES[e.t].name);
   const elName = e => e.name || typeName(e);
   const pOf = (e, i = 0) => (sim.net && e._n ? sim.net.nodes[e._n[i]].p : (isLiq() ? 0 : 1013));
   const labelOf = e => TYPES[e.t].label(e, isLiq());
@@ -320,30 +320,22 @@
     if (syncPhase()) toast(sim.two ? 'Now calculated with evaporation and condensation' : `Now calculated as a ${isLiq() ? 'liquid' : 'gas'} – parts and units follow`);
   }
 
+  // what the interface knows about each type of part, see js/parts.js
+  const VIEW = VAC.partViews({ sim, isLiq, gaugeUnit, byMass: () => byMass(), pOf, tOf, ncol, pcol, tcol, labelOf, stateText, flowText: e => flowText(e), gasFlow: v => gasFlow(v), gasFlowRow: (n, q) => gasFlowRow(n, q), fmtUnit: (v, u) => fmtUnit(v, u) });
+
   // ---- Hit testing -----------------------------------------------------------
   function distSeg(px, py, x1, y1, x2, y2) {
     const dx = x2 - x1, dy = y2 - y1, l2 = dx * dx + dy * dy;
     const t = l2 ? clamp(((px - x1) * dx + (py - y1) * dy) / l2, 0, 1) : 0;
     return Math.hypot(px - x1 - t * dx, py - y1 - t * dy);
   }
-  function bodyDist(e, w) {
-    if (e.t === 'cyl') { // the body lies beside the line
-      const g = geom(e), dx = w.x - g.mx, dy = w.y - g.my;
-      return Math.hypot(Math.max(0, Math.abs(dx * g.ux + dy * g.uy) - CYL), Math.max(0, Math.abs(dx * g.nx + dy * g.ny + 17) - 15));
-    }
-    if (TYPES[e.t].n !== 1) return Infinity;
-    if (e.t === 'chamber') {
-      const ddx = Math.abs(w.x - e.x2) - 42, ddy = Math.abs(w.y - e.y2) - 24;
-      return Math.max(ddx, ddy, 0) === 0 ? 0 : Math.hypot(Math.max(ddx, 0), Math.max(ddy, 0));
-    }
-    return Math.max(0, Math.hypot(w.x - e.x2, w.y - e.y2) - 16);
-  }
-  function boxDist4(e, w) { const l = VAC.leadsOf(e); return Math.hypot(...['x', 'y'].map(k => { const v = l.map(p => p[k]); return Math.max(Math.min(...v) - w[k], w[k] - Math.max(...v), 0); })); }
+  // distance of a point from the symbol, for parts whose symbol is not on their line
+  const bodyDist = (e, w) => (VIEW[e.t].dist ? VIEW[e.t].dist(e, w, geom(e)) : TYPES[e.t].n === 1 ? Math.max(0, Math.hypot(w.x - e.x2, w.y - e.y2) - 16) : Infinity);
   function hitElement(w) {
     let best = null, bd = 9 / view.s + 2;
     for (let i = sim.elements.length - 1; i >= 0; i--) {
       const e = sim.elements[i];
-      const d = Math.min(distSeg(w.x, w.y, e.x1, e.y1, e.x2, e.y2), bodyDist(e, w), ...VAC.postsOf(e).map((p, i) => { const m = VAC.leadsOf(e)[i] || p; return distSeg(w.x, w.y, m.x, m.y, p.x, p.y); }).slice(2), e.t === 'valve4' ? boxDist4(e, w) : Infinity);
+      const d = Math.min(distSeg(w.x, w.y, e.x1, e.y1, e.x2, e.y2), bodyDist(e, w), ...VAC.postsOf(e).map((p, i) => { const m = VAC.leadsOf(e)[i] || p; return distSeg(w.x, w.y, m.x, m.y, p.x, p.y); }).slice(2));
       if (d < bd) { bd = d; best = e; }
     }
     return best;
@@ -393,73 +385,7 @@
   }
   let BG = C.screen, PLATE = C.plate, icon = false; // icon: only the symbol of a part, without readings
 
-  const CYL = 34; // half of the length of the cylinder symbol
-  function bodyHalf(e) {
-    switch (e.t) {
-      case 'cyl': return CYL - 9;
-      case 'valve4': return 20;
-      case 'ejector': return 19;
-      case 'valve': case 'needle': case 'valve3': return 11;
-      case 'cvalve': return e.sw === false ? 7 : 11;
-      case 'orifice': return 4;
-      case 'check': return 8;
-      case 'regulator': case 'relief': return 12;
-      case 'rotary': case 'roots': case 'turbo': case 'diffusion': case 'lpump': case 'compressor': case 'fan': case 'hmotor': return 17;
-      case 'txv': return 11;
-      case 'lflow': return 11;
-      case 'lpart': case 'condenser': case 'evaporator': case 'radiator': return 30;
-      default: return 0;
-    }
-  }
-
-  function drawPumpGlyph(e, x, y, r, ux, uy, col, rot) {
-    // DIN-style pump: circle with converging lines pointing to the outlet
-    circle(x, y, r, BG, col, 2);
-    if (ux != null) {
-      const nx = -uy, ny = ux;
-      cx.strokeStyle = col; cx.lineWidth = 1.5; cx.beginPath();
-      cx.moveTo(x + nx * r * 0.98 - ux * 2, y + ny * r * 0.98 - uy * 2);
-      cx.lineTo(x + ux * r, y + uy * r);
-      cx.lineTo(x - nx * r * 0.98 - ux * 2, y - ny * r * 0.98 - uy * 2);
-      cx.stroke();
-    }
-    cx.save(); cx.translate(x, y); cx.rotate(rot || 0);
-    cx.strokeStyle = col; cx.fillStyle = col; cx.lineWidth = 1.5;
-    const g = r * 0.45;
-    switch (e.t) {
-      case 'compressor': // piston in its cylinder
-        cx.beginPath(); cx.arc(0, 0, g * 0.75, 0, Math.PI * 2); cx.stroke(); circle(g * 0.35, 0, g * 0.25, col);
-        break;
-      case 'rotary':
-        cx.beginPath(); cx.arc(g * 0.3, 0, g * 0.7, 0, Math.PI * 2); cx.stroke();
-        cx.beginPath(); cx.moveTo(-g * 0.4, 0); cx.lineTo(g, 0); cx.stroke();
-        break;
-      case 'roots':
-        for (const s of [-1, 1]) { cx.beginPath(); cx.ellipse(0, s * g * 0.45, g * 0.75, g * 0.35, 0, 0, Math.PI * 2); cx.stroke(); }
-        break;
-      case 'turbo':
-        for (let k = 0; k < 5; k++) { cx.rotate(Math.PI * 2 / 5); cx.beginPath(); cx.moveTo(0, 0); cx.quadraticCurveTo(g * 0.6, -g * 0.3, g, 0); cx.stroke(); }
-        break;
-      case 'fan':
-        for (let k = 0; k < 3; k++) { cx.rotate(Math.PI * 2 / 3); cx.beginPath(); cx.moveTo(0, 0); cx.quadraticCurveTo(g * 0.2, -g * 0.9, g, -g * 0.25); cx.quadraticCurveTo(g * 0.7, g * 0.15, 0, 0); cx.fill(); }
-        break;
-      case 'diffusion':
-        for (const s of [-1, 0, 1]) { cx.beginPath(); cx.moveTo(-g * 0.6, s * g * 0.6 + g * 0.2); cx.lineTo(0, s * g * 0.6 - g * 0.2); cx.lineTo(g * 0.6, s * g * 0.6 + g * 0.2); cx.stroke(); }
-        break;
-      case 'cryo':
-        for (let k = 0; k < 3; k++) { cx.rotate(Math.PI / 3); cx.beginPath(); cx.moveTo(-g, 0); cx.lineTo(g, 0); cx.stroke(); }
-        break;
-      case 'lpump':
-        for (let k = 0; k < 4; k++) { cx.rotate(Math.PI / 2); cx.beginPath(); cx.moveTo(g * 0.2, 0); cx.quadraticCurveTo(g * 0.7, g * 0.1, g, g * 0.5); cx.stroke(); }
-        circle(0, 0, g * 0.22, null, cx.strokeStyle, 1.5);
-        break;
-      case 'ion':
-        cx.beginPath(); cx.rect(-g * 0.8, -g * 0.8, g * 1.6, g * 1.6); cx.stroke();
-        cx.beginPath(); cx.moveTo(-g * 0.8, 0); cx.lineTo(g * 0.8, 0); cx.stroke();
-        break;
-    }
-    cx.restore();
-  }
+  const halfOf = e => { const h = VIEW[e.t].half; return typeof h === 'function' ? h(e) : h || 0; }; // half length of the symbol along the line
 
   const isOn = e => (TYPES[e.t].toggle ? !!e[TYPES[e.t].toggle] : true);
   const canToggle = e => !!TYPES[e.t].toggle && e.sw !== false;
@@ -492,367 +418,33 @@
     if (opts.labels && name) { if (vert) text(name, x + 15, y - 2, C.label, 'left'); else text(name, x, y + 20, C.label, 'center'); }
     if (tm) drawTimer(tm, vert ? x + 15 : r.lx, vert ? y + 9 : r.ly + 20, e.tHit != null);
   }
-  function drawElement(e, now) {
+  function drawElement(e) {
     const T0 = TYPES[e.t];
-    if (!e._off) { drawPart(e, now); return; }
-    cx.globalAlpha = 0.35; drawPart(e, now); cx.globalAlpha = 1; // kept in the circuit, not calculated
+    if (!e._off) { drawPart(e); return; }
+    cx.globalAlpha = 0.35; drawPart(e); cx.globalAlpha = 1; // kept in the circuit, not calculated
     const x = TYPES[e.t].n === 1 ? e.x2 : (e.x1 + e.x2) / 2, y = TYPES[e.t].n === 1 ? e.y2 : (e.y1 + e.y2) / 2;
     text(T0.only === 'phase' ? 'needs a refrigerant' : isLiq() ? 'only for gases' : 'only for liquids', x, y - (TYPES[e.t].n === 1 ? 46 : 30), C.note, 'center');
   }
-  // 3/2 valve: a triangle for each port, filled while its path is closed; actuator opposite port 3
-  function drawValve3(e, g, ca, cb, mark) {
-    const l = VAC.postsOf(e), m = VAC.middle(e), [s12, s23] = VAC.shares(e), cc = ncol(e, 2);
-    const dir = p => { const d = Math.hypot(p.x - m.x, p.y - m.y) || 1; return { x: (p.x - m.x) / d, y: (p.y - m.y) / d }; };
-    if (mark) { cx.lineCap = 'round'; line(m.x, m.y, l[2].x, l[2].y, mark, 16); cx.lineCap = 'butt'; }
-    l.forEach((p, i) => {
-      const u = dir(p), open = [s12 > 0, true, s23 > 0][i], a = 11, b = 7;
-      line(p.x, p.y, m.x + u.x * a, m.y + u.y * a, [ca, cb, cc][i], 3);
-      cx.beginPath(); cx.moveTo(m.x, m.y); cx.lineTo(m.x + u.x * a - u.y * b, m.y + u.y * a + u.x * b); cx.lineTo(m.x + u.x * a + u.y * b, m.y + u.y * a - u.x * b); cx.closePath();
-      cx.fillStyle = open ? BG : C.body; cx.fill(); cx.strokeStyle = open ? C.ink : C.body; cx.lineWidth = 1.6; cx.stroke();
-      if (opts.labels) text(String(i + 1), m.x + u.x * 19 + (Math.abs(u.x) > 0.5 ? 0 : 7), m.y + u.y * 19 - (Math.abs(u.x) > 0.5 ? 8 : 0), C.label);
+  // what the symbols are drawn with, see js/parts.js
+  const D = { line, text, circle, lcd: drawLCD, timer: drawTimer, meter: drawMeter, get cx() { return cx; }, get C() { return C; }, get BG() { return BG; }, get PLATE() { return PLATE; }, get icon() { return icon; }, get labels() { return opts.labels; } };
+  function drawPart(e) {
+    const T = TYPES[e.t], V = VIEW[e.t], g = geom(e), h = halfOf(e);
+    const ca = ncol(e, 0), cb = T.n === 2 ? ncol(e, 1) : ca, mark = selection.has(e) ? C.sel : hover === e ? C.hov : null;
+    if (mark) { cx.lineCap = 'round'; line(e.x1, e.y1, e.x2, e.y2, mark, 16); cx.lineCap = 'butt'; }
+    if (T.n === 1) line(e.x1, e.y1, e.x2, e.y2, ca, 3);
+    else if (!V.ownLine) { line(e.x1, e.y1, g.mx - g.ux * h, g.my - g.uy * h, ca, 3); line(g.mx + g.ux * h, g.my + g.uy * h, e.x2, e.y2, cb, 3); }
+    const labelOff = V.draw(D, e, g, {
+      ca, cb, mark, pa: pOf(e, 0), off: offText(e), live: icon || (!e._off && Math.abs(e._Q || 0) > 0), // live: a self-acting valve is open now
+      grad: () => { const gr = cx.createLinearGradient(e.x1, e.y1, e.x2, e.y2); gr.addColorStop(0, ca); gr.addColorStop(1, cb); return gr; },
     });
-    const v = dir(l[2]);
-    line(m.x, m.y, m.x - v.x * 10, m.y - v.y * 10, C.ink, 1.5);
-    cx.fillStyle = BG; cx.strokeStyle = C.ink; cx.lineWidth = 1.5;
-    cx.fillRect(m.x - v.x * 15 - 5, m.y - v.y * 15 - 5, 10, 10); cx.strokeRect(m.x - v.x * 15 - 5, m.y - v.y * 15 - 5, 10, 10);
-    if (!opts.labels) return;
-    const rows = [e.name, `${e.no === 'no' ? 'NO' : 'NC'} · ${TYPES.valve3.label(e)}`].filter(Boolean), col = e.warn ? C.warn : C.label, side = Math.abs(v.x) > 0.5;
-    rows.forEach((s, i) => (side ? text(s, m.x - v.x * 25, m.y + (i - (rows.length - 1) / 2) * 13, col, v.x > 0 ? 'right' : 'left')
-      : text(s, m.x, m.y - v.y * 28 + (v.y > 0 ? i - rows.length + 1 : i) * 13, col)));
+    if (labelOff == null || !opts.labels || !T.label || e.t === 'wire' || T.label(e) === '') return;
+    const lx = g.mx + g.nx * labelOff, ly = g.my + g.ny * labelOff, col = e.warn ? C.warn : C.label;
+    const rows = [e.name || (T.pump || T.only === 'phase' ? shortName(e) : ''), offText(e) + labelOf(e)].filter((r, i) => i || r);
+    if (Math.abs(g.nx) > 0.5) rows.forEach((r, i) => text(r, lx, ly + (i - (rows.length - 1) / 2) * 13, col, 'left'));
+    else if (texts && e.t === 'pipe') pipeLabels.push({ parts: rows, x: lx, y: ly + 3, up: 2 * g.my - ly - 3, col, sel: selection.has(e) });
+    else rows.forEach((r, i) => text(r, lx, ly + 3 + i * 13, col, 'center'));
   }
-  // ejector: nozzle and diffuser in a box, the vacuum port beside it
-  function drawEjector(e, g, ca, cb, mark) {
-    const l = VAC.postsOf(e), m = VAC.middle(e), d = Math.hypot(l[2].x - m.x, l[2].y - m.y) || 1, v = { x: (l[2].x - m.x) / d, y: (l[2].y - m.y) / d };
-    const at = (a, b) => [m.x + g.ux * a + v.x * b, m.y + g.uy * a + v.y * b], w = 19, h = 11, ink = e.warn ? C.warn : C.ink;
-    if (mark) { cx.lineCap = 'round'; line(m.x, m.y, l[2].x, l[2].y, mark, 16); cx.lineCap = 'butt'; }
-    line(l[2].x, l[2].y, ...at(0, h), ncol(e, 2), 3); line(e.x1, e.y1, ...at(-w, 0), ca, 3); line(...at(w, 0), e.x2, e.y2, cb, 3);
-    const shape = (p, fill) => { cx.beginPath(); for (const q of p) cx.lineTo(...at(...q)); cx.closePath(); cx.fillStyle = fill; cx.fill(); cx.strokeStyle = ink; cx.lineWidth = 1.8; cx.stroke(); };
-    shape([[-w, -h], [w, -h], [w, h], [-w, h]], BG); shape([[-w, -7], [-2, -1.5], [-2, 1.5], [-w, 7]], ca); shape([[4, -3], [w, -7], [w, 7], [4, 3]], BG);
-    if (!opts.labels) return;
-    [['P', -w - 8, -9], ['R', w + 8, -9]].forEach(([n, a, b]) => text(n, ...at(a, b), C.label)); text('V', ...at(9, h + 9), C.label);
-    const rows = [e.name, TYPES.ejector.label(e)].filter(Boolean), q = at(0, -h - 11), side = Math.abs(v.x) > 0.5;
-    rows.forEach((r, i) => text(r, q[0], q[1] + (side ? (i - (rows.length - 1) / 2) : v.y < 0 ? i : i - rows.length + 1) * 13, e.warn ? C.warn : C.label, side ? (v.x > 0 ? 'right' : 'left') : 'center'));
-  }
-  // accumulator: gas above, liquid below, as high as it is filled; the bladder is the line between them
-  function drawAccu(e, g, x, y) {
-    const f = icon || !e._n ? 0.5 : clamp((e._vl || 0) / e.V, 0, 1), yl = y + 16 - 32 * f, side = Math.abs(g.uy) > 0.5;
-    cx.beginPath(); cx.roundRect(x - 11, y - 18, 22, 36, 11); cx.fillStyle = BG; cx.fill();
-    cx.save(); cx.clip(); cx.fillStyle = icon || !e._n ? C.body : ncol(e, 0); cx.globalAlpha *= 0.55; cx.fillRect(x - 11, yl, 22, 40); cx.restore();
-    cx.beginPath(); cx.roundRect(x - 11, y - 18, 22, 36, 11); cx.strokeStyle = e.warn ? C.warn : C.ink; cx.lineWidth = 1.8; cx.stroke();
-    if (f > 0.02) line(x - 10, Math.max(yl, y - 13), x + 10, Math.max(yl, y - 13), C.ink, 1.5);
-    if (!opts.labels) return;
-    const rows = [e.name, TYPES.accu.label(e)].filter(Boolean);
-    rows.forEach((r, i) => (side ? text(r, x + 16, y + (i - (rows.length - 1) / 2) * 13, e.warn ? C.warn : C.label, 'left') : text(r, x, y + 27 + i * 13, e.warn ? C.warn : C.label)));
-  }
-  // suction cup, open away from its line; the workpiece lies in front of it
-  function drawCup(e, g, x, y) {
-    const at = (a, b) => [x + g.ux * a + g.nx * b, y + g.uy * a + g.ny * b], ink = e.warn ? C.warn : C.ink, held = !icon && e._n && VAC.holdingForce(e, pOf(e, 0));
-    cx.beginPath(); for (const q of [[-5, -4], [0, -5], [9, -15], [9, 15], [0, 5], [-5, 4]]) cx.lineTo(...at(...q)); cx.closePath();
-    cx.fillStyle = icon || !e._n ? BG : ncol(e, 0); cx.globalAlpha *= icon ? 1 : 0.45; cx.fill(); cx.globalAlpha = e._off ? 0.35 : 1; cx.strokeStyle = ink; cx.lineWidth = 1.8; cx.stroke();
-    const k = e.on ? 12 : 22; // taken away: at a distance and dashed
-    cx.lineWidth = e.on ? 5 : 1.5; cx.strokeStyle = e.on ? C.body : C.off; cx.setLineDash(e.on ? [] : [4, 3]); cx.beginPath(); cx.moveTo(...at(k, -24)); cx.lineTo(...at(k, 24)); cx.stroke(); cx.setLineDash([]);
-    if (!opts.labels) return;
-    const rows = [e.name, TYPES.cup.label(e), e.on && held ? fmtNum(held) + ' N' : ''].filter(Boolean), down = Math.abs(g.uy) > 0.5, col = e.warn ? C.warn : C.label;
-    rows.forEach((r, i) => (down ? text(r, x + 30, y + (i - (rows.length - 1) / 2) * 13, col, 'left') : text(r, x, y + 36 + i * 13, col)));
-  }
-  // 4/2 valve: a box with the paths that are open now, port names, actuator
-  function drawValve4(e, g, mark) {
-    const l = VAC.postsOf(e), m = VAC.leadsOf(e), s = VAC.shares(e), cs = [0, 1, 2, 3].map(i => ncol(e, i));
-    const c = { x: (m[0].x + m[2].x) / 2, y: (m[0].y + m[2].y) / 2 }, d = Math.hypot(m[3].x - m[0].x, m[3].y - m[0].y), v = { x: (m[0].x - m[3].x) / d, y: (m[0].y - m[3].y) / d };
-    const at = (a, b) => [c.x + g.ux * a + v.x * b, c.y + g.uy * a + v.y * b], w = Math.hypot(m[1].x - m[0].x, m[1].y - m[0].y) / 2, h = d / 2 + 11;
-    if (mark) { cx.lineCap = 'round'; line(m[2].x, m[2].y, l[2].x, l[2].y, mark, 16); line(m[3].x, m[3].y, l[3].x, l[3].y, mark, 16); cx.lineCap = 'butt'; }
-    l.forEach((p, i) => line(p.x, p.y, m[i].x, m[i].y, cs[i], 3));
-    const box = (a, b, a2, b2) => { cx.beginPath(); for (const q of [[a, b], [a2, b], [a2, b2], [a, b2]]) cx.lineTo(...at(...q)); cx.closePath(); cx.fillStyle = BG; cx.fill(); cx.strokeStyle = e.warn ? C.warn : C.ink; cx.lineWidth = 1.8; cx.stroke(); };
-    line(...at(0, h), ...at(0, h + 5), C.ink, 1.5); box(-6, h + 5, 6, h + 15); box(-w, -h, w, h);
-    VAC.PATHS.valve4.forEach(([i, j], k) => { if (s[k] > 0) { const a = m[i], b = m[j], x = b.x - a.x, y = b.y - a.y, n = Math.hypot(x, y); line(a.x + x / n * 3, a.y + y / n * 3, b.x - x / n * 3, b.y - y / n * 3, C.ink, 1.6); } });
-    if (!opts.labels) return;
-    ['P', 'A', 'B', 'R'].forEach((n, i) => { const o = i === 1 || i === 2 ? 1 : -1, a = at(o * (w + 8), (i > 1 ? -1 : 1) * (d / 2 + 9)); text(n, a[0], a[1], C.label); });
-    const rows = [e.name, TYPES.valve4.label(e)].filter(Boolean), q = at(0, -h - 11), side = Math.abs(v.x) > 0.5;
-    rows.forEach((r, i) => text(r, q[0], q[1] + (side ? (i - (rows.length - 1) / 2) : v.y < 0 ? i : i - rows.length + 1) * 13, e.warn ? C.warn : C.label, side ? (v.x > 0 ? 'right' : 'left') : 'center'));
-  }
-  // cylinder beside its line; the piston stands where it is
-  function drawCyl(e, g, ca, cb) {
-    const at = (a, b) => [g.mx + g.ux * a - g.nx * b, g.my + g.uy * a - g.ny * b], w = CYL, one = e.act === 'single', f = VAC.position(e) / Math.max(e.stroke / 1000, 1e-9);
-    const quad = (a, b, a2, b2) => { cx.beginPath(); for (const q of [[a, b], [a2, b], [a2, b2], [a, b2]]) cx.lineTo(...at(...q)); cx.closePath(); };
-    const xp = -w + 7 + f * (2 * w - 14), col = e.warn ? C.warn : C.ink;
-    line(e.x1, e.y1, ...at(-w + 6, 0), ca, 3); line(...at(-w + 6, -1.5), ...at(-w + 6, 4), ca, 3);
-    if (!one) { line(e.x2, e.y2, ...at(w - 6, 0), cb, 3); line(...at(w - 6, -1.5), ...at(w - 6, 4), cb, 3); }
-    quad(-w, 4, w, 30); cx.fillStyle = BG; cx.fill();
-    cx.globalAlpha = 0.3; quad(-w, 4, xp, 30); cx.fillStyle = ca; cx.fill(); if (!one) { quad(xp, 4, w, 30); cx.fillStyle = cb; cx.fill(); } cx.globalAlpha = 1;
-    if (one) { cx.beginPath(); for (let k = 0; k <= 8; k++) cx.lineTo(...at(xp + 3 + (w - xp - 3) * k / 8, k % 2 ? 24 : 10)); cx.strokeStyle = col; cx.lineWidth = 1.2; cx.stroke(); }
-    quad(-w, 4, w, 30); cx.strokeStyle = col; cx.lineWidth = 2; cx.stroke();
-    line(...at(xp, 5), ...at(xp, 29), col, 5); line(...at(xp, 17), ...at(w + 8 + f * (2 * w - 14), 17), col, 4);
-  }
-  function drawPart(e, now) {
-    const T = TYPES[e.t];
-    const g = geom(e);
-    const pa = pOf(e, 0), pb = T.n === 2 ? pOf(e, 1) : pa;
-    const ca = ncol(e, 0), cb = T.n === 2 ? ncol(e, 1) : ca;
-    const sel = selection.has(e), hov = hover === e;
-    if (sel || hov) {
-      cx.lineCap = 'round';
-      line(e.x1, e.y1, e.x2, e.y2, sel ? C.sel : C.hov, 16);
-      cx.lineCap = 'butt';
-    }
-    const grad = () => { const gr = cx.createLinearGradient(e.x1, e.y1, e.x2, e.y2); gr.addColorStop(0, ca); gr.addColorStop(1, cb); return gr; };
-    const hb = bodyHalf(e);
-    let labelOff = 12;
-
-    if (e.t === 'wire') {
-      line(e.x1, e.y1, e.x2, e.y2, ca, 3);
-    } else if (e.t === 'pipe') {
-      const dcm = (e.dmm || 10) / 10;
-      const w = clamp(1.5 + 2.2 * Math.log2(dcm + 1), 2.5, 10);
-      const gr = grad();
-      cx.globalAlpha = 0.28; line(e.x1, e.y1, e.x2, e.y2, gr, 2 * w); cx.globalAlpha = 1;
-      for (const s of [-1, 1]) line(e.x1 + g.nx * w * s, e.y1 + g.ny * w * s, e.x2 + g.nx * w * s, e.y2 + g.ny * w * s, gr, 1.5);
-      line(e.x1 - g.nx * w, e.y1 - g.ny * w, e.x1 + g.nx * w, e.y1 + g.ny * w, ca, 1.5);
-      line(e.x2 - g.nx * w, e.y2 - g.ny * w, e.x2 + g.nx * w, e.y2 + g.ny * w, cb, 1.5);
-      labelOff = w + 9;
-    } else if (e.t === 'valve4') {
-      drawValve4(e, g, sel || hov ? (sel ? C.sel : C.hov) : null);
-      return;
-    } else if (e.t === 'cyl') {
-      drawCyl(e, g, ca, cb);
-    } else if (e.t === 'ejector') {
-      drawEjector(e, g, ca, cb, sel || hov ? (sel ? C.sel : C.hov) : null);
-      return;
-    } else if (e.t === 'valve3') {
-      drawValve3(e, g, ca, cb, sel || hov ? (sel ? C.sel : C.hov) : null);
-      return;
-    } else if (T.n === 2) {
-      // leads
-      line(e.x1, e.y1, g.mx - g.ux * hb, g.my - g.uy * hb, ca, 3);
-      line(g.mx + g.ux * hb, g.my + g.uy * hb, e.x2, e.y2, cb, 3);
-      const x = g.mx, y = g.my, live = () => icon || (!e._off && Math.abs(e._Q || 0) > 0); // self-acting valve that is open now
-      if (e.t === 'valve' || e.t === 'needle') {
-        const a = 10, b = 8;
-        const open = e.t === 'needle' ? e.open > 0 : e.open;
-        cx.beginPath();
-        cx.moveTo(x - g.ux * a + g.nx * b, y - g.uy * a + g.ny * b);
-        cx.lineTo(x - g.ux * a - g.nx * b, y - g.uy * a - g.ny * b);
-        cx.lineTo(x + g.ux * a + g.nx * b, y + g.uy * a + g.ny * b);
-        cx.lineTo(x + g.ux * a - g.nx * b, y + g.uy * a - g.ny * b);
-        cx.closePath();
-        cx.fillStyle = open ? BG : C.body; cx.fill();
-        cx.strokeStyle = open ? C.ink : C.body; cx.lineWidth = 1.8; cx.stroke();
-        if (e.t === 'valve' && e.angle) circle(x, y, 2.5, C.ink);
-        if (e.t === 'needle' && e.back) { // check valve in the bypass
-          const at = (a, b) => [x + g.ux * a - g.nx * b, y + g.uy * a - g.ny * b];
-          cx.beginPath(); for (const q of [[-19, 0], [-19, 19], [19, 19], [19, 0]]) cx.lineTo(...at(...q)); cx.strokeStyle = C.ink; cx.lineWidth = 1.3; cx.stroke();
-          circle(...at(1, 19), 3, BG, C.ink, 1.3); line(...at(-3, 19), ...at(2, 24), C.ink, 1.3); line(...at(-3, 19), ...at(2, 14), C.ink, 1.3);
-        }
-        if (e.t === 'needle') { line(x - g.nx * 13 - g.ux * 8, y - g.ny * 13 - g.uy * 8, x + g.nx * 13 + g.ux * 8, y + g.ny * 13 + g.uy * 8, C.ink, 1.5); }
-        labelOff = 14;
-      } else if (e.t === 'cvalve') {
-        if (e.sw === false) { // connector: two coupling halves
-          cx.fillStyle = BG; cx.strokeStyle = C.ink; cx.lineWidth = 1.8;
-          for (const s of [-1, 1]) {
-            cx.beginPath();
-            const cxp = x + g.ux * 3.5 * s, cyp = y + g.uy * 3.5 * s;
-            cx.moveTo(cxp - g.ux * 3 + g.nx * 6, cyp - g.uy * 3 + g.ny * 6); cx.lineTo(cxp + g.ux * 3 + g.nx * 6, cyp + g.uy * 3 + g.ny * 6);
-            cx.lineTo(cxp + g.ux * 3 - g.nx * 6, cyp + g.uy * 3 - g.ny * 6); cx.lineTo(cxp - g.ux * 3 - g.nx * 6, cyp - g.uy * 3 - g.ny * 6);
-            cx.closePath(); cx.fill(); cx.stroke();
-          }
-          labelOff = 11;
-        } else {
-          const a = 10, b = 8;
-          cx.beginPath();
-          cx.moveTo(x - g.ux * a + g.nx * b, y - g.uy * a + g.ny * b);
-          cx.lineTo(x - g.ux * a - g.nx * b, y - g.uy * a - g.ny * b);
-          cx.lineTo(x + g.ux * a + g.nx * b, y + g.uy * a + g.ny * b);
-          cx.lineTo(x + g.ux * a - g.nx * b, y + g.uy * a - g.ny * b);
-          cx.closePath();
-          cx.fillStyle = e.open ? BG : C.body; cx.fill();
-          cx.strokeStyle = e.open ? C.ink : C.body; cx.lineWidth = 1.8; cx.stroke();
-          // solenoid actuator box
-          cx.fillStyle = BG; cx.strokeStyle = C.ink; cx.lineWidth = 1.5;
-          const bx = x - g.nx * 15, by = y - g.ny * 15;
-          cx.fillRect(bx - 5, by - 5, 10, 10); cx.strokeRect(bx - 5, by - 5, 10, 10);
-          line(x - g.nx * 8, y - g.ny * 8, x - g.nx * 10, y - g.ny * 10, C.ink, 1.5);
-          labelOff = 14;
-        }
-      } else if (e.t === 'orifice') {
-        for (const s of [-1, 1]) line(x + g.nx * 3.5 * s, y + g.ny * 3.5 * s, x + g.nx * 13 * s, y + g.ny * 13 * s, C.ink, 4);
-        line(e.x1, e.y1, e.x2, e.y2, grad(), 1);
-        labelOff = 18;
-      } else if (T.pump) {
-        const col = e.warn ? C.warn : isOn(e) ? C.ink : C.off;
-        drawPumpGlyph(e, x, y, 16, g.ux, g.uy, col, e._rot || 0);
-        labelOff = 22;
-      } else if (e.t === 'hmotor') { // like a pump, but with the triangles pointing inwards; the line turns with the shaft
-        const col = e.warn ? C.warn : C.ink, at = (u, v) => [x + g.ux * u + g.nx * v, y + g.uy * u + g.ny * v];
-        circle(x, y, 16, BG, col, 2);
-        for (const s of [-1, 1]) { cx.beginPath(); for (const q of [[16 * s, -4], [16 * s, 4], [8 * s, 0]]) cx.lineTo(...at(...q)); cx.closePath(); cx.fillStyle = col; cx.fill(); }
-        const a = e._rot || 0; line(x - 6 * Math.cos(a), y - 6 * Math.sin(a), x + 6 * Math.cos(a), y + 6 * Math.sin(a), col, 2); circle(x, y, 2, col);
-        if (live() && !e._off) drawLCD(fmtUnit(VAC.speed(e), 'rpm'), x - g.nx * 21, y - g.ny * 21, -g.nx, -g.ny);
-        labelOff = 22;
-      } else if (e.t === 'lflow') {
-        circle(x, y, 11, BG, C.ink, 1.8);
-        text('F', x, y + 0.5, C.ink, 'center', '600 11.5px "Sofia Sans Semi Condensed", sans-serif');
-        drawLCD(flowText(e), x + g.nx * 16, y + g.ny * 16, g.nx, g.ny);
-        if (opts.labels && e.name) text(e.name, x - g.nx * 18, y - g.ny * 18, C.label, Math.abs(g.nx) > 0.5 ? (g.nx > 0 ? 'right' : 'left') : 'center');
-        return;
-      } else if (e.t === 'txv') {
-        const a = 10, b = 8;
-        cx.beginPath();
-        cx.moveTo(x - g.ux * a + g.nx * b, y - g.uy * a + g.ny * b); cx.lineTo(x - g.ux * a - g.nx * b, y - g.uy * a - g.ny * b);
-        cx.lineTo(x + g.ux * a + g.nx * b, y + g.uy * a + g.ny * b); cx.lineTo(x + g.ux * a - g.nx * b, y + g.uy * a - g.ny * b); cx.closePath();
-        cx.fillStyle = BG; cx.fill(); cx.strokeStyle = C.ink; cx.lineWidth = 1.8; cx.stroke();
-        line(x, y, x - g.nx * 13, y - g.ny * 13, C.ink, 1.5); // diaphragm of the sensing bulb
-        cx.beginPath(); cx.arc(x - g.nx * 13, y - g.ny * 13, 6, 0, Math.PI * 2); cx.fillStyle = BG; cx.fill(); cx.stroke();
-        labelOff = 14;
-      } else if (e.t === 'check') { // ball on a seat, opens in drawing direction
-        const at = (u, v) => [x + g.ux * u + g.nx * v, y + g.uy * u + g.ny * v];
-        line(...at(1, -9), ...at(-8, 0), C.ink, 1.8); line(...at(1, 9), ...at(-8, 0), C.ink, 1.8);
-        circle(...at(1.5, 0), 5.5, live() ? BG : C.body, C.ink, 1.8);
-        labelOff = 14;
-      } else if (e.t === 'regulator' || e.t === 'relief') { // ISO 1219: square with an arrow, spring above, dashed control line from the side it reacts to
-        const at = (u, v) => [x + g.ux * u + g.nx * v, y + g.uy * u + g.ny * v], w = 12, reg = e.t === 'regulator', off = live() ? 0 : 5;
-        cx.beginPath(); for (const [u, v] of [[-w, -w], [w, -w], [w, w], [-w, w]]) cx.lineTo(...at(u, v)); cx.closePath();
-        cx.fillStyle = BG; cx.fill(); cx.strokeStyle = C.ink; cx.lineWidth = 1.8; cx.stroke();
-        line(...at(-w, off), ...at(w - 5, off), C.ink, 1.5); line(...at(w, off), ...at(w - 6, off - 3.5), C.ink, 1.5); line(...at(w, off), ...at(w - 6, off + 3.5), C.ink, 1.5);
-        cx.beginPath(); [[-4, -w], [4, -w - 3], [-4, -w - 6], [4, -w - 9], [-4, -w - 12]].forEach(([u, v]) => cx.lineTo(...at(u, v))); cx.lineWidth = 1.5; cx.stroke();
-        const s = reg ? 1 : -1;
-        cx.setLineDash([3, 2.5]); cx.beginPath(); for (const [u, v] of [[s * (w + 6), 0], [s * (w + 6), w + 6], [0, w + 6], [0, w]]) cx.lineTo(...at(u, v)); cx.lineWidth = 1.2; cx.stroke(); cx.setLineDash([]);
-        labelOff = 26;
-      } else if (e.t === 'condenser' || e.t === 'evaporator' || e.t === 'radiator') {
-        const w = 30, h = 20, tm = e.t === 'evaporator' ? T.T(e, sim) : e.Tm == null ? sim.Tamb : e.Tm, hot = !e._off && e.t === 'evaporator' && e.med !== 'fixed';
-        cx.save(); cx.translate(x, y); cx.rotate(Math.atan2(g.uy, g.ux));
-        cx.fillStyle = BG; cx.fillRect(-w, -h, 2 * w, 2 * h);
-        if (hot) { cx.fillStyle = tcol(tm, 0.3); cx.fillRect(-w, -h, 2 * w, 2 * h); }
-        cx.strokeStyle = hot ? tcol(tm) : C.body; cx.lineWidth = 2; cx.strokeRect(-w, -h, 2 * w, 2 * h);
-        const zg = cx.createLinearGradient(-w, 0, w, 0); zg.addColorStop(0, ca); zg.addColorStop(1, cb);
-        cx.strokeStyle = zg; cx.lineWidth = 2.5; cx.beginPath(); cx.moveTo(-w, 0);
-        for (let k = 0; k < 6; k++) cx.lineTo(-w + 7 + k * 9.2, k % 2 ? 14 : -14);
-        cx.lineTo(w, 0); cx.stroke(); cx.restore();
-        if (hot) {
-          cx.font = '600 12px "IBM Plex Mono", monospace';
-          const tw = cx.measureText(fmtT(tm)).width + 8;
-          cx.fillStyle = PLATE; cx.fillRect(x - tw / 2, y - 8, tw, 17);
-          text(fmtT(tm), x, y + 1, C.ink, 'center', '600 12px "IBM Plex Mono", monospace');
-        }
-        labelOff = 32;
-      } else if (e.t === 'lpart') {
-        const w = 30, h = 20;
-        cx.save(); cx.translate(x, y); cx.rotate(Math.atan2(g.uy, g.ux));
-        cx.fillStyle = BG; cx.fillRect(-w, -h, 2 * w, 2 * h);
-        cx.fillStyle = tcol(e.T == null ? 20 : e.T, 0.35); cx.fillRect(-w, -h, 2 * w, 2 * h);
-        cx.strokeStyle = tcol(e.T == null ? 20 : e.T); cx.lineWidth = 2; cx.strokeRect(-w, -h, 2 * w, 2 * h);
-        // cooling channel
-        cx.strokeStyle = C.channel; cx.lineWidth = 1.5; cx.beginPath(); cx.moveTo(-w, 0);
-        for (let k = 0; k < 5; k++) { const xx = -w + 8 + k * 11; cx.lineTo(xx, k % 2 ? 12 : -12); }
-        cx.lineTo(w, 0); cx.stroke();
-        cx.restore();
-        // temperature on a dark plate so the channel drawing does not run through the digits
-        cx.font = '600 12px "IBM Plex Mono", monospace';
-        const tw = cx.measureText(fmtT(e.T)).width + 8;
-        cx.fillStyle = PLATE; cx.fillRect(x - tw / 2, y - 8, tw, 17);
-        text(fmtT(e.T), x, y + 1, C.ink, 'center', '600 12px "IBM Plex Mono", monospace');
-        labelOff = 30;
-        const tm = T.timer(e, sim.ctx);
-        if (tm) drawTimer(tm, x - 40, y - 40, e.tHit != null);
-      }
-    } else {
-      // one-terminal: lead from post to body at (x2,y2)
-      line(e.x1, e.y1, e.x2, e.y2, ca, 3);
-      const x = e.x2, y = e.y2;
-      if (e.t === 'chamber') {
-        cx.fillStyle = BG; cx.fillRect(x - 40, y - 22, 80, 44);
-        cx.fillStyle = pcol(pa, 0.22); cx.fillRect(x - 40, y - 22, 80, 44);
-        cx.strokeStyle = ca; cx.lineWidth = 2; cx.strokeRect(x - 40, y - 22, 80, 44);
-        text(fmtNum(e.V) + ' l', x, y - 8, C.ink, 'center', '600 13px "Sofia Sans Semi Condensed", sans-serif');
-        text(fmtP(pa), x, y + 8, C.ink, 'center', '10px "IBM Plex Mono", monospace');
-        if (opts.labels && e.name) text(e.name, x, g.uy > 0.5 ? y + 31 : y - 30, C.label, 'center'); // not across its lead
-        return;
-      }
-      if (e.t === 'gauge') {
-        const gk = GAUGES[e.kind] || GAUGES.pirani;
-        circle(x, y, 11, BG, C.ink, 1.8);
-        text(gk.sym, x, y + 0.5, C.ink, 'center', '600 11.5px "Sofia Sans Semi Condensed", sans-serif');
-        const r = T.read(e, pa, sim.ctx);
-        drawMeter(e, g, x, y, r.txt, r.under || r.over, e.name || (e.kind === 'mano' ? '' : gk.name), isLiq() ? '' : T.timer(e, sim.ctx));
-        return;
-      }
-      if (e.t === 'receiver') {
-        const st = sim.two && sim._st && e._n && !e._off ? sim._st[e._n[0]] : null, lv = st ? 1 - st.vol : 0;
-        cx.save(); cx.beginPath(); cx.roundRect(x - 11, y - 20, 22, 40, 10); cx.fillStyle = BG; cx.fill(); cx.clip();
-        cx.fillStyle = tcol(tOf(e), 0.6); cx.fillRect(x - 11, y + 20 - 40 * lv, 22, 40 * lv); cx.restore();
-        cx.beginPath(); cx.roundRect(x - 11, y - 20, 22, 40, 10); cx.strokeStyle = C.body; cx.lineWidth = 2; cx.stroke();
-        if (opts.labels) { text(e.name || 'Receiver', x + 17, y - 6, e.warn ? C.warn : C.label, 'left'); text(T.label(e), x + 17, y + 8, e.warn ? C.warn : C.label, 'left'); }
-        return;
-      }
-      if (e.t === 'ltemp') {
-        circle(x, y, 11, BG, C.ink, 1.8);
-        text('T', x, y + 0.5, C.ink, 'center', '600 11.5px "Sofia Sans Semi Condensed", sans-serif');
-        drawMeter(e, g, x, y, fmtT(tOf(e)), false, e.name || '', T.timer ? T.timer(e, sim.ctx) : '');
-        return;
-      }
-      if (e.t === 'source' && isLiq()) { // tank / facility connection
-        cx.fillStyle = BG; cx.strokeStyle = C.body; cx.lineWidth = 2;
-        cx.beginPath(); cx.rect(x - 14, y - 10, 28, 20); cx.fill(); cx.stroke();
-        const Ts = T.fixedT(e, sim.Tamb);
-        cx.fillStyle = tcol(Ts, 0.6); cx.fillRect(x - 13, y - 2, 26, 11);
-        if (opts.labels) {
-          const lx = x + 20;
-          text(e.name || 'Supply', lx, y - 6, C.label, 'left');
-          text(labelOf(e) + ' · ' + fmtT(Ts), lx, y + 8, C.label, 'left');
-        }
-        return;
-      }
-      if (e.t === 'source') {
-        const isAtm = Math.abs(e.p - VAC.PATM) < 1;
-        if (isAtm) {
-          for (let k = 0; k < 3; k++) {
-            const w = 12 - k * 4, o = k * 4;
-            line(x - g.nx * w + g.ux * o, y - g.ny * w + g.uy * o, x + g.nx * w + g.ux * o, y + g.ny * w + g.uy * o, C.body, 2);
-          }
-          if (opts.labels) text('atm', x + g.ux * 26, y + g.uy * 26, C.label);
-        } else {
-          cx.fillStyle = BG; cx.strokeStyle = C.body; cx.lineWidth = 2;
-          cx.beginPath(); cx.roundRect(x - 9, y - 15, 18, 30, 7); cx.fill(); cx.stroke();
-          text(fmtP(e.p), x + 14, y, C.label, 'left');
-        }
-        return;
-      }
-      if (e.t === 'cup') { drawCup(e, g, x, y); return; }
-      if (e.t === 'accu') { drawAccu(e, g, x, y); return; }
-      if (e.t === 'leak') {
-        circle(x, y, 9, BG, C.leak, 1.5);
-        cx.strokeStyle = C.leak; cx.lineWidth = 1.5; cx.beginPath();
-        cx.moveTo(x - 5, y + 2); cx.quadraticCurveTo(x - 2, y - 5, x, y); cx.quadraticCurveTo(x + 2, y + 5, x + 5, y - 2); cx.stroke();
-        if (opts.labels) text('leak ' + (gaugeUnit() ? fmtNum(VAC.slmOf(e.QL, sim.ctx) * 1000) + ' ml/min' : VAC.fmtQ(e.QL)), x, y + 18, C.label);
-        return;
-      }
-      if (e.t === 'mfc') {
-        cx.fillStyle = BG; cx.fillRect(x - 18, y - 10, 36, 20);
-        cx.strokeStyle = e.on ? C.ink : C.off; cx.lineWidth = 1.8; cx.strokeRect(x - 18, y - 10, 36, 20);
-        text('MFC', x, y + 0.5, e.on ? C.ink : C.off, 'center', '600 11.5px "Sofia Sans Semi Condensed", sans-serif');
-        if (opts.labels) text(fmtNum(e.sccm) + ' sccm', x, y + 20, C.label);
-        return;
-      }
-      if (T.pump) {
-        const col = e.warn ? C.warn : isOn(e) ? C.ink : C.off;
-        drawPumpGlyph(e, x, y, 16, null, null, col, e._rot || 0);
-        if (opts.labels) text((e.name ? e.name + ' ' : '') + offText(e) + T.label(e), x, y + 26, e.warn ? C.warn : C.label);
-        return;
-      }
-    }
-    // label for two-terminal elements
-    if (opts.labels && T.label && e.t !== 'wire' && T.label(e) !== '') {
-      const side = Math.abs(g.nx) > 0.5;
-      const lx = g.mx + g.nx * labelOff, ly = g.my + g.ny * labelOff;
-      const parts = [];
-      if (e.name) parts.push(e.name);
-      else if (T.only === 'phase') parts.push(e.t === 'txv' ? 'Expansion valve' : T.name);
-      else if (T.pump) parts.push({ rotary: 'Backing pump', roots: 'Roots', turbo: 'Turbo', diffusion: 'Diffusion', fan: 'Fan', lpump: e.kind === 'positive' ? 'Gear pump' : 'Pump' }[e.t]);
-      parts.push(offText(e) + labelOf(e));
-      const col = e.warn ? C.warn : C.label;
-      if (side) parts.forEach((s, i) => text(s, lx, ly + (i - (parts.length - 1) / 2) * 13, col, 'left'));
-      else if (texts && e.t === 'pipe') pipeLabels.push({ parts, x: lx, y: ly + 3, up: 2 * g.my - ly - 3, col, sel: selection.has(e) });
-      else parts.forEach((s, i) => text(s, lx, ly + 3 + i * 13, col, 'center'));
-    }
-  }
+  const shortName = e => (VIEW[e.t].short ? VIEW[e.t].short(e) : TYPES[e.t].name);
 
   // Q: flow from end 1 to end 2, or into a part with one connection
   function drawDots(e, Q, realDt) {
@@ -866,10 +458,9 @@
     if (a < (isLiq() ? 1e-6 : gaugeUnit() ? 1e-5 : 1e-11)) return;
     const v = Math.sign(Q) * (isLiq() ? clamp((Math.log10(a * 60) + 3) * 22, 4, 150) : clamp((Math.log10(a) + 11) * 11, 4, 150));
     if (running) e._ph = (e._ph || 0) + v * realDt;
-    const g = geom(e), L = g.L, h = bodyHalf(e);
+    const g = geom(e), L = g.L, h = halfOf(e);
     // visible pieces of the line
-    const body = e.t === 'chamber' ? (Math.abs(g.ux) > Math.abs(g.uy) ? 42 : 24) : e.t === 'receiver' ? (Math.abs(g.ux) > Math.abs(g.uy) ? 13 : 22) : 14;
-    const pieces = e.t === 'cyl' && e.act === 'single' ? [[0, L / 2 - h - 2]] : T.n === 1 ? [[0, L - body]] : h > 4 ? [[0, L / 2 - h - 2], [L / 2 + h + 2, L]] : [[0, L]];
+    const V = VIEW[e.t], pieces = V.posts && V.posts(e) === 1 ? [[0, L / 2 - h - 2]] : T.n === 1 ? [[0, L - (V.gap ? V.gap(g) : 14)]] : h > 4 ? [[0, L / 2 - h - 2], [L / 2 + h + 2, L]] : [[0, L]];
     for (const [s0, s1] of pieces) {
       const d = Math.min(16, s1 - s0); // closer together on a short piece, so that it always shows one
       if (d < 2) continue;
@@ -889,7 +480,7 @@
     try {
       cx = c.getContext('2d', { willReadFrequently: true }); C = DARK; BG = '#000'; PLATE = 'transparent'; icon = true; opts.labels = false;
       cx.setTransform(S, 0, 0, S, 60 * S, 60 * S); cx.lineJoin = 'round';
-      const e = TYPES[p.t].n === 1 ? newElement(p, p.t === 'chamber' ? -52 : -26, 0, 0, 0) : (h => newElement(p, -h, 0, h, 0))(Math.max(20, bodyHalf(newElement(p, 0, 0, 0, 0)) + 9));
+      const e = TYPES[p.t].n === 1 ? newElement(p, p.t === 'chamber' ? -52 : -26, 0, 0, 0) : (h => newElement(p, -h, 0, h, 0))(Math.max(20, halfOf(newElement(p, 0, 0, 0, 0)) + 9));
       e._n = null; drawPart(e);
       const im = cx.getImageData(0, 0, c.width, c.height), d = im.data;
       for (let i = 0; i < d.length; i += 4) d[i + 3] *= Math.min(1, Math.max(d[i], d[i + 1], d[i + 2]) / 200); // the black background becomes transparent
@@ -940,20 +531,19 @@
     const els = sim.elements;
     // rotation state
     for (const e of els) {
-      const T = TYPES[e.t];
-      if (!(T.pump || e.t === 'hmotor') || !running) continue;
-      const sp = e.t === 'hmotor' ? clamp(VAC.speed(e) / 100, -14, 14) : e.t === 'compressor' ? (e.on ? 9 : 0) : e.t === 'lpump' ? (e.on ? 7 : 0) : e.t === 'turbo' ? 14 * e.f : e.t === 'roots' ? 5 * e.f : e.t === 'rotary' ? (e.on ? 5 : 0) : e.t === 'cryo' ? 0.4 * e.f : 0;
-      e._rot = ((e._rot || 0) + sp * realDt) % (Math.PI * 2);
+      const spin = running && VIEW[e.t].spin;
+      if (!spin) continue;
+      e._rot = ((e._rot || 0) + spin(e) * realDt) % (Math.PI * 2);
     }
     texts = []; // draw wires & pipes first, then bodies
-    for (const e of els) if (e.t === 'wire' || e.t === 'pipe') drawElement(e);
-    for (const e of els) if (e.t !== 'wire' && e.t !== 'pipe') drawElement(e);
+    for (const e of els) if (VIEW[e.t].isLine) drawElement(e);
+    for (const e of els) if (!VIEW[e.t].isLine) drawElement(e);
     drawPipeLabels();
     if (opts.dots) { const lines = VAC.lineFlows(sim); for (const e of els) drawDots(e, (lines.has(e) ? lines.get(e) : e._Q) || 0, realDt); }
     // posts
     const cnt = new Map();
     for (const e of els) {
-      for (const { x, y } of VAC.postsOf(e).slice(0, e.t === 'cyl' && e.act === 'single' ? 1 : 4)) { const k = x + ',' + y; cnt.set(k, (cnt.get(k) || 0) + 1); }
+      for (const { x, y } of VAC.postsOf(e).slice(0, VIEW[e.t].posts ? VIEW[e.t].posts(e) : 4)) { const k = x + ',' + y; cnt.set(k, (cnt.get(k) || 0) + 1); }
     }
     for (const [k, c] of cnt) {
       const [x, y] = k.split(',').map(Number);
@@ -986,26 +576,12 @@
   const byMass = () => VAC.phase.massFlow(sim); // two-phase circuits: flow in g/s
   const flowText = e => (byMass() ? VAC.fmtG(e._m || 0) : isLiq() ? fmtLmin(e._Q || 0) : gasFlow(VAC.slmOf(e._Q || 0, sim.ctx)));
   const gasFlow = v => (VAC.pressUnit() === 'Pa(g)' ? fmtNum(v * 0.06) + ' m³/h' : VAC.fmtSlm(gaugeUnit() && Math.abs(v) < 1e-6 ? 0 : v, sim.ctx.gas && sim.ctx.gas.T)); // standard volume; rounding is no flow
-  function traceUnit(e) {
-    if (e.t === 'cyl') return 'mm';
-    if (e.t === 'hmotor') return 'rpm';
-    if (sim.two && TYPES[e.t].only === 'phase') return e.t === 'evaporator' ? '°C' : e.t === 'receiver' ? 'bar' : 'g/s';
-    if (!isLiq()) return e.t === 'lflow' ? 'sl/min' : e.t === 'lpart' || e.t === 'ltemp' || e.t === 'lpump' ? '' : 'mbar';
-    return e.t === 'lpart' || e.t === 'ltemp' ? '°C' : e.t === 'lflow' || e.t === 'lpump' ? (byMass() ? 'g/s' : 'l/min') : 'bar';
-  }
-  function traceValue(e) {
-    if (e._off) return NaN; // not calculated in the present state
-    const p = pOf(e, 0);
-    if (e.t === 'gauge') { const r = TYPES.gauge.read(e, p, sim.ctx); return r.under ? NaN : r.v; }
-    if (e.t === 'cyl') return VAC.position(e) * 1000;
-    if (e.t === 'hmotor') return VAC.speed(e);
-    if (!isLiq()) return e.t === 'lflow' ? VAC.slmOf(e._Q || 0, sim.ctx) : p;
-    if (e.t === 'lpart') return e.T;
-    if (e.t === 'ltemp') return tOf(e);
-    if (e.t === 'evaporator') return TYPES.evaporator.T(e, sim);
-    if (traceUnit(e) === 'g/s') return (e._m || 0) * 1000;
-    if (e.t === 'lflow' || e.t === 'lpump') return (e._Q || 0) * 60;
-    return p;
+  // [unit, value] of a part in the scope: its sensor, the pressure at its first end if it has none
+  function traceOf(e) {
+    if (e._off) return ['', NaN]; // not calculated in the present state
+    if (VIEW[e.t].trace) return VIEW[e.t].trace(e);
+    const s = VAC.sensorOf(e, sim);
+    return s ? [s.unit, s.get(sim)] : [isLiq() ? 'bar' : 'mbar', pOf(e, 0)];
   }
   const fmtUnit = (v, u) => (u === '' ? '—' : (!isFinite(v) ? '—' : u === 'mbar' ? fmtP(v) : u === 'bar' ? fmtBarG(v) : u === '°C' ? fmtT(v) : u === 'W' ? VAC.fmtW(v) : u === 'sl/min' ? gasFlow(v) : u === 'rpm' ? Math.round(v) + ' rpm' : (Math.abs(v) < 0.005 ? 0 : v).toFixed(Math.abs(v) >= 10 ? 1 : 2) + ' ' + u));
   function toggleTrace(e) {
@@ -1013,7 +589,7 @@
     if (i >= 0) scope.traces.splice(i, 1);
     else {
       const used = new Set(scope.traces.map(t => t.color));
-      scope.traces.push({ id: e.id, unit: traceUnit(e), color: COLORS.find(c => !used.has(c)) || COLORS[scope.traces.length % COLORS.length], t: [], v: [] });
+      scope.traces.push({ id: e.id, unit: traceOf(e)[0], color: COLORS.find(c => !used.has(c)) || COLORS[scope.traces.length % COLORS.length], t: [], v: [] });
     }
   }
   function dropRefs() { scope.refs = []; $('#s-ref').hidden = true; }
@@ -1025,7 +601,7 @@
     for (const tr of scope.traces) {
       const e = sim.elements.find(x => x.id === tr.id);
       if (!e) continue;
-      tr.t.push(sim.t); tr.v.push(traceValue(e));
+      tr.t.push(sim.t); tr.v.push(traceOf(e)[1]);
       if (tr.t.length > 3000) { tr.t = tr.t.filter((_, i) => i % 2 === 0); tr.v = tr.v.filter((_, i) => i % 2 === 0); }
     }
   }
@@ -1204,42 +780,19 @@
   const gasFlowRow = (name, q) => (gaugeUnit() ? ['Flow', gasFlow(VAC.slmOf(q, sim.ctx))] : [name, fmtQ(q)]);
   const netFlow = VAC.netFlow;
   function infoRows(e) {
-    const T = TYPES[e.t];
+    const T = TYPES[e.t], V = VIEW[e.t];
     const pa = pOf(e, 0), pb = T.n === 2 ? pOf(e, 1) : null;
     const Q = e._Q || 0;
     const rows = [];
     if (e._off) return rows;
-    if (e.t === 'valve4') {
-      const f = VAC.portFlows(e, x => (byMass() ? x._m : x._Q) || 0), s = VAC.shares(e);
-      rows.push(['State', s[0] === 1 && !s[1] ? 'P → A, B → R' : s[1] === 1 && !s[0] ? 'P → B, A → R' : 'switching'], ['Coil', e.on ? 'on' : 'off']);
-      ['P', 'A', 'B', 'R'].forEach((n, i) => rows.push([`Port ${n}`, `${isLiq() ? fmtBarG(pOf(e, i)) : fmtP(pOf(e, i))} · ${byMass() ? VAC.fmtG(Math.abs(f[i])) : isLiq() ? fmtLmin(Math.abs(f[i])) : gasFlow(VAC.slmOf(Math.abs(f[i]), sim.ctx))}`]));
-      return rows;
-    }
-    if (e.t === 'ejector') {
-      const f = VAC.portFlows(e, x => x._Q || 0), pr = pOf(e, 1), pv = pOf(e, 2);
-      rows.push(['State', pa - pr < 100 ? 'no compressed air' : 'running'], ['Vacuum at V', `${Math.round(Math.max(0, 1 - pv / VAC.PATM) * 100)} %`]);
-      [['P', 'consumed', f[0]], ['V', 'drawn in', f[2]], ['R', 'blown out', -f[1]]].forEach(([n, w, q]) => rows.push([`Port ${n}, ${w}`, `${fmtP(pOf(e, n === 'P' ? 0 : n === 'R' ? 1 : 2))} · ${gasFlow(VAC.slmOf(q, sim.ctx))}`]));
-      return rows;
-    }
-    if (e._parts) {
-      const s = VAC.shares(e), fl = q => (byMass() ? VAC.fmtG(q._m || 0) : isLiq() ? fmtLmin(q._Q || 0) : gasFlow(VAC.slmOf(q._Q || 0, sim.ctx)));
-      rows.push(['State', s[0] === 1 && !s[1] ? '1 ↔ 2 open, 3 closed' : s[1] === 1 && !s[0] ? '2 ↔ 3 open, 1 closed' : 'switching'], ['Coil', e.on ? 'on' : 'off']);
-      e._n.forEach((_, i) => rows.push([`p port ${i + 1}`, isLiq() ? fmtBarG(pOf(e, i)) : fmtP(pOf(e, i))]));
-      e._parts.forEach((q, i) => rows.push([`Flow ${i + 1} → ${i + 2}`, fl(q)]));
-      const st = stateText(e._n[0]); if (st) rows.push(['State of substance at 1', st]);
-      return rows;
-    }
+    if (V.rows) return V.rows(e);
     if (isLiq()) {
       if (T.n === 2) {
         rows.push([T.pump ? 'p inlet' : 'p₁', fmtBarG(pa)], [T.pump ? 'p outlet' : 'p₂', fmtBarG(pb)]);
         if (sim.two && T.two) rows.push(['Mass flow', VAC.fmtG(e._m || 0)]); else if (T.flow) rows.push(['Flow', fmtLmin(Q)]);
       } else {
         rows.push(['Pressure', fmtBarG(pa)], ['Temperature', fmtT(tOf(e))]);
-        if (e.t === 'gauge' && T.read(e, pa, sim.ctx).txt !== fmtBarG(pa)) rows.push(['Reading', T.read(e, pa, sim.ctx).txt]);
-        if (e.t === 'source' && sim.net) {
-          const net = netFlow(sim, e);
-          rows.push([net >= 0 ? 'Supplied flow' : 'Returned flow', sim.two ? VAC.fmtG(Math.abs(net)) : fmtLmin(Math.abs(net))]);
-        }
+        if (V.more) rows.push(...V.more(e, pa));
         const tm = T.timer && sim.hasTimer(e) ? T.timer(e, sim.ctx) : '';
         if (tm) rows.push(['Timer', tm.slice(2)]);
       }
@@ -1250,22 +803,19 @@
       if (T.flow) rows.push(gasFlowRow('Throughput', Math.abs(Q) < 1e-13 * Math.max(pa, pb) ? 0 : Q)) /* rounding */;
     } else {
       rows.push(['Pressure', fmtP(pa)]);
-      if (e.t === 'source' && sim.net) { const net = netFlow(sim, e); rows.push(gasFlowRow(net >= 0 ? 'Supplied flow' : 'Returned flow', Math.abs(net))); if (gaugeUnit()) rows[rows.length - 1][0] = net >= 0 ? 'Supplied flow' : 'Returned flow'; }
-      if (e.t === 'gauge') { const txt = T.read(e, pa, sim.ctx).txt; if (txt !== fmtP(pa)) rows.push(['Reading', txt]); const tm = T.timer(e, sim.ctx); if (tm) rows.push(['Cycle timer', tm.slice(2)]); }
-      else if (T.flow && e.t !== 'chamber') rows.push(gasFlowRow(T.pump ? 'Pumped' : 'Gas flow', Math.abs(Q)));
+      if (V.more) rows.push(...V.more(e, pa));
+      if (T.flow && !V.noFlow) rows.push(gasFlowRow(T.pump ? 'Pumped' : 'Gas flow', Math.abs(Q)));
     }
     if (sim.two && sim._st) { if (T.n === 2 && T.two) rows.push(...VAC.phase.infoTwo(e, pa, pb, sim)); else if (T.info1) rows.push(...T.info1(e, sim._st[e._n[0]])); } else if (T.info && !(isLiq() && T.n === 1 && !T.store)) { const c = sim.ctx, M = VAC.modelOf(T, c); rows.push(...M.info(e, pa, pb, Q, c)); }
-    if (gaugeUnit() && !isLiq() && T.n === 2 && T.flow && !T.pump && !['wire', 'lflow'].includes(e.t)) rows.push(['Δp', VAC.fmtGasDp(Math.abs(pa - pb))]);
+    if (gaugeUnit() && !isLiq() && T.n === 2 && T.flow && !T.pump && !V.noDp) rows.push(['Δp', VAC.fmtGasDp(Math.abs(pa - pb))]);
     if (gaugeUnit() && !isLiq()) { const i = rows.findIndex(r => r[0] === 'Flow'), j = rows.findLastIndex(r => r[0] === 'Flow'); if (j > i) rows.splice(j, 1); } // pipes and valves list it themselves too
     if (e.t !== 'wire') { const st = stateText(e._n ? e._n[0] : 0); if (st) rows.push(['State of substance', st]); }
-    if (e.t === 'lpart') { const i = rows.findIndex(r => r[0] === 'Part temperature'); if (i > 0) rows.unshift(...rows.splice(i, 1)); } // what one looks for first
+    if (V.first) { const i = rows.findIndex(r => r[0] === V.first); if (i > 0) rows.unshift(...rows.splice(i, 1)); } // what one looks for first
     return rows;
   }
   // values that a first design rarely needs are folded away in the side panel, unless one of them was changed
-  const RARE = { pipe: ['K', 'ends', 'bend', 'rough'], lpart: ['K', 'eps', 'Rc', 'hamb', 'T0', 'target', 'tdir'], gauge: ['target', 'tdir'], orifice: ['cd'], turbo: ['K0', 'pcrit', 'tup', 'dmm'], diffusion: ['K0', 'pcrit', 'tup', 'dmm'],
-    roots: ['K0', 'pon'], cryo: ['cap', 'pult', 'tup'], valve3: ['tsw', 'cross', 'mirror'], valve4: ['no', 'tsw', 'cross', 'mirror'], cyl: ['mass', 'fric', 'start'], ejector: ['mirror'], cup: ['vcup', 'dopen'], radiator: ['K'], compressor: ['c', 'eta'] };
   let rareOpen = false;
-  const isRare = (e, p) => (RARE[e.t] || []).includes(p.k);
+  const isRare = (e, p) => (VIEW[e.t].rare || []).includes(p.k);
   const changedFrom = (e, p) => (e[p.k] ?? null) !== (p.def ?? null) && !['tdir', 'ends', 'T0'].includes(p.k);
   // values of the selected element, editable in the side panel (applied on Enter / leaving the field)
   let editFor = null;
@@ -1289,33 +839,12 @@
     if (tr) { const lbl = () => { tr.textContent = scope.traces.some(t => t.id === e.id) ? 'Remove from scope' : 'Show in scope'; }; lbl(); tr.onclick = () => { toggleTrace(e); lbl(); if (scope.traces.some(t => t.id === e.id)) panels.open('scope'); }; }
     box.querySelector('#i-del').onclick = () => deleteEls([e]);
   }
-  // datasheet parts carry all alternative flow values; only the chosen one is used
-  const SPEC_KEYS = { valve3: { iso: ['C', 'C2', 'b', 'b2'], kv: ['Kv', 'Kv2'], cv: ['Cv', 'Cv2'], dia: ['deq', 'deq2'] }, cvalve: { iso: ['C', 'b'], kv: ['Kv'], cv: ['Cv'], K: ['K', 'd'], dia: ['deq', 'inlet', 'shape'], dp: ['dpn', 'qdp', 'pdp'] } };
-  for (const t of ['check', 'regulator', 'relief', 'valve4']) SPEC_KEYS[t] = { iso: ['C', 'b'], kv: ['Kv'], cv: ['Cv'], dia: ['deq'] };
-  // a pump curve replaces the single values; otherwise only those of the chosen type count
-  const PUMP_KEYS = { H0: 'centrifugal', Qmax: 'centrifugal', Qset: 'positive', prelief: 'positive' };
-  const CHANNEL = ['dch', 'Lch', 'K', 'eps', 'Rc'], SHEET = ['Rth', 'qdp', 'dpn'];
-  const usedParam = (e, p) => {
-    if (e.t === 'lpart' && (CHANNEL.includes(p.k) || SHEET.includes(p.k))) return (e.cool === 'sheet' && !sim.two) === SHEET.includes(p.k);
-    if (p.k === 'cool' && sim.two) return false; // evaporation needs the size of the channel
-    if (p.k === 'pdp' && isLiq()) return false;
-    if (p.k === 'Vt') return isLiq() && !sim.two;
-    if (e.t === 'cyl' && p.k === 'spring') return e.act === 'single';
-    if (e.t === 'lpump' && PUMP_KEYS[p.k]) return !e.curve && PUMP_KEYS[p.k] === e.kind;
-    if (e.t === 'rotary' && p.k === 'S') return !e.curve;
-    if (e.t === 'evaporator' && ['T0', 'C', 'UAi', 'load'].includes(p.k)) return e.med !== 'fixed';
-    if (e.t === 'evaporator' && p.k === 'Tm') return e.med === 'fixed';
-    if (e.sw === false && (p.k === 'pos' || (p.k === 'open' && e.open))) return false;
-    if (e.t === 'chamber' && p.k === 'A') return e.mat !== 'none';
-    if (e.t === 'chamber' && p.k === 'mat') return e.mat !== 'none' || !gaugeUnit();
-    if (e.t === 'gauge' && p.k === 'fs') return e.kind === 'cdg';
-    if (e.t === 'gauge' && isLiq() && (p.k === 'target' || p.k === 'tdir')) return false;
-    if (isLiq() && ((e.t === 'orifice' && p.k === 'cd') || (e.t === 'pipe' && p.k === 'bend'))) return false;
-    if (e.t === 'pipe' && p.k === 'bend' && !e.bend) return false;
-    if (e.t === 'pipe' && p.k === 'dz') return isLiq();
-    const m = SPEC_KEYS[e.t];
-    if (!m || !m[e.spec]) return true; const all = [].concat(...Object.values(m)); return !all.includes(p.k) || m[e.spec].includes(p.k);
-  };
+  // values without a role now are not shown; datasheet parts carry all alternative flow values, only those of the chosen kind are used
+  function usedParam(e, p) {
+    const V = VIEW[e.t], u = V.used && V.used(e, p.k);
+    if (u != null) return u;
+    return !V.spec || !V.spec[e.spec] || V.spec[e.spec].includes(p.k) || !Object.values(V.spec).flat().includes(p.k);
+  }
   // valves and fittings: whether it can be switched and the kind of flow data come first. The bore is one more kind of flow
   // data here, although it is a part type of its own in files (js/valve.js); only switchable parts have it
   const BORE = { bore: { name: 'Bore and body', desc: 'Nominal bore, body length and loss coefficient K. Valid from high vacuum to several bar; the usual choice for vacuum valves.' } };
@@ -1793,7 +1322,7 @@
     if (!els.length) { view.ox = 40; view.oy = 40; view.s = 1; return; }
     let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
     for (const e of els) for (const p of [{ x: e.x2, y: e.y2 }, ...VAC.postsOf(e)]) { x0 = Math.min(x0, p.x); y0 = Math.min(y0, p.y); x1 = Math.max(x1, p.x); y1 = Math.max(y1, p.y); }
-    const left = els.some(e => ['gauge', 'ltemp'].includes(e.t) && e.x2 < e.x1 && e.x2 < x0 + 40) ? 130 : 100; // the reading stands beside it
+    const left = els.some(e => VIEW[e.t].meter && e.x2 < e.x1 && e.x2 < x0 + 40) ? 130 : 100; // the reading stands beside it
     x0 -= left; y0 -= 60; x1 += 140; y1 += 50;
     const top = 40, Hf = H - top - 24, Wf = W - 60; // keep clear of the zoom buttons (top), the hint line (bottom) and the colour scale (right)
     view.s = clamp(Math.min(Wf / (x1 - x0), Hf / (y1 - y0)), 0.3, 1.8);
@@ -1806,7 +1335,7 @@
     const k = TYPES[e.t].toggle;
     if (!k) return;
     if (!sim.timerRunning() || timerByReset) { sim.startTimer(); timerByReset = false; }
-    if (e.t === 'needle') e.open = e.open > 0 ? 0 : 10; else e[k] = !e[k];
+    if (VIEW[e.t].toggle) VIEW[e.t].toggle(e); else e[k] = !e[k];
     changed(); resume();
   }
   function deleteEls(list) {
@@ -1817,7 +1346,7 @@
     selection.clear(); hover = null;
     changed();
   }
-  function flip(e) { [e.x1, e.y1, e.x2, e.y2] = [e.x2, e.y2, e.x1, e.y1]; if (e.t === 'valve3' || e.t === 'ejector') e.mirror = !e.mirror; changed(); }
+  function flip(e) { [e.x1, e.y1, e.x2, e.y2] = [e.x2, e.y2, e.x1, e.y1]; if (VIEW[e.t].flip) VIEW[e.t].flip(e); changed(); }
   function duplicate(list) {
     if (!list.length) return;
     const copies = JSON.parse(serialize(list)).map(e => Object.assign(e, { id: nextId++, x1: e.x1 + 32, y1: e.y1 + 32, x2: e.x2 + 32, y2: e.y2 + 32 }));
@@ -1957,7 +1486,7 @@
       <div class="part"><span>Part: <b>${esc(e.part || '— (own values)')}</b></span><button type="button" id="f-lib">Library…</button><button type="button" id="f-save">Save as my part…</button></div>
       <div class="f"><label for="f__name">Label</label><input type="text" id="f__name" value="${esc(e.name || '')}" placeholder="${esc(typeName(e))}"></div>
       ${fieldsOf(e).map(field).join('')}
-      ${e.t === 'chamber' ? '<p class="desc">Initial pressure applies on Reset.</p>' : ''}
+      ${VIEW[e.t].hint ? `<p class="desc">${VIEW[e.t].hint}</p>` : ''}
       ${hasCurve(e) ? `<h4 class="ch">${isLiq() ? 'Pump curve – flow over pressure rise' : 'Pumping speed over inlet pressure'}</h4><canvas id="f-curve" class="curve" role="img" aria-label="Pump curve with the current operating point"></canvas><p class="d">Curve: pump running at full speed${isLiq() ? '' : ', at the present fore-vacuum (outlet) pressure'}. Dot: current operating point${isLiq() ? ' – where the circuit’s resistance meets the curve' : ''}. Rings: points from the table.</p>` : ''}
       <menu><button type="button" id="f-del">Delete</button><button value="ok" class="primary">Done</button></menu></form>`;
     dlg.querySelector('#f__name').addEventListener('input', ev => { e.name = ev.target.value; dirty = true; });
@@ -2128,7 +1657,7 @@
   function importCircuit(file) {
     const { doc, fixed } = VAC.cleanCircuit(file);
     replaceCircuit({ ...doc, ...mediumOf(doc) });
-    if (!doc.traces) for (const e of sim.elements) if ((isLiq() ? ['lpart', 'ltemp'] : ['gauge']).includes(e.t)) toggleTrace(e);
+    if (!doc.traces) for (const e of sim.elements) if (VIEW[e.t].scope === sim.domain) toggleTrace(e);
     return fixed;
   }
   const showFixed = fixed => { if (fixed.length) showText('Circuit opened with changes', fixedHtml(fixed)); };
@@ -2506,12 +2035,12 @@
   // rebuild palette, units and scope when the substance changed between gas and liquid
   function syncPhase() {
     $('#c-ph').hidden = !sim.two;
-    if (byMass() !== shownMass) { shownMass = byMass(); for (const t of scope.traces) { const e = sim.elements.find(x => x.id === t.id), u = e && traceUnit(e); if (e && u !== t.unit) { t.unit = u; t.t = []; t.v = []; } } }
+    if (byMass() !== shownMass) { shownMass = byMass(); for (const t of scope.traces) { const e = sim.elements.find(x => x.id === t.id), u = e && traceOf(e)[0]; if (e && u !== t.unit) { t.unit = u; t.t = []; t.v = []; } } }
     const evap = VAC.canPhase(sim.sub, sim.sel), other = sim.domain !== shownPhase;
     if (!other && evap === shownEvap) return false;
     shownPhase = sim.domain; shownEvap = evap;
     PRESETS = presetsNow();
-    for (const t of scope.traces) { const e = sim.elements.find(x => x.id === t.id); if (e) t.unit = traceUnit(e); }
+    for (const t of scope.traces) { const e = sim.elements.find(x => x.id === t.id); if (e) t.unit = traceOf(e)[0]; }
     dropRefs(); clearScope(); dropCycle();
     buildDrawUI(); syncMedium(); renderCycle();
     const e = editFor;
@@ -2597,7 +2126,7 @@
     setRunning(true); renderCycle();
   }
   // values of the scope at the end of a step, e.g. the pressures before and after the waiting time of a leak test
-  const scopeNow = () => scope.traces.map(t => [sim.elements.find(x => x.id === t.id), t]).filter(([e]) => e).map(([e, t]) => [elName(e), fmtUnit(traceValue(e), t.unit || 'mbar')]);
+  const scopeNow = () => scope.traces.map(t => [sim.elements.find(x => x.id === t.id), t]).filter(([e]) => e).map(([e, t]) => [elName(e), fmtUnit(traceOf(e)[1], t.unit || 'mbar')]);
   function tickCycle() { crun.tick(); sampleScope(); if (crun.res.length > crun.ends.length) { crun.ends.push(scopeNow()); recorded = stateNow(); } } // what the cycle switched is no undo step
   // the clock stops at the end of the cycle, so that its curves fill the scope
   function cycleEnd() {
@@ -2627,13 +2156,13 @@
     const cyc = JSON.parse(JSON.stringify(sim.cycle || { steps: [] }));
     const sw = sim.elements.filter(VAC.switchable), inUse = new Set(((sim.cycle || {}).steps || []).map(st => st.until && st.until.id)),
       // a supply has a constant value: nothing to wait for. Cylinders first, then meters, then chambers
-      rank = e => (e.t === 'cyl' ? 0 : e.t === 'gauge' || TYPES[e.t].cat === 'gauge' || e.t === 'ltemp' || e.t === 'lflow' ? 1 : 2),
+      rank = e => VIEW[e.t].rank ?? 2,
       sens = sim.elements.filter(e => VAC.sensorOf(e, sim) && (e.t !== 'source' || inUse.has(e.id))).sort((a, b) => rank(a) - rank(b));
     // useful start for a condition: end of the stroke, 1 mbar when evacuating, otherwise the present value
     const start = (u, e) => {
       u.id = e.id; u.unit = sensorUnit(e);
       const v = VAC.sensorOf(e, sim).get(sim);
-      if (e.t === 'cyl') { u.op = v > e.stroke / 2 ? '<' : '>'; u.v = +(e.stroke * (u.op === '<' ? 0.01 : 0.99)).toPrecision(4); }
+      if (VIEW[e.t].goal) Object.assign(u, VIEW[e.t].goal(e, v));
       else if (u.unit === 'mbar' && shownUnit('mbar') === 'mbar') { u.op = '<'; u.v = 1; }
       else { u.op = u.op || '>'; u.v = v == null ? 1 : unshown(+scaleOf(u.unit)(v).toPrecision(3), u.unit); }
     };
@@ -2673,7 +2202,7 @@
       else if (t.classList.contains('u-v')) { const su = sensorUnit(sens.find(e => e.id === u.id)), v = num(t, shownUnit(su)); if (v != null) u.v = unshown(v, su); }
       else if (t.classList.contains('u-max')) st.max = num(t, 's') ?? st.max;
       else if (t.classList.contains('u-op')) u.op = t.value;
-      else if (ev.type === 'change' && t.classList.contains('u-el')) { const was = u.unit, e = sens.find(e => e.id === +t.value); if (sensorUnit(e) !== was || e.t === 'cyl') start(u, e); else u.id = e.id; draw(); }
+      else if (ev.type === 'change' && t.classList.contains('u-el')) { const was = u.unit, e = sens.find(e => e.id === +t.value); if (sensorUnit(e) !== was || VIEW[e.t].goal) start(u, e); else u.id = e.id; draw(); }
       else if (ev.type === 'change' && t.classList.contains('u-kind')) {
         u.kind = t.value;
         if (u.kind === 'value' && !sens.some(e => e.id === u.id)) start(u, sens[0]);
@@ -2834,7 +2363,7 @@
     for (const s of seg) if (TYPES[s.e.t].only === 'phase' && (Math.abs(X(s.h1) - X(s.h2)) > 30 || Math.abs(Y(s.p1) - Y(s.p2)) > 30)) {
       const flat = Math.abs(Y(s.p1) - Y(s.p2)) < 20;
       g.textAlign = flat ? 'center' : s.e.t === 'compressor' ? 'right' : 'left';
-      g.fillText(s.e.name || ({ txv: 'Expansion valve' }[s.e.t] || TYPES[s.e.t].name), (X(s.h1) + X(s.h2)) / 2 + (flat ? 0 : s.e.t === 'compressor' ? -8 : 8), (Y(s.p1) + Y(s.p2)) / 2 + (flat ? (s.e.t === 'evaporator' ? 18 : -9) : 0));
+      g.fillText(s.e.name || shortName(s.e), (X(s.h1) + X(s.h2)) / 2 + (flat ? 0 : s.e.t === 'compressor' ? -8 : 8), (Y(s.p1) + Y(s.p2)) / 2 + (flat ? (s.e.t === 'evaporator' ? 18 : -9) : 0));
     }
     g.restore();
   }
@@ -2850,12 +2379,11 @@
     const S = r.sim, liq = S.domain === 'liquid', fp = liq ? fmtBarG : fmtP, pN = (e, i) => S.net.nodes[e._n[i]].p;
     const orig = e => sim.elements.find(x => x.id === e.id) || e;
     return {
-      sens: r.vals.filter(v => v.e.t !== 'source' && v.e.t !== 'lpump').map(v => [elLabel(orig(v.e)) + (v.e.t === 'cyl' ? ', position' : v.e.t === 'hmotor' ? ', speed' : ''), fmtUnit(v.v, v.unit)])
-        .concat(S.elements.filter(e => e.t === 'cyl' && !e._off).map(e => [elLabel(orig(e)) + ', force on the rod', fmtNum(VAC.pistonForce(e, pN(e, 0), pN(e, 1), liq)) + ' N'])).concat(S.elements.filter(e => e.t === 'cup' && e.on && !e._off).map(e => [elLabel(orig(e)) + ', holding force', fmtNum(VAC.holdingForce(e, pN(e, 0))) + ' N'])).concat(!S.two ? [] : S.elements.flatMap(e => VAC.phase.results(e, S).map(([l, v, u]) => [elLabel(orig(e)) + ', ' + l, u ? fmtUnit(v, u) : v])))
-        .concat(S.elements.filter(e => e.t === 'accu' && e._n && !e._off).map(e => [elLabel(orig(e)) + ', liquid in it', `${fmtNum(e._vl || 0)} l`]))
-        .concat(!liq || S.two ? [] : S.elements.filter(e => e.t === 'radiator' && e._n && !e._off).map(e => [elLabel(orig(e)) + ', heat given off', fmtW(e._Qh || 0)]))
-        .concat(!liq || S.two ? [] : S.elements.filter((e, i, l) => e.t === 'lpart' && e._n && l.filter(x => x.t === 'lpart').length > 1).map(e => [elLabel(orig(e)) + ', flow', fmtLmin(Math.abs(e._Q || 0))]))
-        .concat(S.two ? [] : S.elements.filter(e => e.t === 'source' && e._n && netFlow(S, e) > 0 && (liq || gaugeUnit())).map(e => [elLabel(orig(e)) + ', supplied flow', liq ? fmtLmin(netFlow(S, e)) : gasFlow(VAC.slmOf(netFlow(S, e), S.ctx))])),
+      sens: r.vals.filter(v => v.e.t !== 'source' && v.e.t !== 'lpump').map(v => [elLabel(orig(v.e)) + (VIEW[v.e.t].quantity || ''), fmtUnit(v.v, v.unit)])
+        .concat(S.elements.filter(e => e._n && !e._off).flatMap(e => [
+          ...(VIEW[e.t].results ? VIEW[e.t].results(e, S, e._n.map((_, i) => pN(e, i))) : []),
+          ...(S.two ? VAC.phase.results(e, S).map(([l, v, u]) => [l, u ? fmtUnit(v, u) : v]) : []),
+        ].map(([l, v]) => [elLabel(orig(e)) + ', ' + l, v]))),
       pumps: S.elements.filter(e => TYPES[e.t].pump && TYPES[e.t].n === 2 && e._n && !e._off).map(e => [elLabel(orig(e)), fp(pN(e, 0)), fp(pN(e, 1)), VAC.phase.massFlow(S) ? VAC.fmtG(e._m || 0) : liq ? fmtLmin(e._Q || 0) : gaugeUnit() ? gasFlow(VAC.slmOf(e._Q || 0, S.ctx)) : fmtQ(e._Q || 0)]),
       warns: S.elements.filter(e => warnOf(e)).map(e => [elLabel(orig(e)), warnOf(e), remedies(warnOf(e))]),
     };

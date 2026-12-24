@@ -295,6 +295,9 @@ npm run build -- --bundle      # also dist/fluidcircuit.html, the whole tool in 
 npm run typecheck
 ```
 
+What the interface knows about a type of part (symbol, readings, fields in use, usual values) is one entry in `js/parts.js`;
+its calculation is in `src/core`.
+
 GitHub runs the tests for every pull request (`.github/workflows/test.yml`). After a merge `.github/workflows/pages.yml`
 tests `main` and publishes it to GitHub Pages only if the tests pass; if the pull request was tested with exactly this
 content, it is published at once. What gets published is the one-file version, so that a browser cannot mix cached files of
