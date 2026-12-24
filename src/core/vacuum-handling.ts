@@ -20,7 +20,7 @@ export const ejector: TwoPort = {
   params: [P('pnom', 'Supply pressure of the data below', 'mbar', 6013, { press: true, hint: 'The datasheet gives consumption, suction flow and vacuum at this pressure. At a lower supply pressure all three fall.' }),
     P('cons', 'Air consumption', 'sl/min', 60), P('qs', 'Suction flow (without vacuum)', 'sl/min', 35), P('vac', 'Highest vacuum', '%', 85, { hint: '85 % means 0.86 bar below the atmosphere. Then nothing more is drawn in.' }),
     P('mirror', 'Vacuum port on the other side', '', false, { type: 'bool' })],
-  desc: 'Vacuum generator without moving parts: compressed air flows from P through a nozzle to the exhaust R and draws in air at V, for example from suction cups. The suction flow falls evenly from its full value to zero at the highest vacuum. Without compressed air, V is open to the exhaust and the vacuum is lost; a check valve at V holds it. Connect an atmosphere to R.',
+  desc: 'Vacuum generator without moving parts: compressed air flows from P through a nozzle to the exhaust R and draws in air at V, for example from suction cups. The suction flow falls evenly from its full value to zero at the highest vacuum. Without compressed air, V is open to the exhaust and the vacuum is lost; a check valve at V holds it. Connect an atmosphere to R. Compared with datasheets, times to 0.3 … 0.6 bar vacuum are mostly within 20 %; the last part towards the highest vacuum takes up to twice as long as calculated.',
   split(e) {
     const l = postsOf(e);
     e._parts = PATHS.ejector.map(([i, j], k) => ({ t: 'ejector', id: e.id, x1: l[i].x, y1: l[i].y, x2: l[j].x, y2: l[j].y, pnom: e.pnom, cons: e.cons, qs: e.qs, vac: e.vac, suck: k === 1, _off: e._off, warn: '' } as El));

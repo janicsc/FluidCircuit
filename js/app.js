@@ -2241,8 +2241,34 @@
 <li><b>Share</b>: File › Share link… puts the whole circuit into a link. Opening a link keeps your own circuit under File › Projects.</li>
 </ul>
 <p><b>Physics</b> (Leybold, <i>Fundamentals of Vacuum Technology</i>): tubes: molecular/transition flow with the Clausing transmission probability and the Knudsen factor of eq. 1.26; viscous flow as compressible isothermal pipe flow (Crane TP-410) with exact Colebrook friction, loss coefficients and choking; elbows add effective length (1.32); orifices use 11.6·A l/s (molecular) and Prandtl's choked-flow formulas (1.29); valves and fittings use their datasheet C, b, Kv or Cv – without a datasheet, enter the <b>smallest diameter</b> of the flow path and choose the edge there (rounded Cd 1.0 / sharp-edged 0.85) and the flow path (straight / 90° elbow × 0.85); the inspector explains each choice, accuracy about ±10–15 %; conversion factors for other gases from Table 1.1; ionization-gauge correction factors from Table 3.2. Pumps follow Q = S(p_in − p_out/K) with a pressure-dependent compression K, so ultimate pressure, backing requirements and turbo/diffusion breakdown emerge naturally. The network is solved implicitly (backward Euler, Newton), so stiff systems spanning 13 decades of pressure stay stable at any simulation speed.</p>
-<p><b>Liquids</b>: pressure in bar (gauge), flow in l/min, colours show temperature. Tubes use Darcy–Weisbach (laminar 64/Re, turbulent exact Colebrook–White with roughness) plus K·ρv²/2; fittings and valves use their datasheet Kv – for a fitting without a datasheet, enter the <b>smallest diameter</b> and choose the edge there (rounded K 1.05 / sharp-edged 1.5) and the flow path (straight / 90° elbow + 0.9), a rough textbook estimate; centrifugal pumps follow a head curve. A cooled part is a thermal mass with heat load and a cooling channel (VDI Heat Atlas G1: Gnielinski, laminar entrance; ε-NTU); the coolant temperature is carried with the flow and mixed at junctions. The properties follow the mean temperature of the circuit. Red labels flag design checks (velocity &gt; 3 m/s, boiling, NPSH). The models are validated against Crane TP-410, VDI Heat Atlas, IEC 60534 and Clausing (see docs/VALIDATION.md in the repository).</p>
+<p><b>Liquids</b>: pressure in bar (gauge), flow in l/min, colours show temperature. Tubes use Darcy–Weisbach (laminar 64/Re, turbulent exact Colebrook–White with roughness) plus K·ρv²/2; fittings and valves use their datasheet Kv – for a fitting without a datasheet, enter the <b>smallest diameter</b> and choose the edge there (rounded K 1.05 / sharp-edged 1.5) and the flow path (straight / 90° elbow + 0.9), a rough textbook estimate; centrifugal pumps follow a head curve. A cooled part is a thermal mass with heat load and a cooling channel (VDI Heat Atlas G1: Gnielinski, laminar entrance; ε-NTU); the coolant temperature is carried with the flow and mixed at junctions. The properties follow the mean temperature of the circuit. Red labels flag design checks (velocity &gt; 3 m/s, boiling, NPSH). The models are validated against Crane TP-410, VDI Heat Atlas, IEC 60534 and Clausing; comparisons with measurements: Help › How accurate is it?</p>
 <p class="desc">Built-in parts and pump curves carry typical values. For dimensioning, enter the datasheet values of your components (and save them under My parts). For pumps enter points of the datasheet curve (double-click the pump), in the units of the datasheet. This matters most for backing pumps: dry pumps reach their nominal speed only around 1–10 mbar, and with the nominal value alone pump-down times come out 20–30 % short. Help › Quick tour shows the main controls again.</p></div>`;
+
+  const ACCURACY = `<div class="help">
+<p>FluidCircuit was compared with published measurements and with datasheets. Each part was entered with its datasheet values, as you would do it. The comparisons run again as a test with every change of the program. Sources, conditions and all single values: <a href="https://github.com/janicsc/FluidCircuit/blob/main/docs/VALIDATION.md" target="_blank" rel="noopener">validation document on GitHub</a>.</p>
+<table class="acc"><thead><tr><th scope="col">What was calculated</th><th scope="col">Compared with</th><th scope="col">Difference</th></tr></thead><tbody>
+<tr><td>Friction in smooth pipes, turbulent flow</td><td>measurements in two laboratories</td><td>0 to −4 %</td></tr>
+<tr><td>Water in very thin tubes, ⌀0.5 to 1 mm</td><td>published measurements</td><td>pressure drop −30 to +5 %; losses at the ends of the test tubes are not known</td></tr>
+<tr><td>Filling and emptying a tank with air</td><td>measured pressure curves</td><td>within 4 % of the full pressure</td></tr>
+<tr><td>Pumping a 100 l chamber down to 0.1 mbar</td><td>catalogue of 4 vacuum pumps</td><td>time −2 to −15 %</td></tr>
+<tr><td>Cylinder with speed controller</td><td>1 measured cycle time</td><td>time +14 %</td></tr>
+<tr><td>Vacuum ejector, 0.3 to 0.6 bar vacuum</td><td>6 datasheets</td><td>time −21 to +11 %, the largest one +21 to +53&nbsp;%</td></tr>
+<tr><td>Fan, from two datasheet values</td><td>2 datasheets, measured curves</td><td>flow ±4 %, one point +14 %</td></tr>
+<tr><td>Centrifugal pump, from head and flow</td><td>1 datasheet</td><td>head −1 to +4 %; with a pump curve it follows your points</td></tr>
+<tr><td>Hydraulic motor</td><td>performance tables of 2 orbital motors</td><td>speed ±14 %, pressure drop −20 to +1 %</td></tr>
+<tr><td>Accumulator</td><td>sizing charts of a catalogue</td><td>volume +4 %</td></tr>
+<tr><td>Heat transfer in a cooling channel, turbulent</td><td>fit to 1180 measured points</td><td>+7 to +20 %</td></tr>
+<tr><td>Refrigeration cycle (R134a)</td><td>3 textbook cycles</td><td>cooling and power within 3 %</td></tr></tbody></table>
+<p><b>Plan a margin here</b></p>
+<ul>
+<li><b>Ejector close to its highest vacuum</b>: the last 0.1 to 0.2 bar take up to twice as long as calculated.</li>
+<li><b>Cooled part with turbulent flow</b>: the part can be up to 20 % further above the coolant temperature than calculated.</li>
+<li><b>Reynolds number between 2300 and 5000</b> (shown in the inspector): the flow there is unstable. The calculated pressure drop and part temperature are usually on the high, safe side.</li>
+<li><b>Backing pump without a speed curve</b>: pump-down times come out 20 to 30 % too short. Enter the curve from the datasheet.</li>
+<li><b>Fittings without a datasheet</b>: with gases ±10 to 15 %. With liquids it is a rough estimate from textbook values.</li>
+</ul>
+<p>Not compared with measurements so far: suction cups, check valves, pressure regulators and relief valves, radiators, and a real refrigerator. Their results follow from the values you enter and from the usual formulas.</p>
+<p class="desc">Check results against datasheets and measurements before you build or order something, especially where pressure is a hazard.</p></div>`;
 
   // ---- Menus & toolbar --------------------------------------------------------------------------
   function closeMenus() {
@@ -2365,7 +2391,7 @@
   panels = window.initPanels(() => { if (panels) { optMenu(); if (tourI >= 0) placeTour(); } });
   optMenu();
 
-  menu('#m-help', [['How it works', () => showText('How it works', HELP, true)], ['Quick tour', () => startTour()]]);
+  menu('#m-help', [['How it works', () => showText('How it works', HELP, true)], ['How accurate is it?', () => showText('How accurate is it?', ACCURACY, true)], ['Quick tour', () => startTour()]]);
   const tools = $('#tools');
   tools.addEventListener('click', ev => {
     const b = ev.target.closest('button');

@@ -71,6 +71,7 @@ const DIALOGS = [
   ['projects', p => menuItem(p, 'File', 'Projects')],
   ['save / load', p => menuItem(p, 'File', 'Save / load')],
   ['help', p => menuItem(p, 'Help', 'How it works')],
+  ['accuracy', p => menuItem(p, 'Help', 'How accurate is it?')],
 ];
 
 async function walk(browser, tag, ctxOpts) {
