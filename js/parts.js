@@ -1,5 +1,5 @@
 /* What the interface knows about each type of part, one entry per type. The calculation of a part is in src/core.
- * A new part needs an entry here and one in ALL_PRESETS (js/app.js); everything is optional, except `draw` for a type with a symbol.
+ * A new part needs an entry here and one in ALL_PRESETS (js/presets.js); everything is optional, except `draw` for a type with a symbol.
  *
  *   draw(D, e, g, s)  symbol; D: canvas, colours and drawing functions, g: geometry of the line, s: colours of the ends, pressure, mark, open.
  *                     A part with two ends returns the distance of its label from the line, or nothing if it has written its own.
