@@ -1138,6 +1138,15 @@ const KV = {
     ok(await p.isVisible('#i_Rth') && !await p.isVisible('#i_dch') && await p.inputValue('#i_Rth') === '0.02', 'cooled part: values of the datasheet instead of the channel');
     await p.click('#c-ss'); await p.waitForFunction(() => /heat given off/.test(document.querySelector('#dlg').textContent), null, { timeout: 10000 }).catch(() => {});
     ok(/Radiator, heat given off\s*(800|799) W/.test(await p.textContent('#dlg')), 'steady state lists the heat of the radiator'); await p.keyboard.press('Escape');
+    // search: words in any order, everyday names; hydraulic motor
+    { const hits = async q => { await p.fill('#p-q', q); return p.evaluate(() => [...document.querySelectorAll('#tools button')].filter(b => !b.hidden && b.dataset.id && !['select', 'lib'].includes(b.dataset.id)).map(b => b.dataset.id).join()); };
+      await p.selectOption('#sub', 'oil46'); await p.waitForTimeout(200);
+      ok(/supply/.test(await hits('water cooling')) && /lpart/.test(await hits('cooling plate')) && await hits('hydraulic motor') !== '' && /pipe/.test(await hits('pipe elbow')) && await hits('motor xyz') === '', 'search finds the words in any order'); await p.fill('#p-q', ''); }
+    // air that a cycle uses, title of the scope
+    await menuItem(p, 'Examples', 'Pneumatic cylinder'); await p.waitForTimeout(300); await p.click('#c-run');
+    await p.waitForFunction(() => /Air used: [\d.]+ standard litres/.test(document.body.innerText), null, { timeout: 20000 }).catch(() => {});
+    ok(/Air used: 1\.\d+ standard litres; 2\d\d sl\/min/.test(await p.evaluate(() => document.body.innerText)), 'a cycle lists the compressed air it uses');
+    ok(await p.textContent('#s-title') === 'Scope – position, pressure vs. time', 'the scope names what it shows');
     // Compare variants: a design value first, a note if a value changes nothing, ventilation in m³/h
     await menuItem(p, 'Examples', 'Cabinet ventilation'); await p.waitForTimeout(400); await p.click('#c-cmp');
     ok(await p.$eval('#v-el', s => s.selectedOptions[0].textContent) === 'Filter mat' && !/p duct/.test(await p.textContent('#v-el')), 'Compare variants starts with a part that is designed, gauges are not offered');

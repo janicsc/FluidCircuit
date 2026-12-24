@@ -2885,6 +2885,40 @@
   };
   TYPES.cup = cup;
 
+  // src/core/motor.ts
+  var SOFT2 = 2;
+  var part = (e) => Math.sqrt(clamp(e.eta, 1, 100) / 100);
+  var perRev = (e) => e.disp / 1e3;
+  var loadDp = (e) => Math.max(e.torq, 0) * 2 * Math.PI / (e.disp * 1e-6) / part(e) / 1e5;
+  var speed = (e) => (e._Q || 0) * part(e) / perRev(e) * 60;
+  var motor = {
+    only: "liquid",
+    name: "Hydraulic motor",
+    n: 2,
+    params: [
+      P("disp", "Displacement per revolution", "cm³", 16),
+      P("torq", "Load torque", "Nm", 10, { hint: "Torque that the driven machine needs, in either direction of rotation. The motor only turns once the pressure drop is high enough for it." }),
+      P("eta", "Overall efficiency", "%", 85, { hint: "Usual: gear motor 75–85 %, piston motor 85–92 %." })
+    ],
+    desc: "Gear, vane or piston motor. The torque of the load sets the pressure drop (Δp = 2π·T ÷ displacement), the flow sets the speed (flow ÷ displacement), each with its losses. It turns in both directions. Starting and the inertia of the machine are not calculated.",
+    flow(e, pa, pb) {
+      const d = pa - pb, x = Math.abs(d) - loadDp(e), slope = perRev(e) * 25 / part(e) / SOFT2;
+      return Math.sign(d) * Math.max(x, 0) * slope + d * slope * 1e-6;
+    },
+    label: (e) => `${fmtNum(e.disp)} cm³ · ${fmtNum(e.torq)} Nm`,
+    info(e, pa, pb) {
+      const n = speed(e), dp = Math.abs(pa - pb), on = Math.abs(n) > 0.5, w = 2 * Math.PI * Math.abs(n) / 60 * e.torq;
+      return [
+        ["State", on ? n > 0 ? "turning" : "turning backwards" : `stopped, needs ${fmtBar(loadDp(e))}`],
+        ["Speed", `${fix(on ? Math.abs(n) : 0, 0)} rpm`],
+        ["Power at the shaft", fmtW(on ? w : 0)],
+        ["Δp", fmtBar(dp)],
+        ...on ? [["Hydraulic power taken", fmtW(dp * 100 * Math.abs(e._Q || 0))]] : []
+      ];
+    }
+  };
+  TYPES.hmotor = motor;
+
   // src/core/accumulator.ts
   var GAS = {
     slow: { name: "Slow (minutes)", desc: "The gas keeps the temperature of the surroundings (isothermal, n = 1). Usual for expansion vessels, pressure holding and leakage." },
@@ -3026,6 +3060,21 @@
 
   // src/core/line-flow.ts
   var NOISE = 1e-6;
+  function netFlow(sim, e) {
+    let net = 0;
+    const ni = e._n[0];
+    for (const x of sim.parts) if (x._n) {
+      const T = TYPES[x.t], q = (sim.two ? x._m : x._Q) || 0;
+      if (T.n === 1) {
+        if ((T.flow || T.store) && x._n[0] === ni) net += q;
+        continue;
+      }
+      if (!T.flow && !T.store) continue;
+      if (x._n[0] === ni) net += q;
+      if (x._n[1] === ni) net -= T.store ? x._Q2 || 0 : q;
+    }
+    return net;
+  }
   function lineFlows(sim) {
     const out = /* @__PURE__ */ new Map(), up = /* @__PURE__ */ new Map(), posts = /* @__PURE__ */ new Map(), rho = /* @__PURE__ */ new Map();
     const find = (k) => {
@@ -3662,6 +3711,8 @@
         return { unit: "°C", get: (sim2) => sim2.nodeT(e) };
       case "cyl":
         return { unit: "mm", get: () => position(e) * 1e3 };
+      case "hmotor":
+        return { unit: "rpm", get: () => speed(e) };
       case "lpart":
         return { unit: "°C", get: () => e.T };
       case "evaporator":
@@ -3702,7 +3753,10 @@
     i;
     done;
     failed;
+    /** gas taken from supplies above the atmosphere (compressed air), standard litres */
+    used = 0;
     t0 = 0;
+    tUse = 0;
     tStart = 0;
     prevT = 0;
     prevV = null;
@@ -3721,7 +3775,8 @@
       this.res = [];
       this.i = -1;
       this.done = false;
-      this.t0 = this.sim.t;
+      this.t0 = this.tUse = this.sim.t;
+      this.used = 0;
       this.sim.startTimer();
       this.next();
     }
@@ -3750,6 +3805,12 @@
     // call after every sim.step
     tick() {
       if (this.done || this.i < 0) return;
+      let q = 0;
+      const tUse = this.tUse;
+      if (this.sim.domain === "gas") {
+        for (const e of this.sim.elements) if (e.t === "source" && e.p > PATM * 1.01 && e._n) q += Math.max(slmOf(netFlow(this.sim, e), this.sim.ctx), 0);
+      }
+      this.tUse = this.sim.t;
       const st = this.steps[this.i], u2 = st.until || { kind: "time", s: 0 }, t = this.sim.t;
       let tHit = null;
       if (u2.kind === "time") {
@@ -3769,6 +3830,7 @@
         this.prevT = t;
         this.prevV = v;
       }
+      this.used += q * (Math.max(tHit ?? t, tUse) - tUse) / 60;
       if (tHit != null) {
         this.res.push({ name: st.name, start: this.tStart, dur: tHit - this.tStart });
         this.next();
@@ -3809,7 +3871,7 @@
       run.tick();
       if (opts.onStep) opts.onStep(sim, run);
     }
-    return { res: run.res, total: run.total, failed: run.failed || (run.done ? null : "not finished"), sim, dt };
+    return { res: run.res, total: run.total, used: run.used, failed: run.failed || (run.done ? null : "not finished"), sim, dt };
   }
   function steadyState(doc, opts) {
     opts = opts || {};
@@ -3880,11 +3942,13 @@
     pistonForce,
     holdingForce,
     fillShare,
+    speed,
     // simulation
     Sim,
     DOMAINS,
     modelOf,
     lineFlows,
+    netFlow,
     solveLinear,
     expm,
     liquidThermal,

@@ -102,6 +102,7 @@ export interface El {
   /** suction cups: diameter mm, number, workpiece kg, leakage sl/min, volume cm³, bore mm */ dcup: number; cups: number; mwork: number; qleak: number; vcup: number; dopen: number;
   // cylinder
   act: string; dbore: number; drod: number; stroke: number; spring: number; mass: number; fric: number; start: number;
+  /** hydraulic motor: load torque, Nm */ torq: number;
   /** accumulator: gas precharge, polytropic change; liquid in it, l */ ppre: number; gasn: string; _vl?: number;
   /** position m, speed m/s */ _x?: number; _v?: number; /** times of the last strokes, s */ _out?: number | null; _in?: number | null; _ts?: { from: number; t: number } | null;
   _f?: number; _parts?: El[]; _Q2?: number;

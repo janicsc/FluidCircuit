@@ -5,8 +5,10 @@
  */
 import { TYPES } from './elements.ts';
 import { position } from './cylinder.ts';
+import { speed } from './motor.ts';
 import { PATM } from './format.ts';
 import { METER_C, slmOf } from './gas-flow.ts';
+import { netFlow } from './line-flow.ts';
 import * as phase from './phase.ts';
 import { Sim } from './sim.ts';
 import { docSubstance } from './substances.ts';
@@ -21,6 +23,7 @@ export function sensorOf(e: El, sim: SimState): Sensor | null {
     case 'gauge': case 'chamber': case 'cup': case 'source': return sim.domain === 'liquid' ? { unit: 'bar', get: sim => sim.nodeP(e) } : { unit: 'mbar', log: true, get: sim => sim.nodeP(e) };
     case 'ltemp': return { unit: '°C', get: sim => sim.nodeT(e) };
     case 'cyl': return { unit: 'mm', get: () => position(e) * 1000 };
+    case 'hmotor': return { unit: 'rpm', get: () => speed(e) };
     case 'lpart': return { unit: '°C', get: () => e.T };
     case 'evaporator': return e.med === 'fixed' ? null : { unit: '°C', get: sim => phase.evaporator.T(e, sim) };
     case 'lflow': case 'lpump':
@@ -51,11 +54,12 @@ export class CycleRun {
   /** measured steps */ res: { name: string; start: number; dur: number; fail?: string; /** value of its sensor when it was given up */ at?: { v: number; unit: string } }[];
   /** present step, -1 before the start */ i: number;
   done: boolean; failed?: string;
-  t0 = 0; tStart = 0; prevT = 0; prevV: number | null = null;
+  /** gas taken from supplies above the atmosphere (compressed air), standard litres */ used = 0;
+  t0 = 0; tUse = 0; tStart = 0; prevT = 0; prevV: number | null = null;
   constructor(sim: CycleRun['sim'], cycle?: Cycle | null) { this.sim = sim; this.cycle = cycle; this.steps = (cycle && cycle.steps) || []; this.res = []; this.i = -1; this.done = !this.steps.length; }
   byId(id: number) { return this.sim.elements.find(e => e.id === id); }
   start() {
-    this.res = []; this.i = -1; this.done = false; this.t0 = this.sim.t;
+    this.res = []; this.i = -1; this.done = false; this.t0 = this.tUse = this.sim.t; this.used = 0;
     this.sim.startTimer();
     this.next();
   }
@@ -76,6 +80,9 @@ export class CycleRun {
   // call after every sim.step
   tick() {
     if (this.done || this.i < 0) return;
+    let q = 0; const tUse = this.tUse; // sl/min
+    if (this.sim.domain === 'gas') for (const e of this.sim.elements) if (e.t === 'source' && e.p > PATM * 1.01 && e._n) q += Math.max(slmOf(netFlow(this.sim, e), this.sim.ctx), 0);
+    this.tUse = this.sim.t;
     const st = this.steps[this.i], u: Until = st.until || { kind: 'time', s: 0 }, t = this.sim.t;
     let tHit: number | null = null;
     if (u.kind === 'time') { if (t - this.tStart >= (u.s || 0) - 1e-9) tHit = this.tStart + (u.s || 0); }
@@ -90,6 +97,7 @@ export class CycleRun {
       }
       this.prevT = t; this.prevV = v;
     }
+    this.used += q * (Math.max(tHit ?? t, tUse) - tUse) / 60;
     if (tHit != null) { this.res.push({ name: st.name, start: this.tStart, dur: tHit - this.tStart }); this.next(); return; }
     if (u.kind === 'value' && t - this.tStart > (st.max || 3600)) { this.fail('target not reached'); const v = this.value(st), r = this.res.at(-1)!; if (v != null) r.at = { v, unit: sensorOf(this.byId(u.id)!, this.sim)!.unit }; }
   }
@@ -116,7 +124,7 @@ function runOnce(doc: Doc, opts: CycleOpts) {
   const tEnd = sim.t + (doc.cycle!.steps || []).reduce((a, s) => a + (s.until && s.until.kind === 'time' ? s.until.s || 0 : s.max || 3600), 0) + 1;
   let n = 0;
   while (!run.done && sim.t < tEnd && n++ < (opts.maxSteps || 2e6)) { sim.step(dt); run.tick(); if (opts.onStep) opts.onStep(sim, run); }
-  return { res: run.res, total: run.total, failed: run.failed || (run.done ? null : 'not finished'), sim, dt };
+  return { res: run.res, total: run.total, used: run.used, failed: run.failed || (run.done ? null : 'not finished'), sim, dt };
 }
 
 // Headless steady state: run until all sensor values settle. Returns {vals:[{e, unit, v}], t, settled}

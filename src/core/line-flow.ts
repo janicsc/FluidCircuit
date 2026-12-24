@@ -7,6 +7,19 @@ import type { El, SimState } from './types.ts';
 
 const NOISE = 1e-6; // share of the flow at a node that is rounding of the solver
 
+/** flow out of a supply (negative: into it): l/s or mbar·l/s, kg/s while a substance evaporates */
+export function netFlow(sim: SimState, e: El) {
+  let net = 0; const ni = e._n[0];
+  for (const x of sim.parts) if (x._n) {
+    const T = TYPES[x.t], q = (sim.two ? x._m : x._Q) || 0;
+    if (T.n === 1) { if ((T.flow || T.store) && x._n[0] === ni) net += q; continue; }
+    if (!T.flow && !T.store) continue;
+    if (x._n[0] === ni) net += q;
+    if (x._n[1] === ni) net -= T.store ? x._Q2 || 0 : q;
+  }
+  return net;
+}
+
 interface Post { /** flow of the parts into this point */ q: number; /** amount of it that is stored here */ sink: number; /** volume of the parts here */ V: number; src: El[]; vessels: { e: El; V: number }[] }
 
 /** Flow from end 1 to end 2 of every connection, and from the connection point into every chamber, vessel and supply.
