@@ -77,12 +77,14 @@ export interface El {
   // parameters, see TYPES[t].params
   dmm: number; lm: number; lmm: number; K: number; ends: boolean; bend: number; /** pipe with a liquid: height of the end above the start, m */ dz?: number | null; /** bends as text, see parseBends */ bends?: string; rough: number; angle: boolean;
   /** valve open, or opening of the needle valve in % */ open: boolean | number;
+  /** valve known by its pressure drop dpn at the flow qdp, for gases with the inlet pressure pdp */ dpn?: number; qdp?: number; pdp?: number;
   spec: string; C: number; b: number; Kv: number; Cv: number; d: number; deq: number; inlet: string; shape: string; pos: number; sw: boolean;
   /** needle valve: check valve beside it */ back: boolean; amax: number; dia: number; cd: number;
   S: number; curve: string; pult: number; on: boolean; K0: number; pon: number; pcrit: number; tup: number; cap: number;
   V: number; A: number; mat: string; p0: number; p: number; QL: number; sccm: number;
   kind: string; fs: number; target: number; tdir: string;
   H0: number; Qmax: number; Qset: number; prelief: number;
+  /** cooled part: 'channel' or 'sheet' (thermal resistance Rth, pressure drop dpn at the flow qdp) */ cool?: string; Rth?: number;
   P: number; m: number; dch: number; Lch: number; eps: number; Rc: number; hamb: number; T0: number | null;
   disp: number; rpm: number; c: number; eta: number; UA: number; Tm: number | null; med: string; UAi: number; load: number;
   /** check valve, regulator, relief valve: opening pressure, set pressure and droop */ pcr: number; pset: number; droop: number;
@@ -157,7 +159,7 @@ export interface SimState {
 export interface Option { name: string; desc?: string }
 export interface Param {
   k: keyof El; label: string; unit: string; def: number | string | boolean | null | undefined;
-  type?: 'bool' | 'enum' | 'curve' | 'optnum' | 'bends';
+  type?: 'bool' | 'enum' | 'curve' | 'optnum' | 'bends'; /** optnum that is filled in as soon as it is used, and must not be empty */ need?: boolean;
   /** meaning of the points of a curve */ curve?: CurveKind;
   opts?: Record<string, Option>; hint?: string;
   /** choices and hint shown for liquids */ optsL?: Record<string, Option>; hintL?: string;

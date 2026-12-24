@@ -18,9 +18,9 @@
   const RANGE = {
     dmm: LENGTH, dia: [1e-4, 1e3], deq: LENGTH, deq2: LENGTH, d: LENGTH, dch: LENGTH, lmm: [1e-3, 1e6], lm: [1e-3, 1e5], Lch: [1e-3, 1e5], rough: [0, 100], eps: [0, 100],
     T: TEMP, T0: TEMP, Tm: TEMP, target: [-273.15, 1e6], P: [0, 1e5], V: [1e-6, 1e9], p: [0, 1e7], p0: [0, 1e7], S: [1e-9, 1e7], K0: [1, 1e15], cd: [1e-3, 10],
-    H0: [1e-3, 1e5], dz: [-1e4, 1e4], disp: [1e-3, 1e5], rpm: [1, 1e5], c: [0, 99], eta: [1, 100], UA: [1e-6, 1e5], UAi: [0, 1e5], load: [0, 1e6],
+    Rth: [1e-7, 1e5], dpn: [1e-5, 1e6], qdp: [1e-9, 1e9], pdp: [1e-3, 1e7], H0: [1e-3, 1e5], dz: [-1e4, 1e4], disp: [1e-3, 1e5], rpm: [1, 1e5], c: [0, 99], eta: [1, 100], UA: [1e-6, 1e5], UAi: [0, 1e5], load: [0, 1e6],
   };
-  const NOT_ZERO = ['K0', 'H0', 'disp', 'rpm', 'eta', 'dmm', 'dch'];
+  const NOT_ZERO = ['Rth', 'dpn', 'pdp', 'K0', 'H0', 'disp', 'rpm', 'eta', 'dmm', 'dch'];
   const CUSTOM_RANGE = { rho: [0.01, 1e5], mu: [1e-7, 1e4], cp: [1, 1e6], k: [1e-4, 1e4], pv: [0, 1e4] };
 
   const inRange = (v, [lo, hi]) => typeof v === 'number' && v >= lo && v <= hi;

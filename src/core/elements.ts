@@ -1,5 +1,5 @@
 /* Part types for gases, and the parts that work with gases and liquids (their liquid models: liquid.ts). */
-import { PATM, clamp, fmtBarG, fmtC, fmtNum, fmtP, fmtQ, fmtTime, timerText } from './format.ts';
+import { PATM, clamp, fmtBar, fmtBarG, fmtC, fmtGasDp, fmtNum, fmtP, fmtQ, fmtTime, pressUnit, timerText } from './format.ts';
 import { GASES, T0, colebrook, flowRegime, gasTube, gasTubeFwd, isoQ, kvQ, orificeC, slm, tubeC, type TubeFlow } from './gas-flow.ts';
 import { curveS } from './curves.ts';
 import type { Bend, BendSum, Ctx, El, Gas, OnePort, Option, Param, PartType, Rows, TwoPort } from './types.ts';
@@ -109,6 +109,7 @@ export const SPECS: Record<string, Option> = {
   iso: { name: 'ISO 6358: C, b', desc: 'Sonic conductance C and critical pressure ratio b from the datasheet (most accurate for gases).' },
   kv: { name: 'Kv (m³/h)', desc: 'Flow coefficient Kv from the datasheet (VDI/VDE 2173 gas formulas).' },
   cv: { name: 'Cv (US gal/min)', desc: 'Flow coefficient Cv from the datasheet (converted to Kv = 0.865·Cv).' },
+  dp: { name: 'Pressure drop at a flow', desc: 'One point from the datasheet, as usual for filters, coolers, dryers and silencers: this pressure drop at this flow (air, standard litres). Other flows follow with the square root of the pressure drop.' },
   K: { name: 'Loss coefficient K', desc: 'Pressure loss K·ρv²/2 at the bore d, from a handbook. Typical K: 90° elbow 0.9, tee branch 1.8, sharp entry 0.5, exit 1.' },
   dia: { name: 'Smallest diameter (no datasheet)', desc: 'No flow data available: enter the narrowest diameter of the flow path (from a drawing, the CAD model or measured). The flow is estimated from that area, the inlet edge and the shape below. Expect about ±10–15 % (worse below 1 mm, where bore tolerances matter); prefer C, b from a datasheet when one exists.' },
 };
@@ -126,6 +127,8 @@ const SHAPES: Record<string, Option & { f: number }> = {
 };
 const diaCd = (e: El) => (INLETS[e.inlet] || INLETS.round).cd * (SHAPES[e.shape] || SHAPES.straight).f;
 export const opening = (e: El) => (e.sw === false || e.pos == null ? 1 : clamp(e.pos, 0, 100) / 100);
+/** Kv for gases of a part known by its pressure drop dpn (mbar) at a flow qdp (l/min of air at 20 °C, 1013 mbar) */
+const dpKv = (e: El) => { const p1 = e.pdp || 7013; return (e.qdp || 0) * 1013 / 60 / kvQ(1, p1, Math.max(p1 - (e.dpn || 0), 0), GASES.air); };
 export const cvalve: TwoPort & {
   /** viscous throughput, p1 ≥ p2 */ viscous(e: El, p1: number, p2: number, gas: Gas): number;
   /** equivalent area cm² */ Aeq(e: El): number;
@@ -135,12 +138,14 @@ export const cvalve: TwoPort & {
   params: [P('spec', 'Flow data', '', 'iso', { type: 'enum', opts: SPECS }),
     P('C', 'Sonic conductance C', 'dm³/(s·bar)', 0.5), P('b', 'Critical pressure ratio b', '', 0.3),
     P('Kv', 'Flow coefficient Kv', 'm³/h', 0.1), P('Cv', 'Flow coefficient Cv', 'US gpm', 0.12), P('K', 'Loss coefficient K', '', 0.9), P('d', 'Bore d (for K)', 'mm', 8), P('deq', 'Smallest diameter', 'mm', 2, { hint: 'Narrowest diameter anywhere in the flow path, in mm.' }),
+    P('dpn', 'Pressure drop from the datasheet', 'mbar', undefined, { type: 'optnum', need: true, hint: 'Other units can be typed, e.g. “0.2 bar” or “50 Pa”.' }), P('qdp', 'at this flow', 'l/min', undefined, { type: 'optnum', need: true }), P('pdp', 'and this inlet pressure', 'mbar', undefined, { type: 'optnum', need: true, press: true }),
     P('inlet', 'Edge at the smallest diameter', '', 'round', { type: 'enum', opts: INLETS }),
     P('shape', 'Flow path', '', 'straight', { type: 'enum', opts: SHAPES }),
     P('pos', 'Opening (linear characteristic)', '%', 100), P('open', 'Open', '', true, { type: 'bool' }), P('sw', 'Can be switched (valve)', '', true, { type: 'bool' })],
   desc: 'Valve, push-in fitting, quick coupling, filter… entered with its datasheet flow value, for gases and liquids. Liquid: Δp = ρ/1000·(Q/Kv)² (Q in m³/h, Δp in bar); if only C, b is known, the Kv for liquid is estimated from it. Gas: ISO 6358: q = C·p₁·√(1−((p₂/p₁−b)/(1−b))²), choked below b. Kv/Cv: VDI/VDE 2173 gas formulas. Without a datasheet: the smallest diameter of the flow path, estimated as a nozzle of that area × Cd (rounded 1.0, sharp-edged 0.85) × shape (straight 1.0, 90° elbow 0.85), choked below p₂/p₁ ≈ 0.53 (C ≈ 0.2·Cd·shape·A[mm²] dm³/(s·bar), b ≈ 0.5). At low pressure it acts as an aperture of the equivalent area (11.6·A l/s).',
   viscous(e, p1, p2, gas) {
     switch (e.spec) {
+      case 'dp': return kvQ(dpKv(e), p1, p2, gas);
       case 'kv': return kvQ(e.Kv, p1, p2, gas);
       case 'cv': return kvQ(0.865 * e.Cv, p1, p2, gas);
       case 'K': return gasTubeFwd(e.d / 10, e.d / 10, e.K, p1, p2, gas, 0, 0).Q;
@@ -160,8 +165,8 @@ export const cvalve: TwoPort & {
     const f = opening(e);
     return pa >= pb ? f * this.fwd(e, pa, pb, ctx.gas) : -f * this.fwd(e, pb, pa, ctx.gas);
   },
-  label(e) {
-    const v = e.spec === 'kv' ? `Kv ${fmtNum(e.Kv)}` : e.spec === 'K' ? `K ${fmtNum(e.K)} ⌀${fmtNum(e.d)}` : e.spec === 'cv' ? `Cv ${fmtNum(e.Cv)}` : e.spec === 'dia' ? `⌀${fmtNum(e.deq)} mm${e.inlet === 'sharp' ? ' sharp' : ''}${e.shape === 'elbow' ? ' 90°' : ''}` : `C ${fmtNum(e.C)} b ${fmtNum(e.b)}`;
+  label(e, liq) {
+    const v = e.spec === 'dp' ? `${liq ? fmtBar((e.dpn || 0) / 1000) : fmtGasDp(e.dpn || 0)} at ${!liq && pressUnit() === 'Pa(g)' ? fmtNum((e.qdp || 0) * 0.06) + ' m³/h' : fmtNum(e.qdp || 0) + ' l/min'}` : e.spec === 'kv' ? `Kv ${fmtNum(e.Kv)}` : e.spec === 'K' ? `K ${fmtNum(e.K)} ⌀${fmtNum(e.d)}` : e.spec === 'cv' ? `Cv ${fmtNum(e.Cv)}` : e.spec === 'dia' ? `⌀${fmtNum(e.deq)} mm${e.inlet === 'sharp' ? ' sharp' : ''}${e.shape === 'elbow' ? ' 90°' : ''}` : `C ${fmtNum(e.C)} b ${fmtNum(e.b)}`;
     return (!e.open ? 'closed · ' : opening(e) < 1 ? fmtNum(e.pos) + ' % · ' : '') + v;
   },
   info(e, pa, pb, Q, ctx) {

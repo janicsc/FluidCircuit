@@ -125,6 +125,7 @@ const FSPEC: Record<string, Option> = {
   iso: { name: 'ISO 6358: C, b (gas data)', desc: 'Only the gas values are known: the Kv for liquid is estimated from the sonic conductance C with the gas formula of VDI/VDE 2173. Rough estimate – a datasheet Kv is always better.' },
   kv: { name: 'Kv (m³/h)', desc: 'Flow coefficient Kv from the datasheet (most accurate).' },
   cv: SPECS.cv,
+  dp: { name: 'Pressure drop at a flow', desc: 'One point from the datasheet, as usual for filters, cold plates, heat exchangers and couplings: this pressure drop at this flow of water. Other flows follow with the square root of the pressure drop. Oils: a filter or cooler with laminar flow loses more than calculated here.' },
   K: { name: 'Loss coefficient K at bore d', desc: 'Loss coefficient K from a table or datasheet, with the bore it refers to: Δp = K·ρv²/2. Also the right choice for a fitting that is no narrower than the hose (90° elbow K ≈ 0.9).' },
   dia: { name: 'Smallest diameter (no datasheet)', desc: 'No flow data available: enter the narrowest diameter of the flow path (from a drawing, the CAD model or measured). The pressure drop is estimated with textbook loss coefficients for the choices below. Rough estimate, not checked against measured fittings; prefer Kv from a datasheet when one exists.' },
 };
@@ -142,7 +143,7 @@ const FSHAPES: Record<string, Option & { K: number }> = {
 const diaK = (e: El) => (FINLETS[e.inlet] || FINLETS.round).K + (FSHAPES[e.shape] || FSHAPES.straight).K;
 // Kv for liquids of a datasheet part; from C: the Kv that passes the same choked air flow
 const KV_PER_C = 1000 / kvQ(1, 1000, 0, GASES.air);
-const kvOf = (e: El) => (e.spec === 'cv' ? 0.865 * e.Cv : e.spec === 'kv' ? e.Kv : e.C * KV_PER_C);
+const kvOf = (e: El) => (e.spec === 'dp' ? 0.06 * (e.qdp || 0) / Math.sqrt((e.dpn || 200) / 1000) : e.spec === 'cv' ? 0.865 * e.Cv : e.spec === 'kv' ? e.Kv : e.C * KV_PER_C);
 const kvD = (d: number, K: number) => 3600 * Math.PI * d * d / 4e6 * Math.sqrt(200 / K); // Kv [m³/h] of a loss coefficient at bore d [mm]
 export const liqKv = (e: El) => (e.spec === 'K' ? kvD(e.d, e.K) : e.spec === 'dia' ? kvD(e.deq, diaK(e)) : kvOf(e));
 cvalve.liq = {
@@ -156,7 +157,7 @@ cvalve.liq = {
     const K = diaK(e), kv = (x: number) => +x.toPrecision(3) + ' m³/h'; // Kv = 3600·A·√(200/K), A in m²
     return ([['State', e.open ? 'open' : 'closed'], ['Δp', fmtBar(Math.abs(pa - pb))]] as Rows).concat(
       e.spec === 'dia' ? [['Loss coefficient K', K.toFixed(2)], ['Estimated Kv', kv(kvD(e.deq, K))]]
-        : e.spec === 'iso' ? [['Estimated Kv', kv(kvOf(e)) + ' (from C)']] : []);
+        : e.spec === 'dp' ? [['Kv', kv(kvOf(e))]] : e.spec === 'iso' ? [['Estimated Kv', kv(kvOf(e)) + ' (from C)']] : []);
   },
 };
 // choices and hints that read differently for liquids
@@ -227,10 +228,20 @@ TYPES.ltemp = {
   label() { return ''; },
 };
 
+// Cooled part described by its datasheet: thermal resistance Rth from the part to the coolant inlet and pressure drop dpn, both at
+// the flow qdp of water. Rth contains the warming of the coolant; U·A follows from it (ε = 1/(Rth·ṁ·cp) = 1 − e^(−UA/(ṁ·cp))).
+const sheet = (e: El) => e.cool === 'sheet';
+const sheetKv = (e: El) => 0.06 * (e.qdp || 0) / Math.sqrt((e.dpn || 200) / 1000);
+function sheetUA(e: El) { const mcp = (e.qdp || 0) / 6e4 * 998 * 4182, x = 1 / (e.Rth! * mcp); return x < 0.98 ? -Math.log(1 - x) * mcp : 1 / e.Rth!; }
 TYPES.lpart = {
   only: 'liquid',
   name: 'Cooled part', n: 2, key: 'k',
   params: [P('P', 'Heat load', 'W', 300), P('m', 'Mass', 'kg', 5), P('mat', 'Material', '', 'al', { type: 'enum', opts: SOLIDS }),
+    P('cool', 'Cooling data', '', 'channel', { type: 'enum', opts: {
+      channel: { name: 'Channel (diameter and length)', desc: 'Pressure drop and heat transfer are calculated from the size of the cooling channel.' },
+      sheet: { name: 'Datasheet (thermal resistance)', desc: 'For cold plates and liquid-cooled devices: one point from the datasheet, measured with water. At other flows the pressure drop follows the square of the flow; the heat transfer is kept, so stay near the given flow.' } } }),
+    P('Rth', 'Thermal resistance to the coolant inlet', 'K/W', undefined, { type: 'optnum', need: true, hint: 'Temperature of the part above the coolant that enters, divided by the heat load. Example: 10 K at 500 W → 0.02 K/W.' }),
+    P('qdp', 'at this flow', 'l/min', undefined, { type: 'optnum', need: true }), P('dpn', 'Pressure drop at this flow', 'mbar', undefined, { type: 'optnum', need: true, hint: 'Other units can be typed, e.g. “0.2 bar”.' }),
     P('dch', 'Cooling channel diameter', 'mm', 6), P('Lch', 'Cooling channel length', 'm', 1),
     P('K', 'Channel loss coefficient K (bends)', '', 3), P('eps', 'Channel roughness', 'mm', 0.02),
     P('Rc', 'Extra wall/contact resistance', 'K/W', 0), P('hamb', 'Heat loss to ambient h·A', 'W/K', 0),
@@ -240,16 +251,16 @@ TYPES.lpart = {
   state: { T: null },
   desc: 'Structural part (lumped thermal mass m·c) with a heat load and a drilled/milled cooling channel. Channel hydraulics as a tube; heat transfer h from Nu (VDI Heat Atlas G1: laminar with entrance effects, Gnielinski turbulent, interpolated 2300–10⁴), coolant heating by ε-NTU. Fluid flows from the first to the second terminal (or reverse).',
   reset(e) { e.T = e.T0; },
-  flow(e, pa, pb, ctx) { return tubeFlow(pa, pb, e.dch / 1000, e.Lch, e.K, e.eps / 1000, fluidOf(ctx)); },
+  flow(e, pa, pb, ctx) { return sheet(e) ? kvFlow(pa, pb, sheetKv(e), fluidOf(ctx)) : tubeFlow(pa, pb, e.dch / 1000, e.Lch, e.K, e.eps / 1000, fluidOf(ctx)); },
   timerVal(e) { return e.T!; },
   timer(e, ctx) { return timerText(e, ctx, fmtT); },
   label(e) { return `${fmtW(e.P)} · ${fmtNum(e.m)} kg`; },
   info(e, pa, pb, Q, ctx) {
     const fl = fluidOf(ctx), ht = channelHA(e.dch / 1000, e.Lch, Q, fl);
     return ([['Part temperature', fmtT(e.T)], ['Heat to coolant', fmtW(e._Qh || 0)],
-      ['Coolant in → out', fmtT(e._Tin) + ' → ' + fmtT(e._Tout)], ['Heat transfer coefficient h', fmtNum(ht.h) + ' W/(m²·K)'],
-      ['Heat transfer U·A', fmtNum(e._UA || 0) + ' W/K'], ['Thermal resistance to coolant', e._UA ? (+(1 / e._UA).toPrecision(2)) + ' K/W' : '—'], ['Time constant', e._UA ? fmtNum(e.m * (SOLIDS[e.mat] || SOLIDS.al).c / e._UA) + ' s' : '—']] as Rows)
-      .concat(tubeInfo(Q, pa, pb, e.dch / 1000, fl));
+      ['Coolant in → out', fmtT(e._Tin) + ' → ' + fmtT(e._Tout)], ...(sheet(e) ? [] : [['Heat transfer coefficient h', fmtNum(ht.h) + ' W/(m²·K)']]) as Rows,
+      ['Heat transfer U·A', fmtNum(e._UA || 0) + ' W/K'], sheet(e) ? ['Thermal resistance to the coolant inlet', e._md * e._eps > 0 ? (+(1 / (e._md * fl.cp * e._eps)).toPrecision(2)) + ' K/W' : '—'] : ['Thermal resistance to coolant', e._UA ? (+(1 / e._UA).toPrecision(2)) + ' K/W' : '—'], ['Time constant', e._UA ? fmtNum(e.m * (SOLIDS[e.mat] || SOLIDS.al).c / e._UA) + ' s' : '—']] as Rows)
+      .concat(sheet(e) ? [['Δp', fmtBar(Math.abs(pa - pb))]] : tubeInfo(Q, pa, pb, e.dch / 1000, fl));
   },
 };
 
@@ -306,7 +317,7 @@ export function liquidThermal(sim: SimState, dt: number) {
     e._md = md;
     if (e.t === 'radiator') { e._eps = md > 0 ? 1 - Math.exp(-e.UA / (md * fl.cp)) : 0; continue; }
     if (e.T == null) e.T = e.T0;
-    const UA = 1 / (1 / channelHA(e.dch / 1000, e.Lch, e._Q || 0, fl).hA + Math.max(e.Rc, 0));
+    const UA = sheet(e) ? sheetUA(e) : 1 / (1 / channelHA(e.dch / 1000, e.Lch, e._Q || 0, fl).hA + Math.max(e.Rc, 0));
     e._UA = UA;
     e._eps = md > 0 ? 1 - Math.exp(-UA / (md * fl.cp)) : 0;
   }
@@ -328,12 +339,17 @@ export function liquidThermal(sim: SimState, dt: number) {
     } else if (e.t === 'lpump' && e.on && !free(e) && (bara(e._n[0]) - pvAt(e._n[0])) * 1e5 / (fl.rho * 9.81) < 2) w.push('NPSH available < 2 m – cavitation risk');
     if (e.t === 'lpump' && e.on && e.kind !== 'positive' && !free(e) && (e._Q || 0) < -1e-5) w.push('liquid flows back through the running pump: the pressure behind it is higher than the pump can reach');
     if (e.t === 'pipe' && Math.abs(e.dz || 0) > e.lm * 1.0001) w.push(`the pipe is shorter (${fmtNum(e.lm)} m) than its difference in height (${fmtNum(Math.abs(e.dz!))} m)`);
+    if (e.t === 'lpart' && sheet(e)) {
+      const q = Math.abs(e._Q || 0) * 60, x = q / e.qdp!;
+      if (x > 2) w.push(`${fmtNum(q)} l/min is far above the ${fmtNum(e.qdp!)} l/min of the datasheet, so the values are only a guess`);
+      else if (q > 1e-5 && x < 0.5) w.push(`${fmtNum(q)} l/min is far below the ${fmtNum(e.qdp!)} l/min of the datasheet; the part gets hotter in reality`);
+    }
     if (e.t === 'lpart' && e.P > 0 && !(Math.abs(e._Q || 0) > 1e-7)) w.push('no flow through this part, so it keeps heating up');
     const cw = e.t === 'lpump' && curveWarn(e, nodes[e._n[1]].p - nodes[e._n[0]].p, fl.rho);
     if (cw) w.push(cw);
     if (e.t === 'lpump' && e.on && e.kind !== 'positive' && nodes[e._n[0]].p - nodes[e._n[1]].p > 0.02) w.push('the pressure before the pump alone drives more than its max. flow: the pump slows the flow instead of raising the pressure');
     if (u.sat && e._n.some(i => nodes[i].T < u.d.Tt)) w.push(`below the freezing point (${fmtNum(u.d.Tt)} °C) – solid state is not calculated`);
-    const D = e.t === 'pipe' || e.t === 'radiator' ? e.dmm / 1000 : e.t === 'lpart' ? e.dch / 1000 : 0;
+    const D = e.t === 'pipe' || e.t === 'radiator' ? e.dmm / 1000 : e.t === 'lpart' && !sheet(e) ? e.dch / 1000 : 0;
     if (D && e._Q) { const v = tubeState(e._Q, D, fl).v; if (v > 3) w.push(`velocity ${v.toFixed(1)} m/s > 3 m/s (erosion, noise, pressure surges); ⌀${Math.ceil(D * 1000 * Math.sqrt(v / 3))} mm would bring it below 3 m/s`); }
     e.warn = w.join('; ');
   }

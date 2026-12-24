@@ -45,4 +45,16 @@ for (const [d, angle] of [[4, false], [25, true], [100, false]]) {
   for (const p of cat) { const k = JSON.stringify([p.t, p.ph, p.p]); same.set(k, [...(same.get(k) || []), p.name]); }
   ok([...same.values()].every(x => x.length === 1), 'no two parts of the library have the same values ' + [...same.values()].filter(x => x.length > 1).join(' | '));
 }
+{ // pressure drop at a flow: the point from the datasheet comes out again, for a liquid and for compressed air
+  const LIQ = { fluid: new Sim('water', 'liquid').fluid }, e = el('cvalve', { spec: 'dp', dpn: 300, qdp: 12, pdp: 7013 });
+  const q = TYPES.cvalve.liq.flow(e, 0.3, 0, LIQ) * 60, a = TYPES.cvalve.flow(e, 7013, 6713, air) * 60 / 1013;
+  ok(near(q, 12, 2e-3) && near(a, 12, 2e-3), `0.3 bar at 12 l/min: water ${q.toFixed(2)} l/min, air at 6 bar(g) ${a.toFixed(2)} sl/min`);
+  ok(near(TYPES.cvalve.liq.flow(e, 1.2, 0, LIQ) * 60, 24, 2e-3), 'four times the pressure drop: twice the flow');
+  for (const liq of [true, false]) for (const from of [el('valve', { dmm: 8, lmm: 16 }), el('cvalve', { spec: 'kv', Kv: 1.2 })]) {
+    const k0 = liq ? kv(from) : flow(from), x = setFlowData(from, 'dp', liq);
+    ok(x.t === 'cvalve' && x.dpn > 0 && near(liq ? kv(x) : flow(x), k0, 0.08), `first values pass about the same flow (${x.dpn} mbar at ${x.qdp} l/min)`);
+  }
+  const c = cleanCircuit({ sub: 'water', elements: [{ ...e }] });
+  ok(JSON.stringify(c).includes('"dpn":300') && JSON.stringify(c).includes('"spec":"dp"'), 'kept in files');
+}
 process.exit(fails ? 1 : 0);

@@ -172,6 +172,7 @@ up to its max. fore-vacuum pressure; above it the speed falls in a straight line
 - Tube: Darcy–Weisbach, laminar 64/Re, turbulent exact Colebrook–White with
   roughness (bridge Re 2000–2300), minor losses K·ρv²/2.
 - Fittings/valves: Δp = ρ/1000·(Q/Kv)² (Q m³/h, Δp bar) or K at a bore.
+  A pressure drop at a given flow (filters, couplings) is converted to a Kv.
 - Fittings without a datasheet ("Smallest diameter"): Δp = K·ρv²/2 at the narrowest
   diameter, with the same two choices as with gases, each explained in the inspector:
   - *Edge at the smallest diameter*: **rounded / smooth** (K 1.05 = 0.05 inlet + 1 exit)
@@ -190,6 +191,7 @@ up to its max. fore-vacuum pressure; above it the speed falls in a straight line
 - Cooled part: lumped m·c, heat load, channel h from Nu (VDI Heat Atlas G1:
   laminar with entrance effects, Gnielinski turbulent), ε-NTU coolant heating. The heat balances of all parts are solved together and
   exactly over a time step, so closed circuits keep the energy balance as well.
+  Or from the datasheet: thermal resistance to the coolant inlet, Rth = 1/(ε·ṁ·cp), and pressure drop at one flow of water.
 - Radiator / heat exchanger: ε-NTU against air or water of constant temperature with one U·A value.
 - The liquid itself stores no heat: a closed circuit warms up as fast as its parts do. Boiling is only reported there.
 - Coolant temperature is carried with the flow and mixed at junctions.

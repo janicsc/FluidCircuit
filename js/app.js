@@ -1240,11 +1240,31 @@
     box.querySelector('#i-del').onclick = () => deleteEls([e]);
   }
   // datasheet parts carry all alternative flow values; only the chosen one is used
-  const SPEC_KEYS = { valve3: { iso: ['C', 'C2', 'b', 'b2'], kv: ['Kv', 'Kv2'], cv: ['Cv', 'Cv2'], dia: ['deq', 'deq2'] }, cvalve: { iso: ['C', 'b'], kv: ['Kv'], cv: ['Cv'], K: ['K', 'd'], dia: ['deq', 'inlet', 'shape'] } };
+  const SPEC_KEYS = { valve3: { iso: ['C', 'C2', 'b', 'b2'], kv: ['Kv', 'Kv2'], cv: ['Cv', 'Cv2'], dia: ['deq', 'deq2'] }, cvalve: { iso: ['C', 'b'], kv: ['Kv'], cv: ['Cv'], K: ['K', 'd'], dia: ['deq', 'inlet', 'shape'], dp: ['dpn', 'qdp', 'pdp'] } };
   for (const t of ['check', 'regulator', 'relief', 'valve4']) SPEC_KEYS[t] = { iso: ['C', 'b'], kv: ['Kv'], cv: ['Cv'], dia: ['deq'] };
   // a pump curve replaces the single values; otherwise only those of the chosen type count
   const PUMP_KEYS = { H0: 'centrifugal', Qmax: 'centrifugal', Qset: 'positive', prelief: 'positive' };
-  const usedParam = (e, p) => { if (e.t === 'cyl' && p.k === 'spring') return e.act === 'single'; if (e.t === 'lpump' && PUMP_KEYS[p.k]) return !e.curve && PUMP_KEYS[p.k] === e.kind; if (e.t === 'rotary' && p.k === 'S') return !e.curve; if (e.t === 'evaporator' && ['T0', 'C', 'UAi', 'load'].includes(p.k)) return e.med !== 'fixed'; if (e.t === 'evaporator' && p.k === 'Tm') return e.med === 'fixed'; if (e.sw === false && (p.k === 'pos' || (p.k === 'open' && e.open))) return false; if (e.t === 'chamber' && p.k === 'A') return e.mat !== 'none'; if (e.t === 'chamber' && p.k === 'mat') return e.mat !== 'none' || !gaugeUnit(); if (e.t === 'gauge' && p.k === 'fs') return e.kind === 'cdg'; if (e.t === 'gauge' && isLiq() && (p.k === 'target' || p.k === 'tdir')) return false; if (isLiq() && ((e.t === 'orifice' && p.k === 'cd') || (e.t === 'pipe' && p.k === 'bend'))) return false; if (e.t === 'pipe' && p.k === 'bend' && !e.bend) return false; if (e.t === 'pipe' && p.k === 'dz') return isLiq(); const m = SPEC_KEYS[e.t]; if (!m || !m[e.spec]) return true; const all = [].concat(...Object.values(m)); return !all.includes(p.k) || m[e.spec].includes(p.k); };
+  const CHANNEL = ['dch', 'Lch', 'K', 'eps', 'Rc'], SHEET = ['Rth', 'qdp', 'dpn'];
+  const usedParam = (e, p) => {
+    if (e.t === 'lpart' && (CHANNEL.includes(p.k) || SHEET.includes(p.k))) return (e.cool === 'sheet' && !sim.two) === SHEET.includes(p.k);
+    if (p.k === 'cool' && sim.two) return false; // evaporation needs the size of the channel
+    if (p.k === 'pdp' && isLiq()) return false;
+    if (e.t === 'cyl' && p.k === 'spring') return e.act === 'single';
+    if (e.t === 'lpump' && PUMP_KEYS[p.k]) return !e.curve && PUMP_KEYS[p.k] === e.kind;
+    if (e.t === 'rotary' && p.k === 'S') return !e.curve;
+    if (e.t === 'evaporator' && ['T0', 'C', 'UAi', 'load'].includes(p.k)) return e.med !== 'fixed';
+    if (e.t === 'evaporator' && p.k === 'Tm') return e.med === 'fixed';
+    if (e.sw === false && (p.k === 'pos' || (p.k === 'open' && e.open))) return false;
+    if (e.t === 'chamber' && p.k === 'A') return e.mat !== 'none';
+    if (e.t === 'chamber' && p.k === 'mat') return e.mat !== 'none' || !gaugeUnit();
+    if (e.t === 'gauge' && p.k === 'fs') return e.kind === 'cdg';
+    if (e.t === 'gauge' && isLiq() && (p.k === 'target' || p.k === 'tdir')) return false;
+    if (isLiq() && ((e.t === 'orifice' && p.k === 'cd') || (e.t === 'pipe' && p.k === 'bend'))) return false;
+    if (e.t === 'pipe' && p.k === 'bend' && !e.bend) return false;
+    if (e.t === 'pipe' && p.k === 'dz') return isLiq();
+    const m = SPEC_KEYS[e.t];
+    if (!m || !m[e.spec]) return true; const all = [].concat(...Object.values(m)); return !all.includes(p.k) || m[e.spec].includes(p.k);
+  };
   // valves and fittings: whether it can be switched and the kind of flow data come first. The bore is one more kind of flow
   // data here, although it is a part type of its own in files (js/valve.js); only switchable parts have it
   const BORE = { bore: { name: 'Bore and body', desc: 'Nominal bore, body length and loss coefficient K. Valid from high vacuum to several bar; the usual choice for vacuum valves.' } };
@@ -1260,9 +1280,10 @@
   }
   // Pressures marked press are stored in mbar absolute; with liquids they are shown and entered in bar gauge
   const mlMin = p => p.k === 'QL' && gaugeUnit() && !isLiq(); // leaks of compressed air in ml/min, of vacuum in mbar·l/s
-  const unitOf = p => (mlMin(p) ? 'ml/min' : p.press && isLiq() ? 'bar(g)' : p.press ? (u => (gaugeUnit() ? u : u + ' abs.'))(VAC.pressUnit()) : p.unit);
-  const toUi = (p, v) => (mlMin(p) && v != null ? +(v * 60000 / PATM).toPrecision(6) : !p.press || v == null ? v : isLiq() ? +((v - PATM) / 1000).toFixed(9) : +VAC.toPress(v).toPrecision(8));
-  const fromUi = (p, v) => (mlMin(p) && v != null ? +(v * PATM / 60000).toPrecision(8) : !p.press || v == null ? v : isLiq() ? +(v * 1000 + PATM).toFixed(6) : +VAC.fromPress(v).toPrecision(8));
+  const m3h = p => p.k === 'qdp' && !isLiq() && VAC.pressUnit() === 'Pa(g)'; // air flow in ventilation
+  const unitOf = p => (mlMin(p) ? 'ml/min' : m3h(p) ? 'm³/h' : p.press && isLiq() ? 'bar(g)' : p.press ? (u => (gaugeUnit() ? u : u + ' abs.'))(VAC.pressUnit()) : p.unit);
+  const toUi = (p, v) => (m3h(p) && v != null ? +(v * 0.06).toPrecision(6) : mlMin(p) && v != null ? +(v * 60000 / PATM).toPrecision(6) : !p.press || v == null ? v : isLiq() ? +((v - PATM) / 1000).toFixed(9) : +VAC.toPress(v).toPrecision(8));
+  const fromUi = (p, v) => (m3h(p) && v != null ? +(v / 0.06).toPrecision(8) : mlMin(p) && v != null ? +(v * PATM / 60000).toPrecision(8) : !p.press || v == null ? v : isLiq() ? +(v * 1000 + PATM).toFixed(6) : +VAC.fromPress(v).toPrecision(8));
   const optsOf = p => (isLiq() && p.optsL) || p.opts;
   function fieldHtml(e, p, pre) {
     const id = pre + p.k;
@@ -1271,7 +1292,7 @@
     if (p.type === 'bool') inp = `<input type="checkbox" id="${id}" ${valueOf(e, p) ? 'checked' : ''}>`;
     else if (p.type === 'enum') inp = `<select id="${id}">${Object.entries(optsOf(p)).map(([k, o]) => `<option value="${k}" ${valueOf(e, p) === k ? 'selected' : ''}>${esc(o.name)}</option>`).join('')}</select>`;
     else if (p.type === 'bends') inp = `<div class="bends" id="${id}" role="group" aria-label="Bends"></div>`;
-    else inp = `<input type="text" inputmode="decimal" id="${id}" value="${esc(toUi(p, e[p.k]) ?? '')}"${p.type === 'optnum' ? ` placeholder="${p.k === 'dz' ? 'level' : 'as the circuit'}"` : ''}>`;
+    else inp = `<input type="text" inputmode="decimal" id="${id}" value="${esc(toUi(p, e[p.k]) ?? '')}"${p.type === 'optnum' && !p.need ? ` placeholder="${p.k === 'dz' ? 'level' : 'as the circuit'}"` : ''}>`;
     const hint = hintText(e, p);
     return `<div class="f"><label for="${id}">${esc(p.label)}${unitOf(p) ? ` <span class="u">${esc(unitOf(p))}</span>` : ''}</label>${inp}<small class="err" id="${id}-err" role="alert" hidden></small>` +
       (hint != null ? `<small class="hint" id="${id}-hint">${esc(hint)}</small>` : '') + '</div>';
@@ -1349,7 +1370,7 @@
       if (p.type === 'bool') v = inp.checked;
       else if (p.type === 'enum') v = inp.value;
       else {
-        const empty = p.type === 'optnum' && !inp.value.trim();
+        const empty = p.type === 'optnum' && !p.need && !inp.value.trim();
         const typed = parseField(inp.value, unitOf(p));
         typedText = inp.value.trim();
         v = typed.v;
@@ -1366,6 +1387,7 @@
       if (commit) snapshot();
       if (e.part && !e.part.endsWith('(modified)') && p.k !== 'open' && p.k !== 'on') e.part += ' (modified)';
       const ph = unitNow(), t = e.t;
+      if (e.t === 'lpart' && p.k === 'cool' && v === 'sheet' && e.Rth == null) Object.assign(e, { Rth: 0.02, qdp: 8, dpn: 200 }); // usual values to start with
       if (VAC.isValve(e) && p.k === 'spec') VAC.setFlowData(e, v, isLiq());
       else if (VAC.isValve(e) && p.k === 'sw') VAC.setSwitchable(e, v, isLiq());
       else e[p.k] = v;
@@ -1380,7 +1402,7 @@
         if (e.t !== t) toast('Values converted to about the same flow – enter the real ones');
         return;
       }
-      if (['spec', 'med', 'kind', 'mat'].includes(p.k)) syncSpec(e, root, pre);
+      if (['spec', 'med', 'kind', 'mat', 'cool'].includes(p.k)) syncSpec(e, root, pre);
       const bd = e.t === 'pipe' && root.querySelector('#' + pre + 'bends');
       if (bd) bd._sums();
       const h = root.querySelector('#' + pre + p.k + '-hint');
@@ -1862,7 +1884,7 @@
     const v = parseFloat((m[1].replace(',', '.') + (m[2] || '').replace(/·?10\^/, 'e')).replace(/−/g, '-'));
     if (!isFinite(v)) return { v: null };
     if (!m[3]) return { v };
-    const a = unitParts(m[3]), b = unitParts(unit || ''), A = UNITS[a.name], B = UNITS[b.name];
+    const a = unitParts(m[3]), b = unitParts(unit || ''), B = UNITS[b.name], A = UNITS[B && B[0] === 'S' ? a.name.replace(/^[sn]l\/min$/, 'l/min') : a.name]; // standard litres
     if (a.name === b.name && (a.ref || b.ref) === b.ref) return { v };
     if (!A || !B || A[0] !== B[0] || (a.ref === 'g' && !b.ref)) return { v: null, err: unit ? `Enter the value in ${unit}` : 'Enter a number without a unit' };
     const zero = ref => (ref === 'g' ? PATM : 0); // gauge pressures count from the atmosphere

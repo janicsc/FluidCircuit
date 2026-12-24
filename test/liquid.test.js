@@ -72,6 +72,17 @@ const run = (s, T, dt) => { while (s.t < T - 1e-9) s.step(dt); };
   ok(Math.abs(Tout - 18 - dT) < 0.01, `coolant ΔT ${(Tout - 18).toFixed(3)} K = P/(ṁ·cp) ${dT.toFixed(3)} K at ${(Q * 60).toFixed(2)} l/min`);
   ok(part.T > Tout, `part ${part.T.toFixed(2)} °C above coolant outlet`);
 }
+// Cooled part described by its datasheet: 0.02 K/W and 0.2 bar at 8 l/min, 500 W → 10 K above the inlet
+{
+  const s = sim([
+    { t: 'lsrc', x1: 0, y1: 0, x2: -1, y2: 0, p: 0.2, T: 20 },
+    { t: 'lpart', x1: 0, y1: 0, x2: 1, y2: 0, P: 500, m: 2, mat: 'cu', cool: 'sheet', Rth: 0.02, qdp: 8, dpn: 200, T0: 20 },
+    { t: 'lsrc', x1: 1, y1: 0, x2: 2, y2: 0, p: 0 },
+  ], 'custom');
+  run(s, 3600, 1);
+  const part = s.elements[1];
+  ok(Math.abs(part._Q * 60 - 8) < 0.1 && Math.abs(part.T - 30) < 0.1, `cooled part from the datasheet: ${(part._Q * 60).toFixed(2)} l/min, ${part.T.toFixed(2)} °C (8 l/min, 30 °C)`);
+}
 // Cool-down: 10 kg Al at 80 °C, no load → exponential towards supply temperature
 {
   const s = sim([
