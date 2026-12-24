@@ -591,7 +591,7 @@ const KV = {
     const p = await fresh(browser);
     const start = async (state, projects) => {
       // the page saves on leaving, so the old entries are put in place before the next start
-      await p.context().addInitScript(([s, pr]) => { if (!sessionStorage.getItem('seeded')) { sessionStorage.setItem('seeded', '1'); localStorage.clear(); localStorage.setItem('vacsim.tour', '1'); localStorage.setItem('vacsim.v2', s); if (pr) localStorage.setItem('vacsim.projects', pr); localStorage.setItem('vacsim.parts', JSON.stringify([{ id: 'my1', dom: 'liquid', t: 'lpipe', name: 'My hose', p: { d: 7, L: 3, K: 0, eps: 0.0015 } }])); } }, [JSON.stringify(state), projects && JSON.stringify(projects)]);
+      await p.context().addInitScript(([s, pr]) => { if (!sessionStorage.getItem('seeded')) { sessionStorage.clear(); sessionStorage.setItem('seeded', '1'); localStorage.clear(); localStorage.setItem('vacsim.tour', '1'); localStorage.setItem('vacsim.v2', s); if (pr) localStorage.setItem('vacsim.projects', pr); localStorage.setItem('vacsim.parts', JSON.stringify([{ id: 'my1', dom: 'liquid', t: 'lpipe', name: 'My hose', p: { d: 7, L: 3, K: 0, eps: 0.0015 } }])); } }, [JSON.stringify(state), projects && JSON.stringify(projects)]);
       await p.reload(); await p.waitForTimeout(1200);
     };
     const state = { active: 'gas', speed: 1, gas: Object.assign({ traces: [2], notes: 'mine' }, PUMPDOWN), liquid: Object.assign({ traces: [], Tamb: 22 }, KV) };
@@ -1285,7 +1285,7 @@ const KV = {
         if (ch === 'time') d.cycle.steps[2].until.s = 60;
         if (ch === 'step') d.cycle.steps.push({ name: 'Wait', set: [], until: { kind: 'time', s: 5 } });
         if (ch === 'empty') d.elements = [];
-        window.addEventListener('pagehide', () => localStorage.setItem('vacsim.v3', JSON.stringify({ v: 3, speed: 1, doc: d })));
+        window.addEventListener('pagehide', () => sessionStorage.setItem('vacsim.v3', JSON.stringify({ v: 3, speed: 1, doc: d })));
       }, change);
       await q.reload(); await q.waitForTimeout(500);
       const r = await q.evaluate(() => [document.querySelector('#notes').textContent.length > 0, vacsim.sim.cycle.steps.length].join());
@@ -1319,6 +1319,44 @@ const KV = {
     await p.context().close();
   }
 
+  // Several tabs, undo and the report: nothing is lost and nothing stays behind -----------------------------
+  {
+    const p = await fresh(browser), q = await p.context().newPage(); await q.goto(URL); await q.waitForTimeout(400);
+    const save = async (x, n) => { await x.bringToFront(); await x.focus('#cv'); await x.keyboard.press('Control+s'); await x.fill('#pj-n', n); await x.click('#pj-s'); await x.waitForTimeout(150); };
+    await save(p, 'From tab A'); await save(q, 'From tab B');
+    const names = await q.evaluate(() => JSON.parse(localStorage.getItem('vacsim.projects')).map(x => x.name).join());
+    ok(names === 'From tab B,From tab A', `projects saved in two tabs are both kept (${names})`);
+    const rename = async (x, n) => { await x.bringToFront(); await x.evaluate(() => vacsim.edit(vacsim.sim.elements.find(e => e.t !== 'wire'))); await x.fill('#f__name', n); await x.click('#dlg button:text-is("Done")'); await x.waitForTimeout(2300); };
+    await rename(p, 'Work A'); await rename(q, 'Work B');
+    const has = (x, n) => x.evaluate(n => vacsim.sim.elements.some(e => e.name === n), n);
+    await p.bringToFront(); await p.reload(); await p.waitForTimeout(300); await q.reload(); await q.waitForTimeout(300);
+    ok(await has(p, 'Work A') && await has(q, 'Work B'), 'each tab keeps its own circuit after a reload');
+    await q.close();
+
+    await menuItem(p, 'Examples', 'Vacuum chamber');
+    const V = () => p.evaluate(() => (vacsim.sim.elements.find(e => e.t === 'chamber') || {}).V), steps = () => p.evaluate(() => vacsim.sim.cycle.steps.length);
+    const key = async k => { await p.focus('#cv'); await p.keyboard.press(k); await p.waitForTimeout(50); };
+    const edit = async v => { await p.evaluate(() => vacsim.edit(vacsim.sim.elements.find(e => e.t === 'chamber'))); if (v) await p.fill('#f_V', v); };
+    const done = () => p.click('#dlg button:text-is("Done")'), V0 = await V(), n0 = await steps();
+    await edit('99'); await p.click('#f-save'); await p.click('#f-pno'); await done(); await key('Control+z');
+    ok(await V() === V0, 'undo after “Save as my part” and Cancel brings the value back');
+    await edit('99'); await p.click('#f-del'); await key('Control+z'); ok(await V() === V0, 'undo of a part that was edited and deleted in the dialog');
+    await edit('99'); await done(); await edit(); await done(); await key('Control+z'); ok(await V() === V0, 'a dialog closed without a change makes no undo step');
+    await key('Control+y'); ok(await V() === 99, 'redo'); await key('Control+z');
+    await p.click('#c-edit'); await p.click('#dlg [data-a=del]'); await p.click('#dlg [data-a=save]'); const n1 = await steps(); await key('Control+z');
+    ok(n1 === n0 - 1 && await steps() === n0 && await V() === V0, 'a change of the cycle can be undone and the circuit stays');
+    await p.waitForTimeout(300); await p.click('#s-keep'); const kept = await p.isVisible('#s-ref'); await menuItem(p, 'Examples', 'Leak test');
+    ok(kept && await p.evaluate(() => !vacsim.scope.refs.length) && await p.isHidden('#s-ref'), 'the reference curves of the former circuit go with it');
+
+    const look = () => p.evaluate(() => { const c = document.querySelector('#cv'); return [vacsim.view.s, vacsim.view.ox, JSON.stringify(vacsim.opts), getComputedStyle(c).cursor, [...c.getContext('2d').getImageData(3, 3, 1, 1).data]].join(); });
+    await p.emulateMedia({ colorScheme: 'dark' }); await p.waitForTimeout(200); const l0 = await look();
+    await p.evaluate(() => { const o = HTMLCanvasElement.prototype.toDataURL; HTMLCanvasElement.prototype.toDataURL = function () { HTMLCanvasElement.prototype.toDataURL = o; throw new Error('test'); }; });
+    await menuItem(p, 'File', 'Download PDF report'); await p.waitForSelector('#dlg :text("could not be created")'); await p.keyboard.press('Escape'); await p.waitForTimeout(200);
+    ok(await look() === l0, 'a report that fails leaves the screen as it was');
+    ok(!p.errs.length, 'no page errors (tabs, undo, report) ' + p.errs.join());
+    await p.context().close();
+  }
+
   // Faults inside the program: a message, the page goes on, no work is lost ----------------------------------
   {
     const p = await fresh(browser), time = () => p.evaluate(() => vacsim.sim.t), msg = () => p.textContent('#toast');
@@ -1327,7 +1365,7 @@ const KV = {
     ok(await p.textContent('#b-run') === 'Run' && /Paused.*test fault/.test(await msg()), 'an error in one step pauses with a message (' + await msg() + ')');
     const t = await time(); await p.click('#b-run'); await p.waitForTimeout(300);
     ok(await time() > t, 'Run goes on after the error');
-    await p.evaluate(() => { vacsim.sim.elements[0].name = 'MY OWN WORK'; }); // saved when the page closes
+    await p.evaluate(() => vacsim.edit(vacsim.sim.elements[0])); await p.fill('#f__name', 'MY OWN WORK'); await p.click('#dlg button:text-is("Done")'); // saved when the page closes
     await p.addInitScript(() => { // the first circuit of the next start cannot be opened
       if (sessionStorage.failed) return; sessionStorage.failed = 1;
       let V; Object.defineProperty(window, 'VAC', { configurable: true, get: () => V, set(v) { V = v; let S = v.Sim; const f = S && S.prototype.rebuild; if (f) S.prototype.rebuild = function (k) { S.prototype.rebuild = f; throw new Error('test fault at the start'); }; } });
@@ -1365,7 +1403,7 @@ const KV = {
     await importCircuit(p, { v: 3, sub: 'air', elements: good });
     ok(await p.isHidden('#dlg'), 'a valid file opens without a message');
     // a circuit stored in the browser before files were checked
-    await p.addInitScript(d => { if (!sessionStorage.done) { sessionStorage.done = 1; localStorage.setItem('vacsim.v3', d); } }, JSON.stringify({ v: 3, speed: 1, doc: evil }));
+    await p.addInitScript(d => { if (!sessionStorage.done) { sessionStorage.done = 1; sessionStorage.setItem('vacsim.v3', d); } }, JSON.stringify({ v: 3, speed: 1, doc: evil }));
     await p.reload(); await p.waitForTimeout(600);
     await p.click('#c-edit'); await p.waitForTimeout(80);
     ok(!(await p.evaluate(() => window.pwn)) && await p.evaluate(() => vacsim.sim.elements.every(e => Number.isInteger(e.id))), 'a stored circuit is checked as well');
