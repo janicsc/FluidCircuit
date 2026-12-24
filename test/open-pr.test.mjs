@@ -6,9 +6,8 @@ import { tmpdir } from 'node:os';
 import { delimiter, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { pullRequestText } from '../tools/open-pr.mjs';
+import { ok, done } from './check.js';
 
-let fail = 0;
-const ok = (c, m) => { console.log((c ? 'ok   ' : 'FAIL ') + m); if (!c) fail++; };
 const MARK = 'Pull-Request: open', full = `Title\n\nFirst.\n\n- "a" $(b) \`c\`\n\n${MARK}\nCo-Authored-By: X <x@example.com>\n`;
 ok(pullRequestText('Title\n\nText') === null, 'no pull request without the line');
 ok(pullRequestText('Title\n\nwith the line "Pull-Request: open" in a sentence') === null, 'the line has to stand alone');
@@ -44,4 +43,4 @@ if (a[1] === 'list') console.log(process.env.OPEN); else require('fs').writeFile
   git('commit', '--allow-empty', '-m', `Title\n\nhttps://claude${'.ai/'}code/session${'_'}${'01Ab3'.repeat(5)}\n\n${MARK}`); r = start();
   ok(r.status === 1 && !r.created, 'refused with a conversation link');
 } finally { rmSync(dir, { recursive: true, force: true }); }
-process.exit(fail ? 1 : 0);
+done();

@@ -1,19 +1,8 @@
 // Published measurements reproduced with the simulator; see docs/VALIDATION.md, "Experiments reproduced".
-global.window = global;
-for (const f of ['substance-data', 'core']) require('../js/' + f + '.js');
-const V = globalThis.VAC, { Sim } = V;
-let fail = 0;
-const rel = (name, val, ref, tolPct) => {
-  const dev = (val - ref) / ref * 100, ok = Math.abs(dev) <= tolPct;
-  if (!ok) fail++;
-  console.log(`${ok ? 'ok  ' : 'FAIL'} ${name}: ${val.toPrecision(4)} vs ${ref} (${dev >= 0 ? '+' : ''}${dev.toFixed(1)} %, tol ${tolPct} %)`);
-};
-const abs = (name, val, ref, tol) => {
-  const ok = Math.abs(val - ref) <= tol;
-  if (!ok) fail++;
-  console.log(`${ok ? 'ok  ' : 'FAIL'} ${name}: ${val.toFixed(3)} vs ${ref} (tol ±${tol})`);
-};
-const is = (name, cond) => { if (!cond) fail++; console.log(`${cond ? 'ok  ' : 'FAIL'} ${name}`); };
+const { ok, within, load, done } = require('./check.js');
+const V = load(), { Sim } = V;
+const rel = within, is = (name, cond) => ok(cond, name);
+const abs = (name, value, ref, tol) => ok(Math.abs(value - ref) <= tol, `${name}: ${value.toFixed(3)} vs ${ref} (tol ±${tol})`);
 const E = (id, t, x1, y1, x2, y2, p) => Object.assign({ id, t, x1, y1, x2, y2 }, p);
 
 // 1 Fujimoto & Usami (1984), orifice into vacuum, air; reduced flow G = Q/(11.6·A·p₁), fit valid δ < 11
@@ -237,5 +226,4 @@ for (const [V0, p2, p1, p0, gasn, ref] of [[15, 8.5, 3.8, 3.5, 'slow', 6.7], [1.
   rel('Compressed air per cycle, cylinder ⌀32 × 200 mm [sl]', used([...one, ...one]) - used(one), 2.2, 8);
 }
 
-console.log(fail ? `${fail} experiment comparison(s) out of tolerance` : 'all experiments reproduced within tolerance');
-process.exit(fail ? 1 : 0);
+done();

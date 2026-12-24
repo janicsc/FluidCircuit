@@ -6,9 +6,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { findLinks } from '../tools/check-links.mjs';
+import { ok, done } from './check.js';
 
-let fail = 0;
-const ok = (c, m) => { console.log((c ? 'ok   ' : 'FAIL ') + m); if (!c) fail++; };
 // put together here, so that this file passes the check itself
 const site = 'https://claude' + '.ai/', id = '01' + 'Ab3'.repeat(7), uuid = '0b0e7a52-1111-4222-8333-444455556666';
 const link = site + 'code/session' + '_' + id;
@@ -38,4 +37,4 @@ try {
   git('rm', '-q', 'a.md'); git('commit', '-m', 'Remove it');
   ok(git('push', 'origin', 'HEAD:refs/heads/new').status !== 0, 'hook: push refused while an earlier commit still contains the link');
 } finally { rmSync(dir, { recursive: true, force: true }); }
-process.exit(fail ? 1 : 0);
+done();

@@ -2,10 +2,8 @@
 // Run: node test/substances.test.js
 // References: water – engineeringtoolbox.com “Saturated steam” table; R134a – TEGA vapour pressure table (Refprop);
 // N2, O2 – NIST “Cryogenics” table 1 (normal boiling points); CO2 – CRC Handbook 44th ed.; propane – HEATiS table (checked against NIST WebBook).
-for (const f of ['substance-data', 'core', 'examples']) require('../js/' + f + '.js');
-const V = globalThis.VAC, { Sim, psat, tsat, stateAt } = V;
-let fails = 0;
-const ok = (c, m) => { console.log((c ? 'ok   ' : 'FAIL ') + m); if (!c) fails++; };
+const { ok, load, done } = require('./check.js');
+const V = load('examples'), { Sim, psat, tsat, stateAt } = V;
 const E = (t, x1, x2, p) => Object.assign({ t, x1, y1: 0, x2, y2: t === 'source' || t === 'chamber' || t === 'gauge' ? 1 : 0 }, p);
 const make = (sub, els, Tamb, sel) => { const s = new Sim(sub, sel); if (Tamb != null) s.Tamb = Tamb; s.elements = els; s.reset(); return s; };
 
@@ -104,5 +102,4 @@ for (const [k, T, p, cond] of [['water', 150, 4600, false], ['water', 150, 4900,
   const s = make('eg30', [E('source', 0, -1, { p: 1013, T: 20 }), E('cvalve', 0, 4, { spec: 'kv', Kv: 0.2 }), E('source', 4, 5, { p: 15, T: 20 })]);
   s.step(0.1); ok(!s.two && /would boil here/.test(s.elements[1].warn), 'water–glycol below its vapour pressure: warning, no calculation');
 }
-console.log(fails ? `${fails} FAILED` : 'all substance checks passed');
-process.exit(fails ? 1 : 0);
+done();

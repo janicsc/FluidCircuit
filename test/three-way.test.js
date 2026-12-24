@@ -1,10 +1,7 @@
 // 3/2 valve: paths, rest position, crossover, liquids, evaporating substances, cycles, files, links and moving.
 // Run: node test/three-way.test.js
-for (const f of ['substance-data', 'core', 'circuit-file', 'drawing', 'share-link']) require('../js/' + f + '.js');
-const { TYPES, GASES, Sim, postsOf, runCycle, steadyState, cleanCircuit, packCircuit, unpackCircuit, PartMove, isoQ, kvFlow } = globalThis.VAC;
-let fails = 0;
-const ok = (c, m) => { console.log((c ? 'ok   ' : 'FAIL ') + m); if (!c) fails++; };
-const near = (a, b, r) => Math.abs(a - b) <= r * Math.abs(b);
+const { ok, near, load, done } = require('./check.js');
+const { TYPES, GASES, Sim, postsOf, runCycle, steadyState, cleanCircuit, packCircuit, unpackCircuit, PartMove, isoQ, kvFlow } = load('circuit-file', 'drawing', 'share-link');
 const E = (id, t, x1, y1, x2, y2, p) => Object.assign({ id, t, x1, y1, x2, y2 }, p);
 const V = p => E(2, 'valve3', 0, 0, 64, 0, p);
 // supply at 1, load at 2, exhaust at 3
@@ -72,4 +69,4 @@ for (const no of ['nc', 'no']) {
   const q = new Sim('air'); q.elements = m.done(); q.rebuild(false);
   ok(q.net.nodes.length === n0, 'its three connections stay when it is moved');
 }
-process.exit(fails ? 1 : 0);
+done();

@@ -1,9 +1,7 @@
 /* Ejector and suction cup against values calculated by hand. */
-'use strict';
-require('../js/substance-data.js'); require('../js/core.js');
-const { Sim, runCycle, steadyState, slmOf, holdingForce, portFlows, PATM } = globalThis.VAC;
-let fails = 0, id = 0;
-const ok = (c, m) => { console.log((c ? 'ok   ' : 'FAIL ') + m); if (!c) fails++; };
+const { ok, load, done } = require('./check.js');
+const { Sim, runCycle, steadyState, slmOf, holdingForce, portFlows, PATM } = load();
+let id = 0;
 const E = (t, x1, y1, x2, y2, p) => ({ id: ++id, t, x1: x1 * 16, y1: y1 * 16, x2: x2 * 16, y2: y2 * 16, ...p });
 // ejector from (4,4) to (12,4): V lies at (8,6)
 const rig = (p, more = [], ej = {}, vent = true) => [E('source', 4, 4, 4, 0, { p }), E('ejector', 4, 4, 12, 4, { pnom: 6013, cons: 60, qs: 35, vac: 85, ...ej }), ...(vent ? [E('source', 12, 4, 14, 4, { p: PATM })] : []), ...more];
@@ -52,5 +50,4 @@ const slm = (s, q) => slmOf(q, s.ctx);
   const s = new Sim('water'); s.elements = rig(6013, [E('cup', 8, 6, 8, 9, {})]); s.reset(); s.step(0.1);
   ok(s.elements.filter(e => e._off).length === 2 && s.net.nodes.every(n => isFinite(n.p)), 'not calculated for liquids');
 }
-console.log(fails ? `\n${fails} failed` : '\nall passed');
-process.exit(fails ? 1 : 0);
+done();

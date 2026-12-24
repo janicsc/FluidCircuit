@@ -1,10 +1,7 @@
 /* Check valve, pressure regulator, relief valve, radiator, closed cooling loops, warnings about open ends.
    Run: node test/control.test.js */
-require('../js/substance-data.js'); require('../js/core.js');
-const { Sim, TYPES, PATM, factor, steadyState } = globalThis.VAC;
-let fails = 0;
-const ok = (c, m) => { console.log((c ? 'PASS  ' : 'FAIL  ') + m); if (!c) fails++; };
-const near = (a, b, r) => Math.abs(a - b) <= r * Math.abs(b);
+const { ok, near, load, done } = require('./check.js');
+const { Sim, TYPES, PATM, factor, steadyState } = load();
 let id = 0;
 const E = (t, a, b, p) => Object.assign({ t, id: ++id, x1: a, y1: 0, x2: b, y2: b === a ? 1 : 0 }, p);
 const sim = (sub, els, steps = [], sel) => { const s = new Sim(sub, sel); s.elements = els; s.reset(); for (const [n, dt] of steps) for (let i = 0; i < n; i++) s.step(dt); return s; };
@@ -115,4 +112,4 @@ ok(warn('air', [E('chamber', 0, 0, { V: 20 }), E('rotary', 0, 4, { S: 4 }), src(
   ok(w.length === 2 && /shorter/.test(w[0].text) && /length along the pipe/.test(w[0].fix) && /velocity/.test(w[1].text) && /larger inner diameter/.test(w[1].fix), 'two warnings at one pipe, each with its advice');
   ok(s.elements[1].warn === w.map(x => x.text).join('; '), 'the text shown at the part is made of them');
 }
-console.log(fails ? `${fails} test(s) FAILED` : 'All tests passed'); process.exit(fails ? 1 : 0);
+done();

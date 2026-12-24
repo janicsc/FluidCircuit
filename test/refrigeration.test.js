@@ -1,10 +1,7 @@
 // Calculated evaporation and condensation: published states and refrigeration cycles, energy and mass balances.
 // Run: node test/refrigeration.test.js
-for (const f of ['substance-data', 'core', 'examples']) require('../js/' + f + '.js');
-const V = globalThis.VAC, { Sim } = V;
-let fails = 0;
-const ok = (c, m) => { console.log((c ? 'ok   ' : 'FAIL ') + m); if (!c) fails++; };
-const near = (a, b, tol) => Math.abs(a / b - 1) <= tol;
+const { ok, near, load, done } = require('./check.js');
+const V = load('examples'), { Sim } = V;
 const pc = (a, b) => ((a / b - 1) * 100).toFixed(1) + ' %';
 const E = (t, x1, x2, p) => Object.assign({ t, x1, y1: 0, x2, y2: V.TYPES[t].n === 1 ? 1 : 0 }, p);
 const make = (sub, els, T) => { const s = new Sim(sub, 'auto'); if (T != null) s.Tamb = T; s.elements = els; s.reset(); return s; };
@@ -127,5 +124,4 @@ for (const [name, sub, o, T] of [['propane', 'propane', { fill: 60 }], ['CO₂ b
   ok(finite(w) && most < 5.5e5, `senseless circuit: finite, at most ${Math.round(most / 1000)} thousand looked-up states per step`);
 }
 
-console.log(fails ? `\n${fails} FAILED` : '\nall refrigeration checks passed');
-process.exit(fails ? 1 : 0);
+done();

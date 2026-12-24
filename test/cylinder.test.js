@@ -1,11 +1,7 @@
 /* Cylinder, 4/2 valve and speed controller: compared with hand calculations. */
-'use strict';
-globalThis.window = globalThis;
-require('../js/substance-data.js'); require('../js/core.js');
-const { VAC } = globalThis, { Sim, PATM } = VAC, G = 16;
-let bad = 0, id = 0;
-const ok = (c, m) => { console.log((c ? 'PASS  ' : 'FAIL  ') + m); if (!c) bad++; };
-const near = (a, b, tol) => Math.abs(a - b) <= tol * Math.abs(b);
+const { ok, near, load, done } = require('./check.js');
+const VAC = load(), { Sim, PATM } = VAC, G = 16;
+let id = 0;
 const E = (t, x1, y1, x2, y2, p = {}) => ({ id: ++id, t, x1: x1 * G, y1: y1 * G, x2: x2 * G, y2: y2 * G, ...p });
 const src = (x, y, p) => E('source', x, y, x, y - 3, { p });
 function sim(sub, els) { const s = new Sim(sub); s.elements = els; s.reset(); return s; }
@@ -142,4 +138,4 @@ for (const [dmm, lm] of [[12, 1], [20, 0.05]]) {
   run(s, 3, 0.01);
   ok(Math.abs(VAC.slmOf(part(s, 'pipe')._Q, s.ctx)) < 0.2, `full vessel behind a tube ⌀${dmm} mm × ${lm} m: ${VAC.slmOf(part(s, 'pipe')._Q, s.ctx).toFixed(3)} sl/min`);
 }
-console.log(bad ? `${bad} FAILED` : 'All tests passed'); process.exit(bad ? 1 : 0);
+done();
