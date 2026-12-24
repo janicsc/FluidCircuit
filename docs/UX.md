@@ -62,7 +62,7 @@ Checked by `test/e2e.test.js` (region order, palette, search, inspector, tooltip
 |---|---|---|---|
 | Nielsen 1 – system status | ✔ | live clock and values, "✓ Saved", running cycle step, sweep "Running 3/5…", "Calculating…" | E2E cycle, sweep |
 | Nielsen 2 – real world | ✔ | engineering units: mbar, l/s, l/min, bar(g) for readings vs. bar for Δp, mm for all bores (turbo/diffusion converted from cm) | P units, E2E bar(g) |
-| Nielsen 3 – control & freedom | ✔ | undo/redo for every edit, switch, side-panel change; Undo in messages (New, delete part/project, open project); Escape closes menus, dialogs, tour | E2E undo checks |
+| Nielsen 3 – control & freedom | ✔ | undo/redo for every edit, switch, side-panel and cycle change (`record()` compares the circuit with the last step, nothing has to announce a change); each browser tab keeps its own circuit, saved projects and parts are shared; Undo in messages (New, delete part/project, open project); Escape closes menus, dialogs, tour | E2E undo checks |
 | Nielsen 4 – consistency | ✔ | one field builder + validator for dialog and side panel; same menu/toolbar pattern for gases and liquids | W: every dialog with both |
 | Nielsen 5 – error prevention | ✔ | invalid numbers rejected with reason; Run disabled during sweeps; nameless saves refused | E2E inline errors |
 | Nielsen 6 – recognition | ✔ | all parts listed with keys; selected element's values stay visible; folded settings show their values | E2E toolbar |
