@@ -223,7 +223,8 @@ TYPES.rotary = {
     P('pult', 'Ultimate pressure', 'mbar', 2e-3), P('on', 'Running', '', true, { type: 'bool' })],
   desc: 'Backing pump (rotary vane, scroll, screw, diaphragm). Q = S·(p_in − p_out/K₀) with K₀ = 1013 mbar/p_ult, so the speed falls off near the ultimate pressure. With a speed curve (points from the datasheet) S follows the curve instead of the constant value – dry pumps reach their nominal speed only between about 1 and 10 mbar. Inlet → outlet in drawing direction.',
   flow(e, pin, pout) {
-    return e.on ? pumpQ(e.curve ? curveS(e, pin) : e.S, PATM / e.pult, 1e-10, pin, pout) : 1e-9 * (pin - pout); // tiny back-conductance keeps the Jacobian regular
+    const push = clamp((2.5 * PATM - pout) / PATM, 0, 1); // it is no compressor: above 1.5 bar abs at the outlet it gives way
+    return e.on ? push * pumpQ(e.curve ? curveS(e, pin) : e.S, PATM / e.pult, 1e-10, pin, pout) + (push < 1 ? 1e-9 * (pin - pout) : 0) : 1e-9 * (pin - pout); // tiny back-conductance keeps the Jacobian regular
   },
   label(e) { curveS(e, 1); return e._cv ? `S(p) ≤ ${fmtNum(Math.max(...e._cv.map(x => x[1])))} l/s` : `${fmtNum(e.S)} l/s`; },
   info(e, pin, pout, Q) {

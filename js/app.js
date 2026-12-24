@@ -32,27 +32,27 @@
   // ---- Presets (toolbar + Draw menu) ---------------------------------------
   // ph: offered only while the substance is gaseous / liquid; parts whose type fits one state only follow from TYPES[t].only
   // find: other names, for the search field and the tooltip
-  const VF = 'valve, angle or gate valve, ball valve, shut-off valve, datasheet valve, fitting, coupling, connector, elbow, bend, filter, silencer, muffler, throttle, switch, resistor, bypass, dryer, tap, faucet, stopcock, butterfly valve, flap, damper, diaphragm valve';
+  const VF = 'valve, angle or gate valve, ball valve, shut-off valve, datasheet valve, fitting, coupling, connector, elbow, bend, filter, silencer, muffler, throttle, switch, resistor, bypass, dryer, tap, faucet, stopcock, butterfly valve, flap, damper, diaphragm valve, radiator valve, lubricator, strainer';
   const ALL_PRESETS = [
     { id: 'select', label: 'Select', key: 'Escape' },
     { id: 'lib', label: 'Parts library…', key: 'y' },
     { g: 'Lines & valves' },
-    { id: 'wire', t: 'wire', label: 'Connection', key: 'w', q: 1, find: 'ideal line, wire, joint, tee, conductor, node, junction' },
-    { id: 'pipe', t: 'pipe', label: 'Pipe / hose', key: 'p', q: 1, find: 'tube, tubing, line, bellows, duct, riser, height, resistor, inductor, cable' },
+    { id: 'wire', t: 'wire', label: 'Connection', key: 'w', q: 1, find: 'ideal line, wire, joint, tee, T-piece, manifold, distributor, conductor, node, junction' },
+    { id: 'pipe', t: 'pipe', label: 'Pipe / hose', key: 'p', q: 1, find: 'tube, tubing, line, bellows, duct, elbow, bend, riser, height, resistor, inductor, cable' },
     // one block for everything that only resists the flow; the inspector offers bore or datasheet values and whether it can be switched
     { id: 'valve', t: 'valve', label: 'Valve / fitting', key: 'v', q: 1, ph: 'gas', find: VF },
     { id: 'valve', t: 'cvalve', label: 'Valve / fitting', key: 'v', q: 1, ph: 'liquid', find: VF, p: { spec: 'kv', Kv: 1.5 } },
     { id: 'valve3', t: 'valve3', label: '3/2 valve', key: 'x', find: 'three-way valve, changeover valve, solenoid valve, vent valve' },
     { id: 'valve4', t: 'valve4', label: '4/2, 5/2 valve', find: 'directional valve, four-way valve, five-way valve, spool valve, solenoid valve, cylinder valve, manifold' },
     { id: 'check', t: 'check', label: 'Check valve', find: 'non-return valve, one-way valve, diode' },
-    { id: 'regulator', t: 'regulator', label: 'Pressure regulator', find: 'reducing valve, pressure reducer, controller' },
+    { id: 'regulator', t: 'regulator', label: 'Pressure regulator', find: 'reducing valve, pressure reducer, controller, air preparation, service unit, FRL, voltage regulator' },
     { id: 'relief', t: 'relief', label: 'Relief valve', find: 'safety valve, overpressure valve, overflow valve, pressure limiter, fuse, circuit breaker' },
     { id: 'needle', t: 'needle', label: 'Needle valve', key: 'n', find: 'variable leak valve, dosing valve, throttle, flow control valve, proportional valve, servo valve, control valve, variable resistor, potentiometer, bypass' },
     { id: 'orifice', t: 'orifice', label: 'Orifice', key: 'o', find: 'aperture, nozzle, restrictor, throttle, resistor, air gun, blow-off, spray nozzle, leak hole, sprinkler, injector, jet' },
     { g: 'Volumes & supplies' },
     { id: 'chamber', t: 'chamber', label: 'Chamber', key: 'k', find: 'vessel, tank, volume, reservoir, receiver, accumulator, buffer, capacitor, expansion vessel, air spring, dryer' },
     { id: 'atm', t: 'source', label: 'Atmosphere', key: 'a', ph: 'gas', find: 'ambient air, exhaust, outlet, open end, ground, earth, vent, silencer, muffler, drain' },
-    { id: 'bottle', t: 'source', label: 'Gas supply', ph: 'gas', find: 'compressed air, compressor, shop air, bottle, cylinder, constant pressure, voltage source, battery', p: { p: 1500, name: 'Gas supply' } },
+    { id: 'bottle', t: 'source', label: 'Gas supply', ph: 'gas', find: 'compressed air, compressor, shop air, bottle, cylinder, gas bottle, gas cylinder, constant pressure, voltage source, battery', p: { p: 1500, name: 'Gas supply' } },
     { id: 'supply', t: 'source', label: 'Supply', key: 'a', ph: 'liquid', find: 'tap water, cooling water, chiller, constant pressure, voltage source, battery, water mains', p: { p: 5013, name: 'Supply' } },
     { id: 'return', t: 'source', label: 'Return / open tank', ph: 'liquid', find: 'reservoir, expansion tank, drain, outlet, ground, pressure of a closed loop', p: { name: 'Return' } },
     { id: 'accu', t: 'accu', label: 'Accumulator', find: 'hydraulic accumulator, expansion vessel, pressure tank, bladder, diaphragm, pulsation damper, buffer, capacitor, energy storage, water hammer', p: { name: 'Accumulator' } },
@@ -71,11 +71,12 @@
     { id: 'cryo', t: 'cryo', label: 'Cryo', key: 'c' },
     { id: 'ion', t: 'ion', label: 'Ion pump', key: 'i' },
     { g: 'Cooling' },
-    { id: 'lpart', t: 'lpart', label: 'Cooled part', key: 'k', q: 1, find: 'heat sink, cold plate, heat load, heater, heat source, motor, drive, inverter, power electronics, brake, housing', p: { dch: 10 } },
+    { id: 'lpart', t: 'lpart', label: 'Cooled part', key: 'k', q: 1, find: 'heat sink, cold plate, cooling plate, cooling block, water block, heat load, heater, boiler, heating element, heat source, motor, drive, inverter, power electronics, brake, housing', p: { dch: 10 } },
     { id: 'radiator', t: 'radiator', label: 'Radiator', find: 'heat exchanger, cooler, chiller, fan, blower, thermal resistance' },
     { g: 'Drives' },
     { id: 'speed', t: 'needle', label: 'Speed controller', find: 'one-way flow control valve, throttle check valve, exhaust throttle, meter-out', p: { back: true, amax: 5, open: 20, name: 'Speed controller' } },
     { id: 'cyl', t: 'cyl', label: 'Cylinder', find: 'actuator, piston, ram, jack, linear drive, press, clamp, pneumatic, hydraulic, motor, lift, gas spring, force, weight' },
+    { id: 'hmotor', t: 'hmotor', label: 'Hydraulic motor', find: 'gear motor, orbital motor, piston motor, rotary drive, winch, conveyor, torque, speed, rpm' },
     { id: 'cup', t: 'cup', label: 'Suction cup', find: 'vacuum gripper, suction pad, vacuum cup, handling, pick and place, lifting, clamping, holding force, weight' },
     { g: 'Refrigeration' },
     { id: 'compressor', t: 'compressor', label: 'Compressor', find: 'refrigerator, heat pump, air conditioner, chiller' },
@@ -84,7 +85,7 @@
     { id: 'evaporator', t: 'evaporator', label: 'Evaporator' },
     { id: 'receiver', t: 'receiver', label: 'Receiver / filling' },
     { g: 'Gauges & sensors' },
-    { id: 'gauge', t: 'gauge', label: 'Pressure gauge', key: 'g', find: 'manometer, pressure sensor, transmitter, voltmeter, pressure switch', p: { kind: 'mano' } },
+    { id: 'gauge', t: 'gauge', label: 'Pressure gauge', key: 'g', find: 'manometer, pressure sensor, transmitter, voltmeter, pressure switch, vacuum switch', p: { kind: 'mano' } },
     // one entry for the gauges with a limited range; the inspector offers the kinds
     { id: 'pirani', t: 'gauge', label: 'Vacuum gauge', find: 'Pirani, capacitance diaphragm gauge, ion gauge, combi gauge, sensor', p: { kind: 'pirani' } },
     { id: 'lflow', t: 'lflow', label: 'Flow meter', key: 'q', find: 'flow sensor, ammeter, flow switch, rotameter' },
@@ -385,7 +386,7 @@
       case 'orifice': return 4;
       case 'check': return 8;
       case 'regulator': case 'relief': return 12;
-      case 'rotary': case 'roots': case 'turbo': case 'diffusion': case 'lpump': case 'compressor': case 'fan': return 17;
+      case 'rotary': case 'roots': case 'turbo': case 'diffusion': case 'lpump': case 'compressor': case 'fan': case 'hmotor': return 17;
       case 'txv': return 11;
       case 'lflow': return 11;
       case 'lpart': case 'condenser': case 'evaporator': case 'radiator': return 30;
@@ -661,6 +662,13 @@
         const col = e.warn ? C.warn : isOn(e) ? C.ink : C.off;
         drawPumpGlyph(e, x, y, 16, g.ux, g.uy, col, e._rot || 0);
         labelOff = 22;
+      } else if (e.t === 'hmotor') { // like a pump, but with the triangles pointing inwards; the line turns with the shaft
+        const col = e.warn ? C.warn : C.ink, at = (u, v) => [x + g.ux * u + g.nx * v, y + g.uy * u + g.ny * v];
+        circle(x, y, 16, BG, col, 2);
+        for (const s of [-1, 1]) { cx.beginPath(); for (const q of [[16 * s, -4], [16 * s, 4], [8 * s, 0]]) cx.lineTo(...at(...q)); cx.closePath(); cx.fillStyle = col; cx.fill(); }
+        const a = e._rot || 0; line(x - 6 * Math.cos(a), y - 6 * Math.sin(a), x + 6 * Math.cos(a), y + 6 * Math.sin(a), col, 2); circle(x, y, 2, col);
+        if (live() && !e._off) drawLCD(fmtUnit(VAC.speed(e), 'rpm'), x - g.nx * 21, y - g.ny * 21, -g.nx, -g.ny);
+        labelOff = 22;
       } else if (e.t === 'lflow') {
         circle(x, y, 11, BG, C.ink, 1.8);
         text('F', x, y + 0.5, C.ink, 'center', '600 11.5px "Sofia Sans Semi Condensed", sans-serif');
@@ -904,8 +912,8 @@
     // rotation state
     for (const e of els) {
       const T = TYPES[e.t];
-      if (!T.pump || !running) continue;
-      const sp = e.t === 'compressor' ? (e.on ? 9 : 0) : e.t === 'lpump' ? (e.on ? 7 : 0) : e.t === 'turbo' ? 14 * e.f : e.t === 'roots' ? 5 * e.f : e.t === 'rotary' ? (e.on ? 5 : 0) : e.t === 'cryo' ? 0.4 * e.f : 0;
+      if (!(T.pump || e.t === 'hmotor') || !running) continue;
+      const sp = e.t === 'hmotor' ? clamp(VAC.speed(e) / 100, -14, 14) : e.t === 'compressor' ? (e.on ? 9 : 0) : e.t === 'lpump' ? (e.on ? 7 : 0) : e.t === 'turbo' ? 14 * e.f : e.t === 'roots' ? 5 * e.f : e.t === 'rotary' ? (e.on ? 5 : 0) : e.t === 'cryo' ? 0.4 * e.f : 0;
       e._rot = ((e._rot || 0) + sp * realDt) % (Math.PI * 2);
     }
     texts = []; // draw wires & pipes first, then bodies
@@ -951,6 +959,7 @@
   const gasFlow = v => (VAC.pressUnit() === 'Pa(g)' ? fmtNum(v * 0.06) + ' m³/h' : VAC.fmtSlm(gaugeUnit() && Math.abs(v) < 1e-6 ? 0 : v, sim.ctx.gas && sim.ctx.gas.T)); // standard volume; rounding is no flow
   function traceUnit(e) {
     if (e.t === 'cyl') return 'mm';
+    if (e.t === 'hmotor') return 'rpm';
     if (sim.two && TYPES[e.t].only === 'phase') return e.t === 'evaporator' ? '°C' : e.t === 'receiver' ? 'bar' : 'g/s';
     if (!isLiq()) return e.t === 'lflow' ? 'sl/min' : e.t === 'lpart' || e.t === 'ltemp' || e.t === 'lpump' ? '' : 'mbar';
     return e.t === 'lpart' || e.t === 'ltemp' ? '°C' : e.t === 'lflow' || e.t === 'lpump' ? (byMass() ? 'g/s' : 'l/min') : 'bar';
@@ -960,6 +969,7 @@
     const p = pOf(e, 0);
     if (e.t === 'gauge') { const r = TYPES.gauge.read(e, p, sim.ctx); return r.under ? NaN : r.v; }
     if (e.t === 'cyl') return VAC.position(e) * 1000;
+    if (e.t === 'hmotor') return VAC.speed(e);
     if (!isLiq()) return e.t === 'lflow' ? VAC.slmOf(e._Q || 0, sim.ctx) : p;
     if (e.t === 'lpart') return e.T;
     if (e.t === 'ltemp') return tOf(e);
@@ -968,7 +978,7 @@
     if (e.t === 'lflow' || e.t === 'lpump') return (e._Q || 0) * 60;
     return p;
   }
-  const fmtUnit = (v, u) => (u === '' ? '—' : (!isFinite(v) ? '—' : u === 'mbar' ? fmtP(v) : u === 'bar' ? fmtBarG(v) : u === '°C' ? fmtT(v) : u === 'W' ? VAC.fmtW(v) : u === 'sl/min' ? gasFlow(v) : (Math.abs(v) < 0.005 ? 0 : v).toFixed(Math.abs(v) >= 10 ? 1 : 2) + ' ' + u));
+  const fmtUnit = (v, u) => (u === '' ? '—' : (!isFinite(v) ? '—' : u === 'mbar' ? fmtP(v) : u === 'bar' ? fmtBarG(v) : u === '°C' ? fmtT(v) : u === 'W' ? VAC.fmtW(v) : u === 'sl/min' ? gasFlow(v) : u === 'rpm' ? Math.round(v) + ' rpm' : (Math.abs(v) < 0.005 ? 0 : v).toFixed(Math.abs(v) >= 10 ? 1 : 2) + ' ' + u));
   function toggleTrace(e) {
     const i = scope.traces.findIndex(t => t.id === e.id);
     if (i >= 0) scope.traces.splice(i, 1);
@@ -1014,11 +1024,14 @@
   }
   // as many decimals as the step of the axis needs, so that neighbouring labels differ
   const tickText = (v, st) => (Math.abs(v) >= 1e5 || st < 1e-5 ? fmtNum(v) : v.toFixed(Math.max(0, -Math.floor(Math.log10(st) + 1e-9))));
+  const quantity = u => ({ mbar: 'Pressure', bar: 'Pressure', '°C': 'Temperature', mm: 'Position', rpm: 'Speed', 'l/min': 'Flow', 'sl/min': 'Flow', 'g/s': 'Flow' })[u] || 'Sensor value';
   function drawScope() {
     const c = sx;
     c.setTransform(DPR, 0, 0, DPR, 0, 0);
     c.fillStyle = C.screen; c.fillRect(0, 0, SW, SH);
     const units = [...new Set(scope.traces.map(t => t.unit).filter(Boolean))].slice(0, 2);
+    const title = 'Scope – ' + ([...new Set(scope.traces.filter(t => t.unit).map(t => quantity(t.unit).toLowerCase()))].join(', ') || (isLiq() ? 'temperature, flow, pressure' : 'pressure, flow')) + ' vs. time';
+    if ($('#s-title').textContent !== title) $('#s-title').textContent = title;
     const L = 64, R = units.length > 1 ? 64 : 12, above = SH > 130 ? 18 * (scope.rows || 0) : 0, Tp = 8 + above, B = 20, /* the names stand above the curves if there is room */ pw = SW - L - R, ph = SH - Tp - B;
     if (pw < 40 || ph < 30) return;
     const tmax = Math.max(sim.t, crun && crun.done && !running ? 0.02 : 1, ...scope.refs.map(r => r.t[r.t.length - 1] || 0));
@@ -1159,16 +1172,7 @@
   let infoTimer = 0;
   // compressed air: standard litres as on a flow meter, vacuum: throughput
   const gasFlowRow = (name, q) => (gaugeUnit() ? ['Flow', gasFlow(VAC.slmOf(q, sim.ctx))] : [name, fmtQ(q)]);
-  // flow out of a supply: l/s or mbar·l/s, kg/s while a substance evaporates
-  function netFlow(S, e) {
-    let net = 0; const ni = e._n[0];
-    for (const x of S.parts) if (x._n) {
-      const T = TYPES[x.t], q = (S.two ? x._m : x._Q) || 0;
-      if (T.n === 2) { if (T.store) { if (x._n[0] === ni) net += q; if (x._n[1] === ni) net -= x._Q2 || 0; } else if (T.flow) { if (x._n[0] === ni) net += q; if (x._n[1] === ni) net -= q; } }
-      else if (T.flow && x._n[0] === ni) net += q;
-    }
-    return net;
-  }
+  const netFlow = VAC.netFlow;
   function infoRows(e) {
     const T = TYPES[e.t];
     const pa = pOf(e, 0), pb = T.n === 2 ? pOf(e, 1) : null;
@@ -2012,6 +2016,8 @@
   }
   // for searching: KF25 is found as DN25 too, spaces do not matter
   const searchText = x => x.toLowerCase().replace(/×/g, 'x').replace(/\bkf(\d+)/g, '$& dn$1').replace(/\s+/g, '');
+  // the words of a search in any order: “water cooling” finds “cooling water”
+  const matches = (text, q) => { const t = searchText(text); return t.includes(searchText(q)) || (/\s/.test(q.trim()) && q.trim().split(/[\s-]+/).every(w => t.includes(searchText(w)))); };
   const findOf = p => (ALL_PRESETS.find(x => x.t === p.t && x.find) || {}).find || ''; // other names of the part type
   const partType = p => typeName({ t: p.t, sw: p.p.sw });
   // forEl: apply the chosen part to this element; otherwise arm placement
@@ -2025,9 +2031,8 @@
       <menu><button type="button" id="lib-exp">Export my parts</button><label class="btn">Import<input type="file" id="lib-imp" accept=".json,application/json" hidden></label><button value="ok" class="primary">Close</button></menu></form>`;
     const list = dlg.querySelector('#lib-list');
     const draw = () => {
-      const norm = searchText;
-      const q = norm(dlg.querySelector('#lib-q').value);
-      const parts = libFor(tFilter).filter(p => !q || norm(p.name + ' ' + p.cat + ' ' + partType(p)).includes(q) || norm(findOf(p)).includes(q));
+      const q = dlg.querySelector('#lib-q').value.trim();
+      const parts = libFor(tFilter).filter(p => !q || matches(p.name + ' ' + p.cat + ' ' + partType(p), q) || matches(findOf(p), q));
       const cats = [...new Set(parts.map(p => p.cat))];
       list.innerHTML = cats.map(c => `<h4>${esc(c)}</h4>` + parts.filter(p => p.cat === c).map(p =>
         `<div class="it"><button type="button" data-id="${esc(p.id)}" title="${esc(p.note || '')}"><span>${esc(p.name)}</span><small>${esc(partType(p))}${p.note ? ' · ' + esc(p.note) : ''}</small></button>${p.mine ? `<button type="button" class="del" data-del="${esc(p.id)}" title="Delete this part" aria-label="Delete ${esc(p.name)}">×</button>` : ''}</div>`).join('')).join('') ||
@@ -2206,11 +2211,11 @@
   }
 
   const HELP = `<div class="help">
-<p><b>Substance</b> (top bar): choose what flows through the circuit – one substance per circuit. Pressure and temperature of the supplies and chambers decide whether it is calculated as a <b>gas</b> or a <b>liquid</b>; the state is shown next to the substance and the reason in the inspector. Gases show pressure in mbar absolute (including vacuum), liquids in bar gauge. Parts that do not fit the state, e.g. a turbo pump with water, stay in the circuit greyed out and are left out of the calculation. If a liquid reaches its boiling point, <b>evaporation and condensation</b> are calculated; hover over a point to see the vapour share. Water–glycol, Galden and own liquids have no phase change: there a warning appears instead.</p>
-<p><b>Pneumatics and hydraulics</b>: a double-acting <b>cylinder</b> is switched by a <b>4/2 or 5/2 valve</b> (P supply, A and B to the cylinder, R exhaust or tank), one with spring return by a 3/2 valve. A <b>vacuum ejector</b> makes a vacuum from compressed air for <b>suction cups</b>, which show their holding force. Enter bore, stroke and load; select the cylinder to read force, speed and the time of the last stroke. A <b>speed controller</b> throttles the flow in one direction only. The examples show both kinds.</p>
+<p><b>Substance</b> (top bar): choose what flows through the circuit – one substance per circuit. Pressure and temperature of the supplies and chambers decide whether it is calculated as a <b>gas</b> or a <b>liquid</b>; the state is shown next to the substance and the reason in the inspector. Vacuum is shown in mbar absolute; compressed air and liquids in bar(g), i.e. above the atmosphere (another unit for gases: Options). Parts that do not fit the state, e.g. a turbo pump with water, stay in the circuit greyed out and are left out of the calculation. If a liquid reaches its boiling point, <b>evaporation and condensation</b> are calculated; hover over a point to see the vapour share. Water–glycol, Galden and own liquids have no phase change: there a warning appears instead.</p>
+<p><b>Pneumatics and hydraulics</b>: a double-acting <b>cylinder</b> is switched by a <b>4/2 or 5/2 valve</b> (P supply, A and B to the cylinder, R exhaust or tank), one with spring return by a 3/2 valve. A <b>vacuum ejector</b> makes a vacuum from compressed air for <b>suction cups</b>, which show their holding force. Enter bore, stroke and load; select the cylinder to read force, speed and the time of the last stroke. A <b>speed controller</b> throttles the flow in one direction only. A hydraulic motor turns flow into speed and pressure into torque. An accumulator stores oil or water under pressure, also as an expansion vessel of a heating or cooling loop. The examples show both kinds.</p>
 <p><b>Ventilation</b>: a <b>fan</b> needs two values from its datasheet, free flow and highest pressure. Pressures are then shown in Pa against the surroundings, flows in m³/h.</p>
 <p><b>Refrigerator</b>: choose a refrigerant (R134a, propane, CO₂) and connect compressor, condenser, receiver, expansion valve and evaporator to a closed circuit. The receiver holds the filling; Reset starts with the whole circuit at the temperature of the surroundings. The <b>p–h diagram</b> shows the cycle.</p>
-<p>Build a circuit like an electric one: <b>pressure</b> plays the role of voltage, <b>throughput</b> (pV flow, mbar·l/s) that of current, and <b>conductance</b> (l/s) that of electrical conductance – “Ohm's law of vacuum technology”, q = C·Δp. In other words: tubes, valves and orifices are resistors, a chamber is a capacitor, a check valve a diode, a valve a switch, the atmosphere or an open tank the ground, a supply a voltage source, a gear pump a current source, a pressure gauge a voltmeter and a flow meter an ammeter. These words also work in “Find a part…”. Two differences: resistance mostly grows with the flow, and pressure has a zero (vacuum).</p>
+<p>Build a circuit like an electric one: <b>pressure</b> plays the role of voltage, <b>throughput</b> (pV flow, mbar·l/s) that of current, and <b>conductance</b> (l/s) that of electrical conductance – “Ohm's law of vacuum technology”, q = C·Δp. In other words: tubes, valves and orifices are resistors, a chamber or an accumulator is a capacitor, a check valve a diode, a valve a switch, the atmosphere or an open tank the ground, a supply a voltage source, a gear pump a current source, a pressure gauge a voltmeter and a flow meter an ammeter. These words also work in “Find a part…”. Two differences: resistance mostly grows with the flow, and pressure has a zero (vacuum).</p>
 <p><b>Layout</b> – left to right as you work: <b>parts</b> (left) · <b>circuit</b> (centre) · <b>inspector</b> with the values of the selected part (right). Simulation controls sit in the top bar, the scope is below the circuit, and the cycle &amp; analysis tools are at the bottom right (click their title to fold them).</p>
 <p><b>More room</b>: the buttons at the top right of the circuit, or the keys <b>1</b> parts, <b>2</b> scope and <b>3</b> properties, hide and show the panels; <b>0</b> shows the drawing only. Drag the borders between the panels to resize them (keyboard: Tab to a border, arrow keys), double-click a border to reset it. In narrow windows panels fold away by themselves.</p>
 <ul>
@@ -2222,7 +2227,7 @@
 <li><b>Values</b>: select a part to see its live values and change its parameters in the inspector on the right (applied with Enter); hover a part for a quick look; double-click for the full dialog with the parts library and, for pumps, the pump curve with the operating point.</li>
 <li><b>Steady state…</b> computes final pressures, flows and temperatures and the pump operating points with everything switched as now. <b>Keep as reference</b> (scope) keeps the curves dashed to compare the next run. <b>File › Projects</b> stores named versions of the circuit.</li>
 <li>Save as project Ctrl+S, undo Ctrl+Z, redo Ctrl+Y, copy/paste Ctrl+C/V, delete Del, run/stop Space, pan with Alt- or middle-drag, zoom with the wheel.</li>
-<li><b>Cycle and variants</b>: Edit cycle… scripts valve and pump switching with wait conditions; Run cycle measures the step times. Compare variants… repeats the cycle (or the steady state) for a list of tube diameters, pump speeds, Kv values …; File › Results table exports the live values as CSV.</li>
+<li><b>Cycle and variants</b>: Edit cycle… scripts valve and pump switching with wait conditions; Run cycle measures the step times and the compressed air used. Compare variants… repeats the cycle (or the steady state) for a list of tube diameters, pump speeds, Kv values …; File › Results table exports the live values as CSV.</li>
 <li><b>Design report</b>: File › Download PDF report writes circuit, cycle times with a pressure curve, steady state, warnings and all input values to a PDF. The circuit is embedded in the PDF: File › Open file… (Ctrl+O) or dropping the PDF on the circuit continues from it.</li>
 <li><b>Share</b>: File › Share link… puts the whole circuit into a link. Opening a link keeps your own circuit under File › Projects.</li>
 </ul>
@@ -2318,17 +2323,17 @@
       let any = false, head = null, inGroup = false;
       const flush = () => { if (head) head.hidden = !inGroup; };
       // matching parts of the library with their values, e.g. a scroll pump or an elbow
-      const lib = q ? libFor().filter(p => searchText(p.name).includes(searchText(q))).slice(0, 12) : [];
+      const lib = q ? libFor().filter(p => matches(p.name, q)).slice(0, 12) : [];
       $('#p-lib').innerHTML = lib.length ? '<h3>From the library</h3>' + lib.map(p => pbtn({ id: partPreset(p).id, label: p.name })).join('') : '';
       for (const el of $('#tools').children) {
         if (el.tagName === 'H3') { flush(); head = el; inGroup = false; continue; }
         if (el.tagName !== 'BUTTON') continue;
-        const show = !q || el.dataset.id === 'lib' || searchText(el.textContent + ' ' + el.title).includes(searchText(q));
+        const show = !q || el.dataset.id === 'lib' || matches(el.textContent + ' ' + el.title, q);
         el.hidden = !show; if (show && el.dataset.id !== 'select' && el.dataset.id !== 'lib') { any = true; inGroup = true; }
       }
       flush();
       $('#tools').classList.toggle('searching', !!q); // hits in folded groups show as well
-      const none = $('#tools .none'), miss = [...new Set(ALL_PRESETS.filter(p => p.t && !PRESETS.includes(p) && !PRESETS.some(x => x.id === p.id) && searchText(p.label + ' ' + (p.find || '')).includes(searchText(q))))].filter((p, i, l) => l.findIndex(x => x.label === p.label) === i && (TYPES[p.t].only === 'phase') === (TYPES[l[0].t].only === 'phase')).slice(0, 3);
+      const none = $('#tools .none'), miss = [...new Set(ALL_PRESETS.filter(p => p.t && !PRESETS.includes(p) && !PRESETS.some(x => x.id === p.id) && matches(p.label + ' ' + (p.find || ''), q)))].filter((p, i, l) => l.findIndex(x => x.label === p.label) === i && (TYPES[p.t].only === 'phase') === (TYPES[l[0].t].only === 'phase')).slice(0, 3);
       none.hidden = any || lib.length || !q;
       none.textContent = !miss.length ? 'No part matches.' : `${miss.map(p => p.label).join(', ')}: only for ${TYPES[miss[0].t].only === 'phase' ? 'refrigerants, choose e.g. Propane' : isLiq() ? 'gases, choose e.g. Air' : 'liquids, choose e.g. Water'} under Substance at the top.`;
     });
@@ -2405,7 +2410,6 @@
     $('#custom').hidden = !u.custom;
     if (u.custom) for (const [k, , , f] of CUSTOM_F) $('#cu_' + k).value = +(Object.assign({}, CUSTOM, sim.custom)[k] * f).toPrecision(6);
     optMenu();
-    $('#s-title').textContent = liq ? 'Scope – temperature, flow, pressure vs. time' : 'Scope – pressure, flow vs. time';
     $('#sc').setAttribute('aria-label', liq ? 'Temperature, flow and pressure over time' : 'Pressure over time');
     updateLegend(true); updateState();
   }
@@ -2550,9 +2554,11 @@
       else if (crun && !crun.done && crun.i === i) v = '… ' + fmtDur(sim.t - crun.tStart);
       return `<tr class="${crun && crun.i === i && !crun.done ? 'cur' : ''}"><td>${i + 1}. ${esc(st.name || 'Step')}</td><td>${v}</td></tr>` + (r && crun.ends[i] && crun.ends[i].length ? `<tr class="at"><td colspan="2">${crun.ends[i].map(([n, x]) => `${esc(n)} ${esc(x)}`).join(' · ')}</td></tr>` : '');
     });
-    const tot = crun && crun.res.length ? `<tr class="tot"><td>${crun.done ? (crun.failed ? 'Stopped' : 'Cycle time') : 'So far'}</td><td>${fmtDur(cum)}</td></tr>` : '';
+    const tot = crun && crun.res.length ? `<tr class="tot"><td>${crun.done ? (crun.failed ? 'Stopped' : 'Cycle time') : 'So far'}</td><td>${fmtDur(cum)}</td></tr>${airUsed(crun) ? `<tr class="at"><td colspan="2">${esc(airUsed(crun))}</td></tr>` : ''}` : '';
     box.innerHTML = `<table>${rows.join('')}${tot}</table>`;
   }
+  // compressed air that a cycle takes from its supplies, and what a compressor has to deliver if it repeats without a pause
+  const airUsed = r => (gaugeUnit() && r.used > 1e-3 && r.total > 0 && !r.failed && r.done !== false ? `${sim.sub === 'air' ? 'Air' : 'Gas'} used: ${fmtNum(r.used)} standard litres; ${fmtNum(r.used / r.total * 60)} sl/min if repeated without a pause` : '');
   function openCycle() {
     const cyc = JSON.parse(JSON.stringify(sim.cycle || { steps: [] }));
     const sw = sim.elements.filter(VAC.switchable), inUse = new Set(((sim.cycle || {}).steps || []).map(st => st.until && st.until.id)),
@@ -2780,8 +2786,9 @@
     const S = r.sim, liq = S.domain === 'liquid', fp = liq ? fmtBarG : fmtP, pN = (e, i) => S.net.nodes[e._n[i]].p;
     const orig = e => sim.elements.find(x => x.id === e.id) || e;
     return {
-      sens: r.vals.filter(v => v.e.t !== 'source' && v.e.t !== 'lpump').map(v => [elLabel(orig(v.e)) + (v.e.t === 'cyl' ? ', position' : ''), fmtUnit(v.v, v.unit)])
+      sens: r.vals.filter(v => v.e.t !== 'source' && v.e.t !== 'lpump').map(v => [elLabel(orig(v.e)) + (v.e.t === 'cyl' ? ', position' : v.e.t === 'hmotor' ? ', speed' : ''), fmtUnit(v.v, v.unit)])
         .concat(S.elements.filter(e => e.t === 'cyl' && !e._off).map(e => [elLabel(orig(e)) + ', force on the rod', fmtNum(VAC.pistonForce(e, pN(e, 0), pN(e, 1), liq)) + ' N'])).concat(S.elements.filter(e => e.t === 'cup' && e.on && !e._off).map(e => [elLabel(orig(e)) + ', holding force', fmtNum(VAC.holdingForce(e, pN(e, 0))) + ' N'])).concat(!S.two ? [] : S.elements.flatMap(e => VAC.phase.results(e, S).map(([l, v, u]) => [elLabel(orig(e)) + ', ' + l, u ? fmtUnit(v, u) : v])))
+        .concat(S.elements.filter(e => e.t === 'accu' && e._n && !e._off).map(e => [elLabel(orig(e)) + ', liquid in it', `${fmtNum(e._vl || 0)} l`]))
         .concat(!liq || S.two ? [] : S.elements.filter(e => e.t === 'radiator' && e._n && !e._off).map(e => [elLabel(orig(e)) + ', heat given off', fmtW(e._Qh || 0)]))
         .concat(!liq || S.two ? [] : S.elements.filter((e, i, l) => e.t === 'lpart' && e._n && l.filter(x => x.t === 'lpart').length > 1).map(e => [elLabel(orig(e)) + ', flow', fmtLmin(Math.abs(e._Q || 0))]))
         .concat(S.two ? [] : S.elements.filter(e => e.t === 'source' && e._n && netFlow(S, e) > 0 && (liq || gaugeUnit())).map(e => [elLabel(orig(e)) + ', supplied flow', liq ? fmtLmin(netFlow(S, e)) : gasFlow(VAC.slmOf(netFlow(S, e), S.ctx))])),
@@ -2911,6 +2918,7 @@
               const e = r.sim.elements.find(q => q.id === t.id), se = e && VAC.sensorOf(e, r.sim), v = se ? se.get(r.sim) : null;
               if (v != null) m[`${elLabel(sim.elements.find(q => q.id === t.id))} at the end [${shownUnit(se.unit)}]`] = shown(v, se.unit);
             }
+            if (!r.failed && gaugeUnit() && r.used > 1e-3) m['Gas used [sl]'] = r.used;
           } else {
             const r = VAC.steadyState(doc);
             const S = r.sim, by = x => sim.elements.find(q => q.id === x.id) || x;
@@ -3057,7 +3065,7 @@
     // legend
     let lx = L; g.font = 'bold 22px Helvetica, Arial, sans-serif'; g.textAlign = 'left';
     ser.forEach((x, k) => { const e = sim.elements.find(y => y.id === x.id), nm = e ? elLabel(e) : '#' + x.id; g.fillStyle = COL[k]; g.fillRect(lx, 26, 28, 6); g.fillStyle = '#222'; g.fillText(nm, lx + 36, 36); lx += 36 + g.measureText(nm).width + 34; });
-    return { url: c.toDataURL('image/jpeg', 0.92), w: W, h: H, title: (unit === 'mbar' ? 'Pressure' : unit === '°C' ? 'Temperature' : unit === 'mm' ? 'Position' : unit === 'bar' ? 'Pressure' : unit === 'l/min' || unit === 'sl/min' ? 'Flow' : 'Sensor values') + ' over the cycle (step numbers at the dashed lines)' };
+    return { url: c.toDataURL('image/jpeg', 0.92), w: W, h: H, title: quantity(unit) + ' over the cycle (step numbers at the dashed lines)' };
   }
   function buildReport() {
     const R = new VACPDF.Report(), when = new Date(), liq = isLiq();
@@ -3097,6 +3105,7 @@
           return { cells: [`${i + 1}. ${st.name || 'Step'}`, sw, w, res ? (res.fail ? '(!) ' + failText(res) + ' after ' : '') + fmtDur(res.dur) : 'not reached'], color: res && res.fail ? '#b3261e' : undefined }; });
         rows.push({ cells: [r.failed ? 'Stopped' : 'Cycle time', '', '', fmtDur(r.total)], bold: true, color: r.failed ? '#b3261e' : undefined });
         R.table([{ label: 'Step', w: 0.2 }, { label: 'Switches', w: 0.33 }, { label: 'Waits for', w: 0.31 }, { label: 'Duration', w: 0.16, align: 'right' }], rows);
+        if (airUsed(r)) R.para(airUsed(r) + '.');
         if (ends.length && ends[0].length) R.table([{ label: 'At the end of step', w: 0.28 }, ...ends[0].map(([n]) => ({ label: n, w: 0.72 / ends[0].length, align: 'right' }))], ends.map((l, i) => [`${i + 1}. ${sim.cycle.steps[i].name || 'Step'}`, ...l.map(x => x[1])]));
         if (rec.s && rec.s.length && rec.t.length > 1) for (const img of cycleCharts(rec, r.res)) { R.need(230); R.h3(img.title); R.image(img.url, img.w, img.h, 200); }
       }

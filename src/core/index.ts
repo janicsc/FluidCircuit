@@ -7,10 +7,11 @@ import { GASES, colebrook, flowRegime, fricF, gFU, gasTube, isoQ, knudsenC, kvQ,
 import './control.ts';
 import './fan.ts';
 import { holdingForce } from './vacuum-handling.ts';
+import { speed } from './motor.ts';
 import { fillShare } from './accumulator.ts';
 import { pistonForce, position } from './cylinder.ts';
 import { expm, solveLinear } from './linear.ts';
-import { lineFlows } from './line-flow.ts';
+import { lineFlows, netFlow } from './line-flow.ts';
 import { SOLIDS, channelHA, kvFlow, liqKv, liquidThermal, nuTube, tubeDp, tubeQ } from './liquid.ts';
 import { DOMAINS, modelOf } from './network.ts';
 import { charge, check, evaluate, infoTwo, init, kvM, march, massFlow, results, share, step, tubeM } from './phase.ts';
@@ -25,9 +26,9 @@ const VAC = {
   // parts and parameters
   TYPES, P, GAUGES, MATERIALS, SOLIDS, SPECS, opening, CURVES, readCurve, parseCurve, curveText, curveS, flowCurve, parseBends, bendK, bendsOf, liqKv,
   // connection points, 3/2 valve
-  postsOf, leadsOf, middle, shares, PATHS, portFlows, position, pistonForce, holdingForce, fillShare,
+  postsOf, leadsOf, middle, shares, PATHS, portFlows, position, pistonForce, holdingForce, fillShare, speed,
   // simulation
-  Sim, DOMAINS, modelOf, lineFlows, solveLinear, expm, liquidThermal, phase, phCount,
+  Sim, DOMAINS, modelOf, lineFlows, netFlow, solveLinear, expm, liquidThermal, phase, phCount,
   simOf, runCycle, steadyState, CycleRun, cycleFromNames, sensorOf, switchable, targetOf,
   // flow and heat transfer
   gasTube, isoQ, kvQ, massFlux, tubeC, orificeC, knudsenC, flowRegime, gFU, rarefaction, slm, slmOf,

@@ -102,6 +102,7 @@ export interface El {
   /** suction cups: diameter mm, number, workpiece kg, leakage sl/min, volume cm³, bore mm */ dcup: number; cups: number; mwork: number; qleak: number; vcup: number; dopen: number;
   // cylinder
   act: string; dbore: number; drod: number; stroke: number; spring: number; mass: number; fric: number; start: number;
+  /** hydraulic motor: load torque, Nm */ torq: number;
   /** accumulator: gas precharge, polytropic change; liquid in it, l */ ppre: number; gasn: string; _vl?: number;
   /** position m, speed m/s */ _x?: number; _v?: number; /** times of the last strokes, s */ _out?: number | null; _in?: number | null; _ts?: { from: number; t: number } | null;
   _f?: number; _parts?: El[]; _Q2?: number;
@@ -147,6 +148,7 @@ export interface Group { els: El[]; ix: number[]; h: number; hard: number; stuck
 
 /** The parts of Sim (sim.ts) that the models use */
 export interface SimState {
+  /** lowest pressure of the liquid, bar gauge, see cavityFloor() */ floor?: number;
   sub: string; elements: El[]; /** calculated parts: elements, with a 3/2 valve as its two paths */ parts: El[]; net: Net; t: number; Tamb: number; propT: number;
   domain: Domain; two: boolean; boiled: boolean; boils: boolean;
   readonly ctx: Ctx; readonly fluid: Liquid;

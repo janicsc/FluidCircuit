@@ -345,6 +345,7 @@ export function liquidThermal(sim: SimState, dt: number) {
       else if (q > 1e-5 && x < 0.5) w.push(`${fmtNum(q)} l/min is far below the ${fmtNum(e.qdp!)} l/min of the datasheet; the part gets hotter in reality`);
     }
     if (e.t === 'lpart' && e.P > 0 && !(Math.abs(e._Q || 0) > 1e-7)) w.push('no flow through this part, so it keeps heating up');
+    if (e.t === 'cyl' && sim.floor != null && e._n.some((i, k) => (!k || e.act !== 'single') && nodes[i].p < sim.floor!)) w.push('the load moves the piston faster than liquid flows in, so a cavity forms: throttle the outflow with a speed controller or use a larger pump');
     if (e.t === 'accu' && (nodes[e._n[0]].p + 1.01325) * 1000 > 4 * e.ppre) w.push(`the gas is compressed to less than a quarter: choose a higher precharge (now ${fmtBarG(e.ppre / 1000 - 1.01325)}), a bladder may be damaged`);
     const cw = e.t === 'lpump' && curveWarn(e, nodes[e._n[1]].p - nodes[e._n[0]].p, fl.rho);
     if (cw) w.push(cw);

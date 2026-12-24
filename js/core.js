@@ -659,7 +659,8 @@
     ],
     desc: "Backing pump (rotary vane, scroll, screw, diaphragm). Q = S·(p_in − p_out/K₀) with K₀ = 1013 mbar/p_ult, so the speed falls off near the ultimate pressure. With a speed curve (points from the datasheet) S follows the curve instead of the constant value – dry pumps reach their nominal speed only between about 1 and 10 mbar. Inlet → outlet in drawing direction.",
     flow(e, pin, pout) {
-      return e.on ? pumpQ(e.curve ? curveS(e, pin) : e.S, PATM / e.pult, 1e-10, pin, pout) : 1e-9 * (pin - pout);
+      const push = clamp((2.5 * PATM - pout) / PATM, 0, 1);
+      return e.on ? push * pumpQ(e.curve ? curveS(e, pin) : e.S, PATM / e.pult, 1e-10, pin, pout) + (push < 1 ? 1e-9 * (pin - pout) : 0) : 1e-9 * (pin - pout);
     },
     label(e) {
       curveS(e, 1);
@@ -1071,6 +1072,7 @@
     if (!T.pump || T.n !== 2 || T.only === "phase" || !e.on || e._off) return "";
     if (x.alone(e._n[1])) return sim.domain === "gas" ? "the outlet is not connected" : "not connected at the outlet";
     if (x.alone(e._n[0])) return "not connected at the inlet";
+    if (e.t === "rotary" && sim.net.nodes[e._n[1]].p > 1500) return "a vacuum pump cannot blow against more than about 1.5 bar abs.; for compressed air use a “Gas supply” with the pressure of the compressor";
     return sim.domain === "liquid" && (!sim.two || sim.boiled) && x.free(e) ? "no tank or supply in this circuit, so its pressure is not defined" : "";
   }
 
@@ -1695,6 +1697,7 @@
         else if (q > 1e-5 && x < 0.5) w.push(`${fmtNum(q)} l/min is far below the ${fmtNum(e.qdp)} l/min of the datasheet; the part gets hotter in reality`);
       }
       if (e.t === "lpart" && e.P > 0 && !(Math.abs(e._Q || 0) > 1e-7)) w.push("no flow through this part, so it keeps heating up");
+      if (e.t === "cyl" && sim.floor != null && e._n.some((i, k) => (!k || e.act !== "single") && nodes[i].p < sim.floor)) w.push("the load moves the piston faster than liquid flows in, so a cavity forms: throttle the outflow with a speed controller or use a larger pump");
       if (e.t === "accu" && (nodes[e._n[0]].p + 1.01325) * 1e3 > 4 * e.ppre) w.push(`the gas is compressed to less than a quarter: choose a higher precharge (now ${fmtBarG(e.ppre / 1e3 - 1.01325)}), a bladder may be damaged`);
       const cw = e.t === "lpump" && curveWarn(e, nodes[e._n[1]].p - nodes[e._n[0]].p, fl.rho);
       if (cw) w.push(cw);
@@ -2885,6 +2888,40 @@
   };
   TYPES.cup = cup;
 
+  // src/core/motor.ts
+  var SOFT2 = 2;
+  var part = (e) => Math.sqrt(clamp(e.eta, 1, 100) / 100);
+  var perRev = (e) => e.disp / 1e3;
+  var loadDp = (e) => Math.max(e.torq, 0) * 2 * Math.PI / (e.disp * 1e-6) / part(e) / 1e5;
+  var speed = (e) => (e._Q || 0) * part(e) / perRev(e) * 60;
+  var motor = {
+    only: "liquid",
+    name: "Hydraulic motor",
+    n: 2,
+    params: [
+      P("disp", "Displacement per revolution", "cm³", 16),
+      P("torq", "Load torque", "Nm", 10, { hint: "Torque that the driven machine needs, in either direction of rotation. The motor only turns once the pressure drop is high enough for it." }),
+      P("eta", "Overall efficiency", "%", 85, { hint: "Usual: gear motor 75–85 %, piston motor 85–92 %." })
+    ],
+    desc: "Gear, vane or piston motor. The torque of the load sets the pressure drop (Δp = 2π·T ÷ displacement), the flow sets the speed (flow ÷ displacement), each with its losses. It turns in both directions. Starting and the inertia of the machine are not calculated.",
+    flow(e, pa, pb) {
+      const d = pa - pb, x = Math.abs(d) - loadDp(e), slope = perRev(e) * 25 / part(e) / SOFT2;
+      return Math.sign(d) * Math.max(x, 0) * slope + d * slope * 1e-6;
+    },
+    label: (e) => `${fmtNum(e.disp)} cm³ · ${fmtNum(e.torq)} Nm`,
+    info(e, pa, pb) {
+      const n = speed(e), dp = Math.abs(pa - pb), on = Math.abs(n) > 0.5, w = 2 * Math.PI * Math.abs(n) / 60 * e.torq;
+      return [
+        ["State", on ? n > 0 ? "turning" : "turning backwards" : `stopped, needs ${fmtBar(loadDp(e))}`],
+        ["Speed", `${fix(on ? Math.abs(n) : 0, 0)} rpm`],
+        ["Power at the shaft", fmtW(on ? w : 0)],
+        ["Δp", fmtBar(dp)],
+        ...on ? [["Hydraulic power taken", fmtW(dp * 100 * Math.abs(e._Q || 0))]] : []
+      ];
+    }
+  };
+  TYPES.hmotor = motor;
+
   // src/core/accumulator.ts
   var GAS = {
     slow: { name: "Slow (minutes)", desc: "The gas keeps the temperature of the surroundings (isothermal, n = 1). Usual for expansion vessels, pressure holding and leakage." },
@@ -3026,6 +3063,21 @@
 
   // src/core/line-flow.ts
   var NOISE = 1e-6;
+  function netFlow(sim, e) {
+    let net = 0;
+    const ni = e._n[0];
+    for (const x of sim.parts) if (x._n) {
+      const T = TYPES[x.t], q = (sim.two ? x._m : x._Q) || 0;
+      if (T.n === 1) {
+        if ((T.flow || T.store) && x._n[0] === ni) net += q;
+        continue;
+      }
+      if (!T.flow && !T.store) continue;
+      if (x._n[0] === ni) net += q;
+      if (x._n[1] === ni) net -= T.store ? x._Q2 || 0 : q;
+    }
+    return net;
+  }
   function lineFlows(sim) {
     const out = /* @__PURE__ */ new Map(), up = /* @__PURE__ */ new Map(), posts = /* @__PURE__ */ new Map(), rho = /* @__PURE__ */ new Map();
     const find = (k) => {
@@ -3313,6 +3365,8 @@
       e.warn = p < pc ? "" : solid ? "below the triple point temperature – the substance would freeze here; this is not calculated" : `would condense here: ${fmtP(p * 1e3)} is above the vapour pressure ${fmtP(pc * 1e3)} at ${fmtNum(T)} °C; phase change is not calculated`;
     }
   }
+  var CAVITY = 200;
+  var cavityFloor = (sim) => sim.domain === "liquid" && sim.parts.some((e) => e.t === "cyl" && !e._off) ? (sim.fluid.pv || 0) + 0.01 - PATM / 1e3 : -Infinity;
   var noStore = (e, two2) => two2 && TYPES[e.t].store ? "not calculated while the substance can evaporate or condense" : "";
   var rec = (x) => x;
   var Sim = class {
@@ -3335,6 +3389,7 @@
     t = 0;
     /** start of the cycle timer */
     tEvent = 0;
+    floor = -Infinity;
     /** temperature of the liquid properties: mean of the circuit */
     propT = 20;
     /** net flow into the nodes and its derivatives by the pressures */
@@ -3514,10 +3569,11 @@
     solve(p0, dt) {
       const nodes = this.net.nodes, n = nodes.length, ctx = Object.assign(this.ctx, { dt, p0 }), pos = this.dom.positive;
       const p = p0.slice(), Ft = new Float64Array(n);
+      const lo = this.floor = cavityFloor(this), held = (i, q) => nodes[i].V * q + (q < lo ? CAVITY * (q - lo) : 0);
       const resid = (q, F) => {
         let r = 0;
         for (let i = 0; i < n; i++) if (nodes[i].fixed == null) {
-          const x = F[i] - nodes[i].V / dt * (q[i] - p0[i]);
+          const x = F[i] - (held(i, q[i]) - held(i, p0[i])) / dt;
           r += x * x;
         }
         return r;
@@ -3539,9 +3595,9 @@
             b[i] = 0;
             continue;
           }
-          const c = nodes[i].V / dt;
+          const c = (nodes[i].V + (p[i] < lo ? CAVITY : 0)) / dt;
           A[i][i] += c;
-          b[i] = this.F[i] - c * (p[i] - p0[i]);
+          b[i] = this.F[i] - (held(i, p[i]) - held(i, p0[i])) / dt;
         }
         const d = solveLinear(A, b);
         conv = true;
@@ -3662,6 +3718,8 @@
         return { unit: "°C", get: (sim2) => sim2.nodeT(e) };
       case "cyl":
         return { unit: "mm", get: () => position(e) * 1e3 };
+      case "hmotor":
+        return { unit: "rpm", get: () => speed(e) };
       case "lpart":
         return { unit: "°C", get: () => e.T };
       case "evaporator":
@@ -3702,7 +3760,10 @@
     i;
     done;
     failed;
+    /** gas taken from supplies above the atmosphere (compressed air), standard litres */
+    used = 0;
     t0 = 0;
+    tUse = 0;
     tStart = 0;
     prevT = 0;
     prevV = null;
@@ -3721,7 +3782,8 @@
       this.res = [];
       this.i = -1;
       this.done = false;
-      this.t0 = this.sim.t;
+      this.t0 = this.tUse = this.sim.t;
+      this.used = 0;
       this.sim.startTimer();
       this.next();
     }
@@ -3750,6 +3812,12 @@
     // call after every sim.step
     tick() {
       if (this.done || this.i < 0) return;
+      let q = 0;
+      const tUse = this.tUse;
+      if (this.sim.domain === "gas") {
+        for (const e of this.sim.elements) if (e.t === "source" && e.p > PATM * 1.01 && e._n) q += Math.max(slmOf(netFlow(this.sim, e), this.sim.ctx), 0);
+      }
+      this.tUse = this.sim.t;
       const st = this.steps[this.i], u2 = st.until || { kind: "time", s: 0 }, t = this.sim.t;
       let tHit = null;
       if (u2.kind === "time") {
@@ -3769,6 +3837,7 @@
         this.prevT = t;
         this.prevV = v;
       }
+      this.used += q * (Math.max(tHit ?? t, tUse) - tUse) / 60;
       if (tHit != null) {
         this.res.push({ name: st.name, start: this.tStart, dur: tHit - this.tStart });
         this.next();
@@ -3809,7 +3878,7 @@
       run.tick();
       if (opts.onStep) opts.onStep(sim, run);
     }
-    return { res: run.res, total: run.total, failed: run.failed || (run.done ? null : "not finished"), sim, dt };
+    return { res: run.res, total: run.total, used: run.used, failed: run.failed || (run.done ? null : "not finished"), sim, dt };
   }
   function steadyState(doc, opts) {
     opts = opts || {};
@@ -3880,11 +3949,13 @@
     pistonForce,
     holdingForce,
     fillShare,
+    speed,
     // simulation
     Sim,
     DOMAINS,
     modelOf,
     lineFlows,
+    netFlow,
     solveLinear,
     expm,
     liquidThermal,

@@ -27,6 +27,14 @@ const part = (s, t) => s.elements.find(e => e.t === t);
   run(s, 2, 0.05);
   ok(c._x === 0.3 && near(c._out, 0.3 * A(40) * 60000 / 10, 0.03), `… full stroke in ${c._out.toFixed(2)} s`);
 }
+// ---- A load that runs ahead of the pump: the pressure stays above zero absolute, the cavity is filled again
+{
+  const s = drive('oil46', [src(0, 8, PATM), E('lpump', 0, 8, 0, 0, { kind: 'positive', Qset: 3, prelief: 200 })], { dbore: 40, drod: 25, stroke: 300, load: 7000, fric: 200, mass: 100, start: 100 }), c = part(s, 'cyl');
+  let low = 0, warned = false, tIn = null;
+  for (let i = 0; i < 600; i++) { s.step(0.01); low = Math.min(low, s.nodeP(c, 1)); warned = warned || /cavity/.test(c.warn); if (tIn == null && c._x === 0) tIn = s.t; }
+  ok(low < -0.9 && low > -PATM / 1000 && warned && tIn < 2, `cylinder pulled by its load: at least ${low.toFixed(3)} bar(g), retracted after ${tIn && tIn.toFixed(2)} s, with a warning`);
+  ok(s.nodeP(c, 1) > 100 && !/cavity/.test(c.warn), '… afterwards the pump fills the cavity and the pressure rises');
+}
 // ---- Accumulator: p·Vⁿ of the gas is kept, the liquid that went in comes out again
 for (const [gasn, n] of [['slow', 1], ['fast', 1.4]]) {
   const s = sim('oil46', [src(0, 8, PATM), E('lpump', 0, 8, 0, 0, { kind: 'positive', Qset: 6, prelief: 300 }), E('accu', 0, 0, 0, -3, { V: 1, ppre: 60000 + PATM, gasn }), E('needle', 0, 0, 8, 0, { amax: 1, open: 0 }), src(8, 0, PATM)]);
@@ -39,6 +47,15 @@ for (const [gasn, n] of [['slow', 1], ['fast', 1.4]]) {
   valve.open = 100; s.rebuild(); let out = 0;
   for (let i = 0; i < 400; i++) { s.step(0.1); out += valve._Q * 0.1; }
   ok(a._vl < 1e-3 && near(out, 0.3, 0.05), `… and gives ${out.toFixed(3)} l back`);
+}
+// ---- Hydraulic motor: speed = flow / displacement, pressure = torque / displacement, each with the root of the efficiency
+{
+  const k = Math.sqrt(0.85), s = sim('oil46', [src(0, 8, PATM), E('lpump', 0, 8, 0, 0, { kind: 'positive', Qset: 20, prelief: 200 }), E('hmotor', 0, 0, 8, 0, { disp: 16, torq: 10, eta: 85 }), src(8, 0, PATM)]), m = part(s, 'hmotor');
+  run(s, 2, 0.05);
+  const n = 20 * k / 0.016, dp = 2 * Math.PI * 10 / 16e-6 / k / 1e5 + 2 * n / 1500;
+  ok(near(VAC.speed(m), n, 2e-3) && near(s.nodeP(m, 0), dp, 5e-3), `hydraulic motor: ${VAC.speed(m).toFixed(0)} rpm at ${s.nodeP(m, 0).toFixed(1)} bar (${n.toFixed(0)}, ${dp.toFixed(1)})`);
+  m.torq = 100; s.rebuild(); run(s, 5, 0.05);
+  ok(Math.abs(VAC.speed(m)) < 1 && near(s.nodeP(m, 0), 200, 0.11), `… stops when the load needs more than the pump can give (${VAC.speed(m).toFixed(2)} rpm, ${s.nodeP(m, 0).toFixed(1)} bar)`);
 }
 // ---- Pneumatic: amount of gas is kept, final forces, spring return
 {
@@ -94,5 +111,11 @@ for (const [gasn, n] of [['slow', 1], ['fast', 1.4]]) {
   const f = part(s, 'fan'), dp = (s.nodeP(f, 1) - PATM) * 100, V = f._Q / PATM * 3.6, rho = PATM * 100 * 28.96e-3 / 8.314 / 293.15;
   const duct = VAC.tubeDp(V / 3600, 0.08, 10, 0, 1.5e-6, { rho, mu: 18.2e-6 });
   ok(near(dp, 300 * (1 - (V / 200) ** 2), 5e-3) && near(dp, duct, 0.02), `fan with duct: ${V.toFixed(0)} m³/h at ${dp.toFixed(0)} Pa (duct by Darcy–Weisbach ${duct.toFixed(0)} Pa)`);
+}
+// ---- Air that a cycle uses: what fills the vessel comes from the supply
+{
+  const els = [E('source', 0, 0, 0, 3, { p: 7013 }), E('valve', 0, 0, 4, 0, { dmm: 6, lmm: 20, open: false }), E('chamber', 4, 0, 4, 4, { V: 2, A: 0, mat: 'none' }), E('gauge', 4, 0, 8, 0, { kind: 'mano' })];
+  const r = VAC.runCycle({ sub: 'air', elements: els, cycle: { steps: [{ name: 'Fill', set: [{ id: els[1].id, on: true }], until: { kind: 'value', id: els[3].id, op: '>', v: 6013 }, max: 60 }] } });
+  ok(near(r.used, 2 * 5000 / PATM, 0.03), `a cycle that fills 2 l to 5 bar(g) uses ${r.used.toFixed(2)} sl (${(2 * 5000 / PATM).toFixed(2)})`);
 }
 console.log(bad ? `${bad} FAILED` : 'All tests passed'); process.exit(bad ? 1 : 0);
