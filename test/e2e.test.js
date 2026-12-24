@@ -1128,6 +1128,16 @@ const KV = {
     ok(/Holding force\s*1\d\d N/.test(await info('cup')) && /workpiece held/.test(await info('cup')) && /Vacuum at V\s*8\d %/.test(await info('ejector')), 'vacuum gripper: holding force and vacuum are shown');
     await p.click('#c-ss'); await p.waitForFunction(() => /holding force/.test(document.querySelector('#dlg').textContent), null, { timeout: 10000 }).catch(() => {});
     ok(/Suction cups, holding force\s*1\d\d N/.test(await p.textContent('#dlg')), 'steady state lists the holding force'); await p.keyboard.press('Escape');
+    // accumulator, thermal resistance typed as K/W, cooled part from its datasheet
+    await menuItem(p, 'Examples', 'Accumulator for a fast stroke'); await p.waitForTimeout(400);
+    await p.waitForFunction(() => vacsim.sim.elements.find(e => e.t === 'accu')._vl > 0.01, null, { timeout: 20000 }).catch(() => {});
+    ok(/filling/.test(await info('accu')) && await p.inputValue('#i_ppre') === '60', 'accumulator: state and precharge in bar(g)');
+    await menuItem(p, 'Examples', 'Closed cooling loop'); await p.waitForTimeout(400); await info('radiator');
+    await p.fill('#i_UA', '0.02 K/W'); await p.press('#i_UA', 'Enter'); ok(await p.inputValue('#i_UA') === '50', 'thermal resistance is accepted for U·A');
+    await info('lpart'); await p.selectOption('#i_cool', 'sheet');
+    ok(await p.isVisible('#i_Rth') && !await p.isVisible('#i_dch') && await p.inputValue('#i_Rth') === '0.02', 'cooled part: values of the datasheet instead of the channel');
+    await p.click('#c-ss'); await p.waitForFunction(() => /heat given off/.test(document.querySelector('#dlg').textContent), null, { timeout: 10000 }).catch(() => {});
+    ok(/Radiator, heat given off\s*(800|799) W/.test(await p.textContent('#dlg')), 'steady state lists the heat of the radiator'); await p.keyboard.press('Escape');
     // compressed air in bar above the atmosphere
     await menuItem(p, 'Examples', 'Compressed air'); await p.waitForTimeout(400);
     ok(/bar\(g\)/.test(await info('regulator')) && await p.inputValue('#i_pset') === '5' && await p.textContent('#legend .unit') === 'bar(g)', 'compressed air: pressures and fields in bar(g)');

@@ -54,7 +54,8 @@
     { id: 'atm', t: 'source', label: 'Atmosphere', key: 'a', ph: 'gas', find: 'ambient air, exhaust, outlet, open end, ground, earth, vent, silencer, muffler, drain' },
     { id: 'bottle', t: 'source', label: 'Gas supply', ph: 'gas', find: 'compressed air, compressor, shop air, bottle, cylinder, constant pressure, voltage source, battery', p: { p: 1500, name: 'Gas supply' } },
     { id: 'supply', t: 'source', label: 'Supply', key: 'a', ph: 'liquid', find: 'tap water, cooling water, chiller, constant pressure, voltage source, battery, water mains', p: { p: 5013, name: 'Supply' } },
-    { id: 'return', t: 'source', label: 'Return / open tank', ph: 'liquid', find: 'reservoir, expansion tank, drain, outlet, ground, expansion vessel, accumulator, pressure of a closed loop', p: { name: 'Return' } },
+    { id: 'return', t: 'source', label: 'Return / open tank', ph: 'liquid', find: 'reservoir, expansion tank, drain, outlet, ground, pressure of a closed loop', p: { name: 'Return' } },
+    { id: 'accu', t: 'accu', label: 'Accumulator', find: 'hydraulic accumulator, expansion vessel, pressure tank, bladder, diaphragm, pulsation damper, buffer, capacitor, energy storage, water hammer', p: { name: 'Accumulator' } },
     { id: 'leak', t: 'leak', label: 'Leak', key: 'l', find: 'leakage, leak test, tightness, seal, pressure loss over time' },
     { id: 'mfc', t: 'mfc', label: 'Gas inlet (MFC)', key: 'm', find: 'current source, constant flow, dosing, mass flow controller' },
     { g: 'Pumps' },
@@ -198,7 +199,7 @@
 
   // ---- Element helpers -----------------------------------------------------
   // usual sizes for liquids and compressed air; the standard values of the parts are those of vacuum lines
-  const usual = t => (isLiq() && /^oil/.test(sim.sub) ? { pipe: { dmm: 10 }, cyl: { dbore: 40, drod: 25, stroke: 300, load: 5000, mass: 50 }, valve4: { Kv: 3 }, lpump: { prelief: 200 }, relief: { pset: 1e5 + 1013 }, regulator: { pset: 5e4 + 1013 }, needle: { amax: 10, open: 50 } } : isLiq() ? { pipe: { dmm: 10 }, cyl: { dbore: 40, drod: 25, stroke: 300, load: 500, mass: 50 }, valve4: { Kv: 3 }, needle: { amax: 50, open: 50 } } : VAC.pressUnit() === 'Pa(g)' ? { pipe: { dmm: 100, lm: 2 }, valve: { dmm: 100, lmm: 100 }, orifice: { dia: 50 }, chamber: { V: 200 } } : gaugeUnit() ? { pipe: { dmm: 6 }, valve: { dmm: 6, lmm: 20 }, chamber: { V: 2 }, leak: { QL: 10 * VAC.PATM / 60000 }, needle: { amax: 5, open: 50 } } : {})[t];
+  const usual = t => (isLiq() && /^oil/.test(sim.sub) ? { pipe: { dmm: 10 }, cyl: { dbore: 40, drod: 25, stroke: 300, load: 5000, mass: 50 }, valve4: { Kv: 3 }, lpump: { prelief: 200 }, relief: { pset: 1e5 + 1013 }, accu: { ppre: 6e4 + 1013, gasn: 'fast' }, regulator: { pset: 5e4 + 1013 }, needle: { amax: 10, open: 50 } } : isLiq() ? { pipe: { dmm: 10 }, cyl: { dbore: 40, drod: 25, stroke: 300, load: 500, mass: 50 }, valve4: { Kv: 3 }, needle: { amax: 50, open: 50 } } : VAC.pressUnit() === 'Pa(g)' ? { pipe: { dmm: 100, lm: 2 }, valve: { dmm: 100, lmm: 100 }, orifice: { dia: 50 }, chamber: { V: 200 } } : gaugeUnit() ? { pipe: { dmm: 6 }, valve: { dmm: 6, lmm: 20 }, chamber: { V: 2 }, leak: { QL: 10 * VAC.PATM / 60000 }, needle: { amax: 5, open: 50 } } : {})[t];
   function newElement(preset, x1, y1, x2, y2) {
     const T = TYPES[preset.t];
     const e = { id: nextId++, t: preset.t, x1, y1, x2, y2 };
@@ -510,6 +511,17 @@
     const rows = [e.name, TYPES.ejector.label(e)].filter(Boolean), q = at(0, -h - 11), side = Math.abs(v.x) > 0.5;
     rows.forEach((r, i) => text(r, q[0], q[1] + (side ? (i - (rows.length - 1) / 2) : v.y < 0 ? i : i - rows.length + 1) * 13, e.warn ? C.warn : C.label, side ? (v.x > 0 ? 'right' : 'left') : 'center'));
   }
+  // accumulator: gas above, liquid below, as high as it is filled; the bladder is the line between them
+  function drawAccu(e, g, x, y) {
+    const f = icon || !e._n ? 0.5 : clamp((e._vl || 0) / e.V, 0, 1), yl = y + 16 - 32 * f, side = Math.abs(g.uy) > 0.5;
+    cx.beginPath(); cx.roundRect(x - 11, y - 18, 22, 36, 11); cx.fillStyle = BG; cx.fill();
+    cx.save(); cx.clip(); cx.fillStyle = icon || !e._n ? C.body : ncol(e, 0); cx.globalAlpha *= 0.55; cx.fillRect(x - 11, yl, 22, 40); cx.restore();
+    cx.beginPath(); cx.roundRect(x - 11, y - 18, 22, 36, 11); cx.strokeStyle = e.warn ? C.warn : C.ink; cx.lineWidth = 1.8; cx.stroke();
+    if (f > 0.02) line(x - 10, Math.max(yl, y - 13), x + 10, Math.max(yl, y - 13), C.ink, 1.5);
+    if (!opts.labels) return;
+    const rows = [e.name, TYPES.accu.label(e)].filter(Boolean);
+    rows.forEach((r, i) => (side ? text(r, x + 16, y + (i - (rows.length - 1) / 2) * 13, e.warn ? C.warn : C.label, 'left') : text(r, x, y + 27 + i * 13, e.warn ? C.warn : C.label)));
+  }
   // suction cup, open away from its line; the workpiece lies in front of it
   function drawCup(e, g, x, y) {
     const at = (a, b) => [x + g.ux * a + g.nx * b, y + g.uy * a + g.ny * b], ink = e.warn ? C.warn : C.ink, held = !icon && e._n && VAC.holdingForce(e, pOf(e, 0));
@@ -775,6 +787,7 @@
         return;
       }
       if (e.t === 'cup') { drawCup(e, g, x, y); return; }
+      if (e.t === 'accu') { drawAccu(e, g, x, y); return; }
       if (e.t === 'leak') {
         circle(x, y, 9, BG, C.leak, 1.5);
         cx.strokeStyle = C.leak; cx.lineWidth = 1.5; cx.beginPath();
@@ -1204,7 +1217,7 @@
       if (e.t === 'gauge') { const txt = T.read(e, pa, sim.ctx).txt; if (txt !== fmtP(pa)) rows.push(['Reading', txt]); const tm = T.timer(e, sim.ctx); if (tm) rows.push(['Cycle timer', tm.slice(2)]); }
       else if (T.flow && e.t !== 'chamber') rows.push(gasFlowRow(T.pump ? 'Pumped' : 'Gas flow', Math.abs(Q)));
     }
-    if (sim.two && sim._st) { if (T.n === 2 && T.two) rows.push(...VAC.phase.infoTwo(e, pa, pb, sim)); else if (T.info1) rows.push(...T.info1(e, sim._st[e._n[0]])); } else if (T.info && !(isLiq() && T.n === 1)) { const c = sim.ctx, M = VAC.modelOf(T, c); rows.push(...M.info(e, pa, pb, Q, c)); }
+    if (sim.two && sim._st) { if (T.n === 2 && T.two) rows.push(...VAC.phase.infoTwo(e, pa, pb, sim)); else if (T.info1) rows.push(...T.info1(e, sim._st[e._n[0]])); } else if (T.info && !(isLiq() && T.n === 1 && !T.store)) { const c = sim.ctx, M = VAC.modelOf(T, c); rows.push(...M.info(e, pa, pb, Q, c)); }
     if (gaugeUnit() && !isLiq() && T.n === 2 && T.flow && !T.pump && !['wire', 'lflow'].includes(e.t)) rows.push(['Δp', VAC.fmtGasDp(Math.abs(pa - pb))]);
     if (gaugeUnit() && !isLiq()) { const i = rows.findIndex(r => r[0] === 'Flow'), j = rows.findLastIndex(r => r[0] === 'Flow'); if (j > i) rows.splice(j, 1); } // pipes and valves list it themselves too
     if (e.t !== 'wire') { const st = stateText(e._n ? e._n[0] : 0); if (st) rows.push(['State of substance', st]); }
@@ -1276,7 +1289,7 @@
   const valueOf = (e, p) => (e.t === 'valve' && p.k === 'spec' ? 'bore' : e.t === 'valve' && p.k === 'sw' ? true : e[p.k]);
   // show only the fields of the datasheet value in use (edit dialog and inspector)
   function syncSpec(e, root, pre) {
-    for (const p of TYPES[e.t].params) { const f = root.querySelector('#' + pre + p.k); if (f) f.closest('.f').hidden = !usedParam(e, p); }
+    for (const p of TYPES[e.t].params) { const f = root.querySelector('#' + pre + p.k); if (!f) continue; f.closest('.f').hidden = !usedParam(e, p); if (p.need && !f.value && e[p.k] != null) f.value = toUi(p, e[p.k]); } // first values, filled in with the choice
   }
   // Pressures marked press are stored in mbar absolute; with liquids they are shown and entered in bar gauge
   const mlMin = p => p.k === 'QL' && gaugeUnit() && !isLiq(); // leaks of compressed air in ml/min, of vacuum in mbar·l/s
@@ -1886,6 +1899,8 @@
     if (!m[3]) return { v };
     const a = unitParts(m[3]), b = unitParts(unit || ''), B = UNITS[b.name], A = UNITS[B && B[0] === 'S' ? a.name.replace(/^[sn]l\/min$/, 'l/min') : a.name]; // standard litres
     if (a.name === b.name && (a.ref || b.ref) === b.ref) return { v };
+    const [ta, tb] = [a, b].map(u => u.name.replace('°c', 'k')); // thermal resistance and its reciprocal, as datasheets give either
+    if (/^(w\/k|k\/w)$/.test(tb) && v > 0) { if (ta === tb) return { v }; if (ta === tb.split('/').reverse().join('/')) return { v: +(1 / v).toPrecision(7) }; }
     if (!A || !B || A[0] !== B[0] || (a.ref === 'g' && !b.ref)) return { v: null, err: unit ? `Enter the value in ${unit}` : 'Enter a number without a unit' };
     const zero = ref => (ref === 'g' ? PATM : 0); // gauge pressures count from the atmosphere
     return { v: +((v * A[1] + zero(a.ref || b.ref) - zero(b.ref)) / B[1]).toPrecision(7) };
@@ -2762,8 +2777,10 @@
     const S = r.sim, liq = S.domain === 'liquid', fp = liq ? fmtBarG : fmtP, pN = (e, i) => S.net.nodes[e._n[i]].p;
     const orig = e => sim.elements.find(x => x.id === e.id) || e;
     return {
-      sens: r.vals.filter(v => v.e.t !== 'source').map(v => [elLabel(orig(v.e)) + (v.e.t === 'cyl' ? ', position' : ''), fmtUnit(v.v, v.unit)])
+      sens: r.vals.filter(v => v.e.t !== 'source' && v.e.t !== 'lpump').map(v => [elLabel(orig(v.e)) + (v.e.t === 'cyl' ? ', position' : ''), fmtUnit(v.v, v.unit)])
         .concat(S.elements.filter(e => e.t === 'cyl' && !e._off).map(e => [elLabel(orig(e)) + ', force on the rod', fmtNum(VAC.pistonForce(e, pN(e, 0), pN(e, 1), liq)) + ' N'])).concat(S.elements.filter(e => e.t === 'cup' && e.on && !e._off).map(e => [elLabel(orig(e)) + ', holding force', fmtNum(VAC.holdingForce(e, pN(e, 0))) + ' N'])).concat(!S.two ? [] : S.elements.flatMap(e => VAC.phase.results(e, S).map(([l, v, u]) => [elLabel(orig(e)) + ', ' + l, u ? fmtUnit(v, u) : v])))
+        .concat(!liq || S.two ? [] : S.elements.filter(e => e.t === 'radiator' && e._n && !e._off).map(e => [elLabel(orig(e)) + ', heat given off', fmtW(e._Qh || 0)]))
+        .concat(!liq || S.two ? [] : S.elements.filter((e, i, l) => e.t === 'lpart' && e._n && l.filter(x => x.t === 'lpart').length > 1).map(e => [elLabel(orig(e)) + ', flow', fmtLmin(Math.abs(e._Q || 0))]))
         .concat(S.two ? [] : S.elements.filter(e => e.t === 'source' && e._n && netFlow(S, e) > 0 && (liq || gaugeUnit())).map(e => [elLabel(orig(e)) + ', supplied flow', liq ? fmtLmin(netFlow(S, e)) : gasFlow(VAC.slmOf(netFlow(S, e), S.ctx))])),
       pumps: S.elements.filter(e => TYPES[e.t].pump && TYPES[e.t].n === 2 && e._n && !e._off).map(e => [elLabel(orig(e)), fp(pN(e, 0)), fp(pN(e, 1)), VAC.phase.massFlow(S) ? VAC.fmtG(e._m || 0) : liq ? fmtLmin(e._Q || 0) : gaugeUnit() ? gasFlow(VAC.slmOf(e._Q || 0, S.ctx)) : fmtQ(e._Q || 0)]),
       warns: S.elements.filter(e => warnOf(e)).map(e => [elLabel(orig(e)), warnOf(e), remedies(warnOf(e))]),

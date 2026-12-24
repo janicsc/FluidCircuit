@@ -6,7 +6,7 @@
 import { SPECS, P, TYPES, cvalve, needle, opening, orifice, pipe, share, valve } from './elements.ts';
 import { openEnds } from './ends.ts';
 import { flowCurve } from './curves.ts';
-import { clamp, fix, fmtBar, fmtNum, fmtSlm, fmtT, fmtW, timerText } from './format.ts';
+import { clamp, fix, fmtBar, fmtBarG, fmtNum, fmtSlm, fmtT, fmtW, timerText } from './format.ts';
 import { expm, solveAll } from './linear.ts';
 import { GASES, METER_C, fricF, kvQ, regimeOf, slmOf } from './gas-flow.ts';
 import { SUBSTANCES, psat, tsat } from './substances.ts';
@@ -345,6 +345,7 @@ export function liquidThermal(sim: SimState, dt: number) {
       else if (q > 1e-5 && x < 0.5) w.push(`${fmtNum(q)} l/min is far below the ${fmtNum(e.qdp!)} l/min of the datasheet; the part gets hotter in reality`);
     }
     if (e.t === 'lpart' && e.P > 0 && !(Math.abs(e._Q || 0) > 1e-7)) w.push('no flow through this part, so it keeps heating up');
+    if (e.t === 'accu' && (nodes[e._n[0]].p + 1.01325) * 1000 > 4 * e.ppre) w.push(`the gas is compressed to less than a quarter: choose a higher precharge (now ${fmtBarG(e.ppre / 1000 - 1.01325)}), a bladder may be damaged`);
     const cw = e.t === 'lpump' && curveWarn(e, nodes[e._n[1]].p - nodes[e._n[0]].p, fl.rho);
     if (cw) w.push(cw);
     if (e.t === 'lpump' && e.on && e.kind !== 'positive' && nodes[e._n[0]].p - nodes[e._n[1]].p > 0.02) w.push('the pressure before the pump alone drives more than its max. flow: the pump slows the flow instead of raising the pressure');

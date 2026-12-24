@@ -53,7 +53,7 @@ const airT = (e: El, c: { Tamb: number }) => (e.Tm == null ? c.Tamb : e.Tm);
 TYPES.radiator = {
   only: 'liquid',
   name: 'Radiator / heat exchanger', n: 2,
-  params: [P('UA', 'Heat transfer U·A', 'W/K', 50, { hint: 'From the datasheet: cooling power divided by the temperature difference between liquid and air. Example: 1500 W at 30 K → 50 W/K.' }),
+  params: [P('UA', 'Heat transfer U·A', 'W/K', 50, { hint: 'From the datasheet: cooling power divided by the temperature difference between liquid and air. Example: 1500 W at 30 K → 50 W/K. A thermal resistance can be typed too, e.g. “0.02 K/W”.' }),
     P('Tm', 'Air / water temperature', '°C', null, { type: 'optnum', hint: 'Empty: the temperature of the surroundings.' }),
     P('dmm', 'Tube inner diameter', 'mm', 10), P('lm', 'Tube length', 'm', 4), P('K', 'Extra loss coefficient K', '', 5)],
   desc: 'Gives heat to air or to the water of another circuit at constant temperature: radiator with or without a fan, plate heat exchanger, chiller. The liquid leaves with T = T_air + (T_in − T_air)·exp(−U·A/(ṁ·c_p)). A warmer medium heats the liquid. Pressure drop as a tube.',

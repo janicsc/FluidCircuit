@@ -7,6 +7,7 @@ import { GASES, colebrook, flowRegime, fricF, gFU, gasTube, isoQ, knudsenC, kvQ,
 import './control.ts';
 import './fan.ts';
 import { holdingForce } from './vacuum-handling.ts';
+import { fillShare } from './accumulator.ts';
 import { pistonForce, position } from './cylinder.ts';
 import { expm, solveLinear } from './linear.ts';
 import { lineFlows } from './line-flow.ts';
@@ -24,7 +25,7 @@ const VAC = {
   // parts and parameters
   TYPES, P, GAUGES, MATERIALS, SOLIDS, SPECS, opening, CURVES, readCurve, parseCurve, curveText, curveS, flowCurve, parseBends, bendK, bendsOf, liqKv,
   // connection points, 3/2 valve
-  postsOf, leadsOf, middle, shares, PATHS, portFlows, position, pistonForce, holdingForce,
+  postsOf, leadsOf, middle, shares, PATHS, portFlows, position, pistonForce, holdingForce, fillShare,
   // simulation
   Sim, DOMAINS, modelOf, lineFlows, solveLinear, expm, liquidThermal, phase, phCount,
   simOf, runCycle, steadyState, CycleRun, cycleFromNames, sensorOf, switchable, targetOf,

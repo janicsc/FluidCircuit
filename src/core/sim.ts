@@ -8,7 +8,7 @@ import { DOMAINS, buildNet, evalFlows, pressureMap } from './network.ts';
 import * as phase from './phase.ts';
 import { SUBSTANCES, canPhase, circuitPhase, gasAt, liquidAt, migrateEl, offReason, psat } from './substances.ts';
 import { PATHS } from './three-way.ts';
-import type { CircuitPhase, Ctx, CustomLiquid, Domain, DomainSettings, El, Group, Liquid, Net, NodeState, SimState, TwoPort } from './types.ts';
+import type { CircuitPhase, Ctx, CustomLiquid, Domain, DomainSettings, El, Group, Liquid, Net, NodeState, SimState, PartType } from './types.ts';
 
 // a gas that is colder than its boiling point at the local pressure would condense (or freeze)
 function gasStateCheck(sim: SimState) {
@@ -23,7 +23,7 @@ function gasStateCheck(sim: SimState) {
   }
 }
 
-const noStore = (e: El, two: boolean) => (two && (TYPES[e.t] as TwoPort).store ? 'not calculated while the substance can evaporate or condense' : '');
+const noStore = (e: El, two: boolean) => (two && TYPES[e.t].store ? 'not calculated while the substance can evaporate or condense' : '');
 
 // parameters and state by name
 const rec = (x: object) => x as Record<string, unknown>;
@@ -124,7 +124,7 @@ export class Sim implements SimState {
     if (this.two) phase.check(this); else if (this.domain === 'liquid') { liquidThermal(this, dt); if (dt > 0) this.startBoiling(); } else gasStateCheck(this);
     for (const e of this.elements) if (e._parts) { const [a, b] = e._parts; e._Q = a._Q; e._Q2 = b._Q; e.warn = e._parts.map(x => x.warn).find(Boolean) || ''; }
     const x = openEnds(this);
-    for (const e of this.elements) if (TYPES[e.t].pump || e.t === 'lflow' || e.t === 'cyl' || e.t === 'ejector') { // on top of the warnings of the pump itself
+    for (const e of this.elements) if (TYPES[e.t].pump || e.t === 'lflow' || e.t === 'cyl' || e.t === 'ejector' || e.t === 'accu') { // on top of the warnings of the pump itself
       if (e._ends && e.warn === e._ends) e.warn = '';
       e._ends = pumpEnds(e, this, x);
       if (e._ends) e.warn = e._ends;
@@ -216,8 +216,8 @@ export class Sim implements SimState {
   // Adaptive: halve the step where Newton does not converge (valve switching, choking)
   solveAdaptive(p0: number[], dt: number, depth: number): number[] {
     const r = this.solve(p0, dt);
-    const ctx = Object.assign(this.ctx, { dt, p0 }), moved = this.parts.filter(e => !e._off && e._n[0] !== e._n[1] && (TYPES[e.t] as TwoPort).store);
-    const each = (f: (T: TwoPort, e: El, pa: number, pb: number) => unknown) => moved.some(e => f(TYPES[e.t] as TwoPort, e, r.p[e._n[0]], r.p[e._n[1]]));
+    const ctx = Object.assign(this.ctx, { dt, p0 }), moved = this.parts.filter(e => !e._off && e._n[0] !== e._n[1] && TYPES[e.t].store);
+    const each = (f: (T: PartType, e: El, pa: number, pb: number) => unknown) => moved.some(e => f(TYPES[e.t], e, r.p[e._n[0]], r.p[e._n[1]]));
     if (depth >= 10 || (r.conv && !each((T, e, pa, pb) => T.coarse!(e, pa, pb, ctx)))) { each((T, e, pa, pb) => T.commit!(e, pa, pb, ctx)); return r.p; }
     const pm = this.solveAdaptive(p0, dt / 2, depth + 1);
     return this.solveAdaptive(pm, dt / 2, depth + 1);
