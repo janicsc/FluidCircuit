@@ -49,7 +49,7 @@ export function simOf(doc: Doc) {
 export const switchable = (e: El) => { const T = TYPES[e.t]; return !!(T && T.toggle && e.sw !== false); };
 
 export class CycleRun {
-  sim: SimState & Pick<Sim, 'startTimer' | 'rebuild'>; cycle: Cycle | null | undefined; steps: CycleStep[];
+  sim: SimState & Pick<Sim, 'startTimer' | 'rebuild' | 'reset'>; cycle: Cycle | null | undefined; steps: CycleStep[];
   /** measured steps */ res: { name: string; start: number; dur: number; fail?: string; /** value of its sensor when it was given up */ at?: { v: number; unit: string } }[];
   /** present step, -1 before the start */ i: number;
   done: boolean; failed?: string;
@@ -57,6 +57,16 @@ export class CycleRun {
   t0 = 0; tUse = 0; tStart = 0; prevT = 0; prevV: number | null = null;
   constructor(sim: CycleRun['sim'], cycle?: Cycle | null) { this.sim = sim; this.cycle = cycle; this.steps = (cycle && cycle.steps) || []; this.res = []; this.i = -1; this.done = !this.steps.length; }
   byId(id: number) { return this.sim.elements.find(e => e.id === id); }
+  /** Back to the start of the circuit, with the valves and pumps of the cycle as they stand before its first step, whatever was
+   * clicked or run before. Otherwise the starting pressures would belong to another position of the valves. */
+  reset() {
+    const sets = this.steps.flatMap(s => s.set || []);
+    for (const id of new Set(sets.map(a => a.id))) {
+      const e = this.byId(id), on = sets.filter(a => a.id === id).map(a => !!a.on);
+      if (e && switchable(e)) e[TYPES[e.t].toggle!] = !on[0] && (on.at(-1)! || !on.includes(true)); // off; on if the cycle first switches it off, unless it is off again at the end (then the first step only makes sure)
+    }
+    this.sim.reset();
+  }
   start() {
     this.res = []; this.i = -1; this.done = false; this.t0 = this.tUse = this.sim.t; this.used = 0; this.sim.taken = 0;
     this.sim.startTimer();
@@ -116,8 +126,9 @@ export function runCycle(doc: Doc, opts: CycleOpts = {}) {
 function runOnce(doc: Doc, opts: CycleOpts) {
   const sim = simOf(doc);
   const dt = opts.dt || (sim.domain === 'liquid' ? 0.1 : 0.02);
-  if (opts.settle) for (let t = 0; t < opts.settle; t += dt * 5) sim.step(dt * 5);
   const run = new CycleRun(sim, doc.cycle);
+  run.reset();
+  if (opts.settle) for (let t = 0; t < opts.settle; t += dt * 5) sim.step(dt * 5);
   run.start();
   const tEnd = sim.t + (doc.cycle!.steps || []).reduce((a, s) => a + (s.until && s.until.kind === 'time' ? s.until.s || 0 : s.max || 3600), 0) + 1;
   let n = 0;

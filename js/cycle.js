@@ -27,9 +27,9 @@ VAC.cycle = function (app) {
   const swWord = (e, on) => (e && VAC.isValve(e) ? (on ? 'open' : 'closed') : on ? 'on' : 'off');
   function startCycle() {
     if (!sim.cycle || !sim.cycle.steps || !sim.cycle.steps.length) { openCycle(); return; }
-    record(); sim.reset(); clearScope();
+    record(); clearScope();
     crun = new VAC.CycleRun(sim, sim.cycle);
-    crun.start(); crun.ends = []; app.recorded = stateNow(); sampleScope(true);
+    crun.reset(); crun.start(); crun.ends = []; app.recorded = stateNow(); sampleScope(true);
     setRunning(true); renderCycle();
   }
   // values of the scope at the end of a step, e.g. the pressures before and after the waiting time of a leak test
@@ -91,7 +91,7 @@ VAC.cycle = function (app) {
               : `<select class="u-el">${opt(sens, u.id)}</select><select class="u-op"><option value="<" ${u.op === '<' ? 'selected' : ''}>≤ (falls to)</option><option value=">" ${u.op === '>' ? 'selected' : ''}>≥ (rises to)</option></select><input type="text" inputmode="decimal" class="u-v" value="${esc(shown(u.v, se && sensorUnit(se)) ?? '')}" aria-label="Value"> ${esc(se ? shownUnit(sensorUnit(se)) : '')}`}
             </div>${u.kind === 'time' ? '' : `<div class="until">give up after <input type="text" inputmode="decimal" class="u-max" value="${esc(st.max || 600)}" aria-label="Timeout seconds"> s</div>`}</div>`;
       }).join('');
-      dlg.innerHTML = `<form method="dialog"><h3>Cycle</h3><p class="desc">Each step switches valves/pumps, then waits for a time or for a sensor (pressure, temperature, flow, cylinder position) to reach a value. “Run cycle” resets the circuit and measures every step – also used by “Compare variants”.</p>
+      dlg.innerHTML = `<form method="dialog"><h3>Cycle</h3><p class="desc">Each step switches valves/pumps, then waits for a time or for a sensor (pressure, temperature, flow, cylinder position) to reach a value. “Run cycle” resets the circuit, puts these valves/pumps in their position before the first step and measures every step – also used by “Compare variants”.</p>
         <div class="steps">${body || '<p class="desc">No steps yet.</p>'}</div>
         <button type="button" data-a="add">+ Add step</button>
         <menu><button type="button" data-a="cancel">Cancel</button><button type="button" data-a="save" class="primary">Save</button></menu></form>`;
