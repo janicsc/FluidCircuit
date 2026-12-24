@@ -3366,7 +3366,7 @@
       applyState(o);
       return true;
     } catch (err) { // the example that is shown instead will be saved in its place, so it is kept as a project
-      console.error(err);
+      console.error(String(err), err);
       sim.elements = [];
       if (!o || !o.doc) return false;
       const name = `Circuit that could not be opened (${new Date().toLocaleString()})`;
@@ -3445,7 +3445,7 @@
   function failed(err) {
     setRunning(false);
     if (String(err) === lastError) return; // the same one with every picture
-    lastError = String(err); console.error(err);
+    lastError = String(err); console.error(String(err), err);
     toast(`Paused, because the calculation failed (${err.message}). Your circuit is kept. Undo the last change or press Run to go on.`, undoStack.length ? ['Undo', undo] : undefined);
   }
   function frame(now) {

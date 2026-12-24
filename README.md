@@ -133,7 +133,9 @@ Based on Leybold, *Fundamentals of Vacuum Technology*:
   with the nominal value alone, pump-down times come out 20–30 % short.
 - Choked tube flow: the exit pressure is solved directly from the pipe equation (Newton).
 - Solver: nodal analysis, backward Euler with Newton iterations and dense LU –
-  stable across 13 decades of pressure at any simulation speed.
+  stable across 13 decades of pressure. The solver chooses the length of its steps itself: a chamber changes by about
+  2 % per step, a piston moves by at most 2 % of its stroke. Results therefore do not depend on the simulation speed;
+  on slow computers the clock runs slower. A step without a solution is reported as a warning at the part.
 
 Pipes with a liquid can rise or fall: the weight ρ·g·h of the column is added to the friction. It is not counted while
 a substance evaporates. The other parts are level.
