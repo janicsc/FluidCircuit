@@ -27,6 +27,14 @@ const part = (s, t) => s.elements.find(e => e.t === t);
   run(s, 2, 0.05);
   ok(c._x === 0.3 && near(c._out, 0.3 * A(40) * 60000 / 10, 0.03), `… full stroke in ${c._out.toFixed(2)} s`);
 }
+// ---- A load that runs ahead of the pump: the pressure stays above zero absolute, the cavity is filled again
+{
+  const s = drive('oil46', [src(0, 8, PATM), E('lpump', 0, 8, 0, 0, { kind: 'positive', Qset: 3, prelief: 200 })], { dbore: 40, drod: 25, stroke: 300, load: 7000, fric: 200, mass: 100, start: 100 }), c = part(s, 'cyl');
+  let low = 0, warned = false, tIn = null;
+  for (let i = 0; i < 600; i++) { s.step(0.01); low = Math.min(low, s.nodeP(c, 1)); warned = warned || /cavity/.test(c.warn); if (tIn == null && c._x === 0) tIn = s.t; }
+  ok(low < -0.9 && low > -PATM / 1000 && warned && tIn < 2, `cylinder pulled by its load: at least ${low.toFixed(3)} bar(g), retracted after ${tIn && tIn.toFixed(2)} s, with a warning`);
+  ok(s.nodeP(c, 1) > 100 && !/cavity/.test(c.warn), '… afterwards the pump fills the cavity and the pressure rises');
+}
 // ---- Accumulator: p·Vⁿ of the gas is kept, the liquid that went in comes out again
 for (const [gasn, n] of [['slow', 1], ['fast', 1.4]]) {
   const s = sim('oil46', [src(0, 8, PATM), E('lpump', 0, 8, 0, 0, { kind: 'positive', Qset: 6, prelief: 300 }), E('accu', 0, 0, 0, -3, { V: 1, ppre: 60000 + PATM, gasn }), E('needle', 0, 0, 8, 0, { amax: 1, open: 0 }), src(8, 0, PATM)]);

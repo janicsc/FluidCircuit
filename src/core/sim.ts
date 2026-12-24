@@ -1,5 +1,5 @@
 /* Simulation of a circuit: implicit nodal solver (backward Euler + Newton, dense LU), timers, state of the substance. */
-import { clamp, fmtNum, fmtP } from './format.ts';
+import { PATM, clamp, fmtNum, fmtP } from './format.ts';
 import { TYPES } from './elements.ts';
 import { openEnds, pumpEnds } from './ends.ts';
 import { solveLinear } from './linear.ts';
@@ -23,6 +23,10 @@ function gasStateCheck(sim: SimState) {
   }
 }
 
+// lowest pressure of a liquid in a circuit with a cylinder, bar gauge: a little above the vapour pressure; the volume of the cavity
+// is CAVITY · (floor − p), so it has to be filled again before the pressure rises
+const CAVITY = 200; // l/bar
+const cavityFloor = (sim: Sim) => (sim.domain === 'liquid' && sim.parts.some(e => e.t === 'cyl' && !e._off) ? (sim.fluid.pv || 0) + 0.01 - PATM / 1000 : -Infinity);
 const noStore = (e: El, two: boolean) => (two && TYPES[e.t].store ? 'not calculated while the substance can evaporate or condense' : '');
 
 // parameters and state by name
@@ -35,6 +39,7 @@ export class Sim implements SimState {
   /** … because a liquid reached its boiling point */ boiled = false;
   /** a liquid is at its boiling point, set by liquidThermal */ boils = false;
   elements: El[] = []; parts: El[] = []; net!: Net; t = 0; /** start of the cycle timer */ tEvent = 0;
+  floor = -Infinity;
   /** temperature of the liquid properties: mean of the circuit */ propT = 20;
   /** net flow into the nodes and its derivatives by the pressures */ F!: Float64Array; J!: Float64Array[];
   _sub?: string; _fl?: { sub: string; T: number; c: CustomLiquid; f: Liquid };
@@ -160,7 +165,9 @@ export class Sim implements SimState {
     const nodes = this.net.nodes, n = nodes.length, ctx = Object.assign(this.ctx, { dt, p0 }), pos = this.dom.positive;
     const p = p0.slice(), Ft = new Float64Array(n);
     // residual of the backward-Euler node balance (throughput units)
-    const resid = (q: ArrayLike<number>, F: Float64Array) => { let r = 0; for (let i = 0; i < n; i++) if (nodes[i].fixed == null) { const x = F[i] - nodes[i].V / dt * (q[i] - p0[i]); r += x * x; } return r; };
+    // what a node holds: compliance of the lines; where a cylinder is pulled faster than liquid flows in, a cavity at the floor pressure
+    const lo = this.floor = cavityFloor(this), held = (i: number, q: number) => nodes[i].V * q + (q < lo ? CAVITY * (q - lo) : 0);
+    const resid = (q: ArrayLike<number>, F: Float64Array) => { let r = 0; for (let i = 0; i < n; i++) if (nodes[i].fixed == null) { const x = F[i] - (held(i, q[i]) - held(i, p0[i])) / dt; r += x * x; } return r; };
     let conv = false, worst = Infinity;
     for (let it = 0; it < 12 && !conv; it++) {
       evalFlows(this.parts, p, ctx, this.F, this.J);
@@ -169,9 +176,9 @@ export class Sim implements SimState {
       const b = new Float64Array(n);
       for (let i = 0; i < n; i++) {
         if (nodes[i].fixed != null) { A[i].fill(0); A[i][i] = 1; b[i] = 0; continue; }
-        const c = nodes[i].V / dt;
+        const c = (nodes[i].V + (p[i] < lo ? CAVITY : 0)) / dt;
         A[i][i] += c;
-        b[i] = this.F[i] - c * (p[i] - p0[i]);
+        b[i] = this.F[i] - (held(i, p[i]) - held(i, p0[i])) / dt;
       }
       const d = solveLinear(A, b);
       conv = true; worst = 0;

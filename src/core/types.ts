@@ -148,6 +148,7 @@ export interface Group { els: El[]; ix: number[]; h: number; hard: number; stuck
 
 /** The parts of Sim (sim.ts) that the models use */
 export interface SimState {
+  /** lowest pressure of the liquid, bar gauge, see cavityFloor() */ floor?: number;
   sub: string; elements: El[]; /** calculated parts: elements, with a 3/2 valve as its two paths */ parts: El[]; net: Net; t: number; Tamb: number; propT: number;
   domain: Domain; two: boolean; boiled: boolean; boils: boolean;
   readonly ctx: Ctx; readonly fluid: Liquid;

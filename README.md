@@ -193,6 +193,7 @@ up to its max. fore-vacuum pressure; above it the speed falls in a straight line
   exactly over a time step, so closed circuits keep the energy balance as well.
   Or from the datasheet: thermal resistance to the coolant inlet, Rth = 1/(ε·ṁ·cp), and pressure drop at one flow of water.
 - Hydraulic motor: Δp = 2π·T/V + friction (2 bar at 1500 rpm), n = Q/V, each with the root of the overall efficiency; no inertia.
+- Cylinder pulled by its load faster than liquid flows in: the pressure stays a little above the vapour pressure, a cavity forms and is filled again.
 - Accumulator, expansion vessel: p·Vⁿ of the precharged gas is constant, n = 1 (slow) or 1.4 (fast); empty below the precharge pressure.
 - Radiator / heat exchanger: ε-NTU against air or water of constant temperature with one U·A value.
 - The liquid itself stores no heat: a closed circuit warms up as fast as its parts do. Boiling is only reported there.

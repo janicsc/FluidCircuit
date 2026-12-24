@@ -659,7 +659,8 @@
     ],
     desc: "Backing pump (rotary vane, scroll, screw, diaphragm). Q = S·(p_in − p_out/K₀) with K₀ = 1013 mbar/p_ult, so the speed falls off near the ultimate pressure. With a speed curve (points from the datasheet) S follows the curve instead of the constant value – dry pumps reach their nominal speed only between about 1 and 10 mbar. Inlet → outlet in drawing direction.",
     flow(e, pin, pout) {
-      return e.on ? pumpQ(e.curve ? curveS(e, pin) : e.S, PATM / e.pult, 1e-10, pin, pout) : 1e-9 * (pin - pout);
+      const push = clamp((2.5 * PATM - pout) / PATM, 0, 1);
+      return e.on ? push * pumpQ(e.curve ? curveS(e, pin) : e.S, PATM / e.pult, 1e-10, pin, pout) + (push < 1 ? 1e-9 * (pin - pout) : 0) : 1e-9 * (pin - pout);
     },
     label(e) {
       curveS(e, 1);
@@ -1071,6 +1072,7 @@
     if (!T.pump || T.n !== 2 || T.only === "phase" || !e.on || e._off) return "";
     if (x.alone(e._n[1])) return sim.domain === "gas" ? "the outlet is not connected" : "not connected at the outlet";
     if (x.alone(e._n[0])) return "not connected at the inlet";
+    if (e.t === "rotary" && sim.net.nodes[e._n[1]].p > 1500) return "a vacuum pump cannot blow against more than about 1.5 bar abs.; for compressed air use a “Gas supply” with the pressure of the compressor";
     return sim.domain === "liquid" && (!sim.two || sim.boiled) && x.free(e) ? "no tank or supply in this circuit, so its pressure is not defined" : "";
   }
 
@@ -1695,6 +1697,7 @@
         else if (q > 1e-5 && x < 0.5) w.push(`${fmtNum(q)} l/min is far below the ${fmtNum(e.qdp)} l/min of the datasheet; the part gets hotter in reality`);
       }
       if (e.t === "lpart" && e.P > 0 && !(Math.abs(e._Q || 0) > 1e-7)) w.push("no flow through this part, so it keeps heating up");
+      if (e.t === "cyl" && sim.floor != null && e._n.some((i, k) => (!k || e.act !== "single") && nodes[i].p < sim.floor)) w.push("the load moves the piston faster than liquid flows in, so a cavity forms: throttle the outflow with a speed controller or use a larger pump");
       if (e.t === "accu" && (nodes[e._n[0]].p + 1.01325) * 1e3 > 4 * e.ppre) w.push(`the gas is compressed to less than a quarter: choose a higher precharge (now ${fmtBarG(e.ppre / 1e3 - 1.01325)}), a bladder may be damaged`);
       const cw = e.t === "lpump" && curveWarn(e, nodes[e._n[1]].p - nodes[e._n[0]].p, fl.rho);
       if (cw) w.push(cw);
@@ -3362,6 +3365,8 @@
       e.warn = p < pc ? "" : solid ? "below the triple point temperature – the substance would freeze here; this is not calculated" : `would condense here: ${fmtP(p * 1e3)} is above the vapour pressure ${fmtP(pc * 1e3)} at ${fmtNum(T)} °C; phase change is not calculated`;
     }
   }
+  var CAVITY = 200;
+  var cavityFloor = (sim) => sim.domain === "liquid" && sim.parts.some((e) => e.t === "cyl" && !e._off) ? (sim.fluid.pv || 0) + 0.01 - PATM / 1e3 : -Infinity;
   var noStore = (e, two2) => two2 && TYPES[e.t].store ? "not calculated while the substance can evaporate or condense" : "";
   var rec = (x) => x;
   var Sim = class {
@@ -3384,6 +3389,7 @@
     t = 0;
     /** start of the cycle timer */
     tEvent = 0;
+    floor = -Infinity;
     /** temperature of the liquid properties: mean of the circuit */
     propT = 20;
     /** net flow into the nodes and its derivatives by the pressures */
@@ -3563,10 +3569,11 @@
     solve(p0, dt) {
       const nodes = this.net.nodes, n = nodes.length, ctx = Object.assign(this.ctx, { dt, p0 }), pos = this.dom.positive;
       const p = p0.slice(), Ft = new Float64Array(n);
+      const lo = this.floor = cavityFloor(this), held = (i, q) => nodes[i].V * q + (q < lo ? CAVITY * (q - lo) : 0);
       const resid = (q, F) => {
         let r = 0;
         for (let i = 0; i < n; i++) if (nodes[i].fixed == null) {
-          const x = F[i] - nodes[i].V / dt * (q[i] - p0[i]);
+          const x = F[i] - (held(i, q[i]) - held(i, p0[i])) / dt;
           r += x * x;
         }
         return r;
@@ -3588,9 +3595,9 @@
             b[i] = 0;
             continue;
           }
-          const c = nodes[i].V / dt;
+          const c = (nodes[i].V + (p[i] < lo ? CAVITY : 0)) / dt;
           A[i][i] += c;
-          b[i] = this.F[i] - c * (p[i] - p0[i]);
+          b[i] = this.F[i] - (held(i, p[i]) - held(i, p0[i])) / dt;
         }
         const d = solveLinear(A, b);
         conv = true;

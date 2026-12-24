@@ -33,5 +33,6 @@ export function pumpEnds(e: El, sim: SimState, x: ReturnType<typeof openEnds>): 
   if (!T.pump || T.n !== 2 || T.only === 'phase' || !e.on || e._off) return '';
   if (x.alone(e._n[1])) return sim.domain === 'gas' ? 'the outlet is not connected' : 'not connected at the outlet';
   if (x.alone(e._n[0])) return 'not connected at the inlet';
+  if (e.t === 'rotary' && sim.net.nodes[e._n[1]].p > 1500) return 'a vacuum pump cannot blow against more than about 1.5 bar abs.; for compressed air use a “Gas supply” with the pressure of the compressor';
   return sim.domain === 'liquid' && (!sim.two || sim.boiled) && x.free(e) ? 'no tank or supply in this circuit, so its pressure is not defined' : '';
 }
