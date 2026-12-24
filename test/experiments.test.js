@@ -95,5 +95,103 @@ const E = (id, t, x1, y1, x2, y2, p) => Object.assign({ id, t, x1, y1, x2, y2 },
   });
 }
 
+// 5 Smooth pipe, measured friction factors: McKeon et al., J. Fluid Mech. 511 (2004) 41 (Oregon and Princeton facilities, error 1–4 %).
+//   Only Re above 3200: below, the flow in these very quiet facilities stays laminar longer than in real tubing (see docs/VALIDATION.md).
+{
+  const DATA = [[3264, 0.0426], [3980, 0.03995], [4835, 0.03797], [5959, 0.0361], [10900, 0.03088], [18990, 0.0267], [31310, 0.02364], [73970, 0.01929], [145600, 0.01666],
+    [467800, 0.01365], [1024000, 0.01183], [2352000, 0.01028], [10310000, 0.00825], [35540000, 0.00708]];
+  for (const [Re, f] of DATA) rel(`Smooth pipe, friction factor at Re ${Re}`, V.fricF(Re, 0), f, Re > 2e7 ? 5 : 3);
+}
+
+// 6 Heat transfer to water in smooth tubes: Meyer et al., Int. Commun. Heat Mass Transfer 105 (2019) 84, eq. 31 and 32, a fit to 1180
+//   measured points (95 % of them within ±10 %). The simulator uses Gnielinski (VDI): above the fit when turbulent, far below at Re 2300 … 7000.
+{
+  const fit = (Re, Pr, dL) => 0.018 * Re ** -0.25 * (Re - 500) ** 1.07 * Pr ** 0.42 * (1 + dL ** (2 / 3)), dL = 1 / 400;
+  for (const Pr of [4, 6.5]) {
+    for (const Re of [1e4, 2e4, 5e4, 1e5, 2e5]) { const r = V.nuTube(Re, Pr, dL) / fit(Re, Pr, dL); is(`Heat transfer at Re ${Re}, Pr ${Pr}: ${r.toFixed(2)} × the measured fit (1.0 … 1.2)`, r > 1 && r < 1.2); }
+    for (const Re of [3000, 4000, 5000]) { const r = V.nuTube(Re, Pr, dL) / fit(Re, Pr, dL); is(`Heat transfer at Re ${Re}, Pr ${Pr}: ${r.toFixed(2)} × the measured fit, on the safe side`, r > 0.4 && r < 0.9); }
+  }
+}
+
+// 7 Vacuum ejectors: evacuation times of 1 l from the product family datasheets "Inline Ejectors VR" and "Basic Ejectors SEG" (Schmalz).
+//   Each ejector is entered with three values of the same datasheet: air consumption, suction flow without vacuum, highest vacuum.
+{
+  const VAC_LEVELS = [300, 400, 500, 600, 700, 800]; // mbar below the atmosphere
+  const EJ = { 'VR 07': [14, 90, 21, [1.41, 2.17, 3.17, 4.77, 7.79, 15.65]], 'VR 09': [24, 89, 36, [0.81, 1.25, 1.83, 2.75, 4.45, 8.62]],
+    'SEG 10 HS': [34, 85, 49, [0.59, 0.96, 1.42, 2.03, 3.3, 7.36]], 'SEG 15 HS': [69, 85, 102, [0.31, 0.48, 0.72, 1.12, 1.7, 3.6]],
+    'SEG 20 HS': [124, 85, 186, [0.16, 0.24, 0.35, 0.5, 1.08, 1.65]], 'SEG 30 HS': [240, 85, 392, [0.06, 0.1, 0.15, 0.21, 0.42, 0.8]] };
+  for (const [name, [qs, vac, cons, meas]] of Object.entries(EJ)) {
+    const sim = new Sim('air'), ej = E(1, 'ejector', 0, 0, 64, 0, { pnom: 6013, qs, vac, cons }), v = V.postsOf(ej)[2], ch = E(2, 'chamber', v.x, v.y, v.x, v.y + 32, { V: 1, A: 0, p0: 1013 });
+    sim.elements = [E(3, 'source', 0, 0, 0, -32, { p: 6013 }), ej, E(4, 'source', 64, 0, 96, 0, { p: 1013 }), ch];
+    sim.reset();
+    const t = [];
+    while (t.length < 6 && sim.t < 30) { sim.step(5e-4); while (t.length < 6 && 1013 - sim.nodeP(ch) >= VAC_LEVELS[t.length]) t.push(sim.t); }
+    const r = t.map((x, i) => x / meas[i]), txt = r.map((x, i) => `${VAC_LEVELS[i]}: ${x.toFixed(2)}`).join(', ');
+    // the largest one is faster in the datasheet; close to the highest vacuum all of them take longer than calculated
+    const [lo, hi] = name === 'SEG 30 HS' ? [1.1, 1.6] : [0.75, 1.15];
+    is(`Ejector ${name}, time calculated/datasheet at mbar vacuum ${txt}`, r.length === 6 && r.slice(0, 4).every(x => x > lo && x < hi) && r[5] > 0.45 && r[5] < 0.75);
+  }
+}
+
+// 8 Pneumatic cylinder ⌀45/15 × 450 mm with a meter-out speed control valve (C = 13.2 l/min/bar) and a 5/2 valve (490 l/min/bar), b = 0.3, 4 bar abs:
+//   measured cycle time 2.62 s, Int. J. Fluid Power 4 (2003) No. 3, 47, fig. 3. The return stroke is quick there, so only extending is throttled.
+//   Friction and moving mass are not stated: 5 % of the force and 2 kg assumed.
+{
+  const cyl = E(1, 'cyl', 288, 0, 480, 0, { dbore: 45, drod: 15, stroke: 450, load: 0, fric: 24, mass: 2 });
+  const valve = E(2, 'valve4', 0, 0, 128, 0, { on: false, tsw: 0.02, spec: 'iso', C: 490 / 60, b: 0.3 }), rod = V.postsOf(valve)[2];
+  const sim = new Sim('air'); sim.Tamb = 19;
+  sim.elements = [cyl, valve, E(3, 'source', 0, 0, 0, -48, { p: 4000 }), E(4, 'source', V.postsOf(valve)[3].x, V.postsOf(valve)[3].y, -48, V.postsOf(valve)[3].y, { p: 980 }), E(5, 'wire', 128, 0, 288, 0),
+    E(6, 'wire', rod.x, rod.y, 128, 320), E(7, 'cvalve', 128, 320, 480, 320, { spec: 'iso', C: 13.2 / 60, b: 0.3 }), E(8, 'wire', 480, 320, 480, 0),
+    E(9, 'wire', 128, 320, 128, 416), E(10, 'check', 128, 416, 480, 416, { spec: 'iso', C: 20, b: 0.3, pcr: 20 }), E(11, 'wire', 480, 416, 480, 320)];
+  sim.reset();
+  while (sim.t < 10) sim.step(0.05);
+  const t0 = sim.t;
+  valve.on = true; sim.rebuild(); while (V.position(cyl) < 0.45 - 1e-9 && sim.t < t0 + 20) sim.step(0.002);
+  const out = sim.t - t0;
+  valve.on = false; sim.rebuild(); while (V.position(cyl) > 1e-9 && sim.t < t0 + 20) sim.step(0.002);
+  rel(`Cylinder ⌀45 × 450 mm, cycle time [s] (out ${out.toFixed(2)} s)`, sim.t - t0, 2.62, 18);
+}
+
+// 9 Orbital hydraulic motors BMP 100 (96.2 cm³) and BMP 200 (194.5 cm³), performance tables of the Anfield catalogue (2023), 30–60 l/min, 80–175 bar.
+//   Torque and flow are given; pressure drop and speed are compared, with one efficiency of 70 % for the whole table.
+{
+  const p = [80, 100, 125, 140, 160, 175];
+  const T = { 96.2: { 30: '103/298 125/290 160/280 177/268 203/255 225/231', 45: '95/451 118/443 155/433 174/419 200/402 220/383', 60: '91/601 114/589 149/580 167/570 194/558 213/540' },
+    194.5: { 30: '200/147 245/145 315/142 350/139 398/131 417/120', 45: '190/224 230/221 294/218 340/215 383/210 410/198', 60: '164/300 212/297 270/294 325/291 356/286 395/272' } };
+  for (const disp of Object.keys(T)) {
+    const dn = [], dp = [];
+    for (const Q of Object.keys(T[disp])) T[disp][Q].split(' ').forEach((c, i) => {
+      const [torq, n] = c.split('/').map(Number), sim = new Sim('oil32'), m = E(1, 'hmotor', 0, 0, 64, 0, { disp: +disp, torq, eta: 70 });
+      sim.elements = [m, E(2, 'lpump', 0, 64, 0, 0, { kind: 'positive', Qset: +Q, prelief: 400 }), E(3, 'source', 0, 64, 0, 96, { p: 1013 }), E(4, 'source', 64, 0, 96, 0, { p: 1013 })];
+      sim.reset(); for (let k = 0; k < 20; k++) sim.step(0.05);
+      dn.push(V.speed(m) / n * 100 - 100); dp.push((sim.nodeP(m, 0) - sim.nodeP(m, 1)) / p[i] * 100 - 100);
+    });
+    const span = a => `${Math.min(...a).toFixed(0)} … ${Math.max(...a).toFixed(0)} %`;
+    is(`Hydraulic motor ${disp} cm³, 18 points: speed ${span(dn)}, pressure drop ${span(dp)}`, [...dn, ...dp].every(x => Math.abs(x) < 22));
+  }
+}
+
+// 10 Accumulators: volume between two pressures from the sizing charts of a bladder accumulator catalogue (EPOLL, sections 3.12 and 3.13); bar gauge
+for (const [V0, p2, p1, p0, gasn, ref] of [[15, 8.5, 3.8, 3.5, 'slow', 6.7], [1.5, 190, 100, 90, 'slow', 0.615], [15, 8.5, 3.8, 3.5, 'fast', 5.3], [1.5, 190, 100, 90, 'fast', 0.49]]) {
+  const e = { V: V0, ppre: p0 * 1000 + 1013, gasn };
+  rel(`Accumulator ${V0} l, ${p1} … ${p2} bar, ${gasn} [l]`, V0 * (V.fillShare(e, p2) - V.fillShare(e, p1)), ref, 6);
+}
+
+// 11 Curves drawn through the ends of the datasheet curve. Fans (ebm-papst, measured to ISO 5801): highest pressure from the last point given,
+//   flow compared at the points between. Pump (Pedrollo CP 200, ISO 9906 3B): largest flow from the last point given, head compared between.
+{
+  const ctx = { gas: V.GASES.air };
+  for (const [name, pts, tol] of [['K2E190, 50 Hz', [[540, 0], [445, 100], [305, 180], [180, 240]], 5], ['K2E190, 60 Hz', [[590, 0], [470, 120], [295, 220], [170, 300]], 16], ['K3G560, 1700 rpm', [[19300, 0], [15415, 500], [11525, 900], [8255, 1150]], 3]]) {
+    const Vmax = pts[0][0], last = pts[3], pmax = last[1] / (1 - (last[0] / Vmax) ** 2);
+    for (const [q, dp] of pts.slice(1, 3)) rel(`Fan ${name} at ${dp} Pa [m³/h]`, V.TYPES.fan.flow({ t: 'fan', on: true, Vmax, pmax }, 1013, 1013 + dp / 100, ctx) / 1013 * 3.6, q, tol);
+  }
+  const H0 = 45, Qmax = 270 / Math.sqrt(1 - 18 / H0);
+  for (const [q, H] of [[40, 43], [90, 40.2], [120, 38], [160, 34.5], [200, 29.8], [230, 25.5], [250, 22]]) {
+    const pump = { t: 'lpump', on: true, kind: 'centrifugal', H0, Qmax, curve: '' }, fluid = { rho: 998, mu: 1e-3 }, flow = h => V.TYPES.lpump.flow(pump, 0, 998 * 9.81 * h / 1e5, { fluid }) * 60;
+    let lo = 0, hi = H0; for (let i = 0; i < 50; i++) { const m = (lo + hi) / 2; if (flow(m) > q) lo = m; else hi = m; }
+    rel(`Centrifugal pump CP 200, head at ${q} l/min [m]`, lo, H, 5);
+  }
+}
+
 console.log(fail ? `${fail} experiment comparison(s) out of tolerance` : 'all experiments reproduced within tolerance');
 process.exit(fail ? 1 : 0);

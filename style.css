@@ -234,6 +234,9 @@ dialog menu{display:flex;justify-content:flex-end;gap:8px;padding:0;margin:14px 
 dialog textarea{width:100%;height:220px;background:var(--plate);color:var(--ink);border:1px solid var(--line);border-radius:var(--r);font:13px var(--num)}
 #ln-t{height:84px;overflow-wrap:anywhere}
 dialog .help p,dialog .help li,dialog .desc{max-width:72ch}
+.acc{border-collapse:collapse;width:100%;margin:10px 0}
+.acc :is(th,td){text-align:left;vertical-align:top;padding:4px 12px 4px 0;border-bottom:1px solid color-mix(in srgb,currentColor 25%,transparent)}
+.acc :is(th,td):last-child{padding-right:0}
 dialog .part{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin:0 0 8px;font-size:14px}
 dialog .part span{flex:1 1 100%}
 dialog .part button{font-size:14px;padding:4px 10px;min-height:30px}

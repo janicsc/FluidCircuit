@@ -140,6 +140,7 @@ a substance evaporates. The other parts are level.
 
 Not covered: adiabatic cooling during fast pump-down, water hammer, heat conduction between parts.
 
+How far results are off is summed up in the program under Help › How accurate is it?
 Pump curves are generic – enter datasheet values. Validation against reference
 tools and published cases: see `docs/VALIDATION.md`.
 

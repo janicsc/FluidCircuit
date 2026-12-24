@@ -64,7 +64,8 @@ export function kvFlow(pa: number, pb: number, Kv: number, fl: Hyd) {
 // chapter G1 (Gnielinski): laminar incl. thermal + hydrodynamic entrance,
 // turbulent Gnielinski (Re − 1000 form, the lower/conservative variant) with
 // entrance factor 1 + (d/L)^⅔ for Re ≥ 10⁴, linear in γ between Re 2300 and 10⁴. The property correction (Pr/Pr_w)^0.11 is omitted (≥ 1 when
-// the coolant is heated, so omitting it is conservative).
+// the coolant is heated, so omitting it is conservative). Compared with a fit to 1180 measured points
+// (Meyer et al. 2019) the turbulent values are 7–20 % high and those at Re 3000–5000 20–50 % low, see docs/VALIDATION.md.
 function nuLam(Re: number, Pr: number, dL: number) {
   const x = Re * Pr * dL, n2 = 1.615 * Math.cbrt(x), n3 = (2 / (1 + 22 * Pr)) ** (1 / 6) * Math.sqrt(x);
   return Math.cbrt(3.66 ** 3 + 0.7 ** 3 + (n2 - 0.7) ** 3 + n3 ** 3);

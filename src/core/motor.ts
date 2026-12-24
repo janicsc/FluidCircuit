@@ -16,7 +16,7 @@ export const speed = (e: El) => (e._Q || 0) * part(e) / perRev(e) * 60;
 export const motor: TwoPort = {
   only: 'liquid', name: 'Hydraulic motor', n: 2,
   params: [P('disp', 'Displacement per revolution', 'cm³', 16), P('torq', 'Load torque', 'Nm', 10, { hint: 'Torque that the driven machine needs, in either direction of rotation. The motor only turns once the pressure drop is high enough for it.' }),
-    P('eta', 'Overall efficiency', '%', 85, { hint: 'Usual: gear motor 75–85 %, piston motor 85–92 %.' })],
+    P('eta', 'Overall efficiency', '%', 85, { hint: 'Usual: gear motor 75–85 %, piston motor 85–92 %, slow orbital motor about 70 %.' })],
   desc: 'Gear, vane or piston motor. The torque of the load sets the pressure drop (Δp = 2π·T ÷ displacement), the flow sets the speed (flow ÷ displacement), each with its losses. It turns in both directions. Starting and the inertia of the machine are not calculated.',
   flow(e, pa, pb) {
     const d = pa - pb, x = Math.abs(d) - loadDp(e), slope = perRev(e) * 25 / part(e) / SOFT; // l/s per bar

@@ -2852,7 +2852,7 @@
       P("vac", "Highest vacuum", "%", 85, { hint: "85 % means 0.86 bar below the atmosphere. Then nothing more is drawn in." }),
       P("mirror", "Vacuum port on the other side", "", false, { type: "bool" })
     ],
-    desc: "Vacuum generator without moving parts: compressed air flows from P through a nozzle to the exhaust R and draws in air at V, for example from suction cups. The suction flow falls evenly from its full value to zero at the highest vacuum. Without compressed air, V is open to the exhaust and the vacuum is lost; a check valve at V holds it. Connect an atmosphere to R.",
+    desc: "Vacuum generator without moving parts: compressed air flows from P through a nozzle to the exhaust R and draws in air at V, for example from suction cups. The suction flow falls evenly from its full value to zero at the highest vacuum. Without compressed air, V is open to the exhaust and the vacuum is lost; a check valve at V holds it. Connect an atmosphere to R. Compared with datasheets, times to 0.3 … 0.6 bar vacuum are mostly within 20 %; the last part towards the highest vacuum takes up to twice as long as calculated.",
     split(e) {
       const l = postsOf(e);
       e._parts = PATHS.ejector.map(([i, j], k) => ({ t: "ejector", id: e.id, x1: l[i].x, y1: l[i].y, x2: l[j].x, y2: l[j].y, pnom: e.pnom, cons: e.cons, qs: e.qs, vac: e.vac, suck: k === 1, _off: e._off, warn: "" }));
@@ -2932,7 +2932,7 @@
     params: [
       P("disp", "Displacement per revolution", "cm³", 16),
       P("torq", "Load torque", "Nm", 10, { hint: "Torque that the driven machine needs, in either direction of rotation. The motor only turns once the pressure drop is high enough for it." }),
-      P("eta", "Overall efficiency", "%", 85, { hint: "Usual: gear motor 75–85 %, piston motor 85–92 %." })
+      P("eta", "Overall efficiency", "%", 85, { hint: "Usual: gear motor 75–85 %, piston motor 85–92 %, slow orbital motor about 70 %." })
     ],
     desc: "Gear, vane or piston motor. The torque of the load sets the pressure drop (Δp = 2π·T ÷ displacement), the flow sets the speed (flow ÷ displacement), each with its losses. It turns in both directions. Starting and the inertia of the machine are not calculated.",
     flow(e, pa, pb) {
