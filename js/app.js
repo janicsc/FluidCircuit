@@ -219,7 +219,7 @@
     if (ny < -0.01 || (Math.abs(ny) < 0.01 && nx < 0)) { nx = -nx; ny = -ny; }
     return { dx, dy, L, ux, uy, nx, ny, mx: (e.x1 + e.x2) / 2, my: (e.y1 + e.y2) / 2 };
   }
-  const typeName = e => (VAC.isValve(e) ? (e.sw === false ? 'Fitting' : 'Valve') : e.t === 'lpump' ? (e.kind === 'positive' ? 'Gear pump' : 'Centrifugal pump') : e.t === 'source' && e.p != null ? (Math.abs(e.p - VAC.PATM) < 1 ? (isLiq() ? 'Return / open tank' : 'Atmosphere') : isLiq() ? 'Supply' : 'Gas supply') : TYPES[e.t].name);
+  const typeName = e => (VAC.isValve(e) ? (e.sw === false ? 'Fitting' : 'Valve') : e.t === 'lpump' ? (e.kind === 'positive' ? 'Gear pump' : 'Centrifugal pump') : e.t === 'source' && e.p != null ? (Math.abs(e.p - VAC.PATM) < 1 ? (isLiq() ? 'Return / open tank' : 'Atmosphere') : isLiq() ? 'Supply' : 'Gas supply') : e.t === 'gauge' && e.kind !== 'mano' ? 'Vacuum gauge' : TYPES[e.t].name);
   const elName = e => e.name || typeName(e);
   const pOf = (e, i = 0) => (sim.net && e._n ? sim.net.nodes[e._n[i]].p : (isLiq() ? 0 : 1013));
   const labelOf = e => TYPES[e.t].label(e, isLiq());
@@ -1777,11 +1777,12 @@
     view.oy = top + (Hf - (y1 - y0) * view.s) / 2 - y0 * view.s;
   }
 
+  let timerByReset = false; // timers run since Reset, for circuits without a valve; the first switching starts them again
   function toggle(e) {
     const k = TYPES[e.t].toggle;
     if (!k) return;
     snapshot();
-    if (!sim.timerRunning()) sim.startTimer();
+    if (!sim.timerRunning() || timerByReset) { sim.startTimer(); timerByReset = false; }
     if (e.t === 'needle') e.open = e.open > 0 ? 0 : 10; else e[k] = !e[k];
     changed(); resume();
   }
@@ -2418,7 +2419,7 @@
   // side panel
   function setRunning(r) { running = r; cyclePause = false; $('#b-run').textContent = r ? 'Stop' : 'Run'; $('#b-run').classList.toggle('primary', r); }
   $('#b-run').addEventListener('click', () => setRunning(!running));
-  $('#b-reset').addEventListener('click', () => { sim.reset(); clearScope(); resume(); });
+  $('#b-reset').addEventListener('click', () => { sim.reset(); sim.startTimer(); timerByReset = true; clearScope(); resume(); });
   const speedEl = $('#speed');
   function showSpeed() {
     const s = 10 ** speedExp;
@@ -2845,6 +2846,8 @@
       warns: S.elements.filter(e => warnOf(e)).map(e => [elLabel(orig(e)), warnOf(e), remedies(warnOf(e))]),
     };
   }
+  // the steady state leaves out the heat stored in the liquid, so its time would be too short for cooled parts
+  const warmsUp = r => r.sim.domain === 'liquid' && r.sim.elements.some(e => e.t === 'lpart' && !e._off);
   function openSteady(outgasT) {
     const refocus = !!outgasT;
     outgasT = outgasT || 3600;
@@ -2859,7 +2862,7 @@
       const pumps = t.pumps.map(([a, b, c, d]) => `<tr><td>${esc(a)}</td><td>${esc(b)} → ${esc(c)}</td><td>${esc(d)}</td></tr>`).join('');
       const warns = t.warns.map(([a, b, rem]) => `<li>${esc(a)}: ${esc(b)}${rem.map(x => ' → ' + esc(x)).join('')}</li>`).join('');
       dlg.querySelector('form').innerHTML = `<h3>Steady state</h3>
-        <p class="desc">${r.settled ? 'The circuit settles after about ' + esc(fmtTime(r.t)) + ' with the valves and pumps as they are switched now.' : '⚠ Not settled after ' + esc(fmtTime(r.t)) + ' – values are those at that time.'} Calculated separately; the live simulation is not changed.</p>
+        <p class="desc">${r.settled && warmsUp(r) ? 'Final state with the valves and pumps as they are switched now. How long it takes to warm up shows the running simulation.' : r.settled ? 'The circuit settles after about ' + esc(fmtTime(r.t)) + ' with the valves and pumps as they are switched now.' : '⚠ Not settled after ' + esc(fmtTime(r.t)) + ' – values are those at that time.'} Calculated separately; the live simulation is not changed.</p>
         ${og ? `<label class="lab ogl" for="ss-og">Wall outgassing as after <select id="ss-og">${[1, 10, 100].map(h => `<option value="${h * 3600}" ${h * 3600 === outgasT ? 'selected' : ''}>${h} h of pumping</option>`).join('')}</select></label>` : ''}
         ${sens ? `<h4>Sensors</h4><div class="vt"><table class="rt"><tr><th>Sensor</th><th>Value</th></tr>${sens}</table></div>` : '<p class="desc">No gauges or sensors in the circuit.</p>'}
         ${pumps ? `<h4>Pump operating points</h4><div class="vt"><table class="rt"><tr><th>Pump</th><th>Inlet → outlet</th><th>${liq ? 'Flow' : 'Throughput'}</th></tr>${pumps}</table></div>` : ''}
@@ -3163,7 +3166,7 @@
     if (ss) {
       const t = steadyTables(ss);
       R.h3('Steady state');
-      R.para((ss.settled ? 'Settles after about ' + fmtTime(ss.t) : '(!) Not settled after ' + fmtTime(ss.t) + ' – values at that time') + ', with the valves and pumps switched as in the circuit above.', { size: 8.5, color: '#5b6573' });
+      R.para((ss.settled && warmsUp(ss) ? 'Final state, reached once everything has warmed up' : ss.settled ? 'Settles after about ' + fmtTime(ss.t) : '(!) Not settled after ' + fmtTime(ss.t) + ' – values at that time') + ', with the valves and pumps switched as in the circuit above.', { size: 8.5, color: '#5b6573' });
       if (t.sens.length) R.table([{ label: 'Sensor', w: 0.6 }, { label: 'Value', w: 0.4, align: 'right' }], t.sens);
       if (t.pumps.length) R.table([{ label: 'Pump', w: 0.4 }, { label: 'Inlet', w: 0.2, align: 'right' }, { label: 'Outlet', w: 0.2, align: 'right' }, { label: liq ? 'Flow' : 'Throughput', w: 0.2, align: 'right' }], t.pumps);
       if (t.warns.length) { R.h3('Design warnings'); for (const [a, b, rem] of t.warns) R.para(`(!) ${a}: ${b}${rem.length ? ' → ' + rem.join('; ') : ''}`, { color: '#b3261e' }); }

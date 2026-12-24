@@ -1169,6 +1169,14 @@ const KV = {
     await menuItem(p, 'Options', 'Automatic');
     await menuItem(p, 'Examples', 'Vacuum chamber'); await p.waitForTimeout(300);
     ok(/mbar/.test(await info('chamber')) && await p.textContent('#legend .unit') === 'mbar', 'vacuum circuits stay in mbar absolute');
+    // a timer without any valve starts with Reset; the time of a warm-up is not guessed
+    await menuItem(p, 'Examples', 'Vacuum chamber'); await p.waitForTimeout(200);
+    await p.evaluate(() => { const g = vacsim.sim.elements.find(e => e.t === 'gauge'); g.target = 1; });
+    await p.click('#b-reset');
+    ok(await p.evaluate(() => vacsim.sim.elements.find(e => e.t === 'gauge').pStart > 1), 'Reset starts the timer of a gauge');
+    await menuItem(p, 'Examples', 'Closed cooling loop'); await p.click('#c-ss'); await p.waitForSelector('#dlg h4', { timeout: 20000 });
+    ok(/Final state/.test(await p.textContent('#dlg')) && !/settles after/.test(await p.textContent('#dlg')), 'steady state with cooled parts names no settling time');
+    await p.keyboard.press('Escape');
     // units as engineers type them
     await menuItem(p, 'Examples', 'Compressed air'); await p.waitForTimeout(300);
     const typed = async (t, k, v) => {
