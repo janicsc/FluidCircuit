@@ -28,6 +28,8 @@ async function fresh(browser, ctxOpts) {
   await p.goto(URL);
   await p.evaluate(() => { localStorage.clear(); localStorage.setItem('vacsim.tour', '1'); });
   await p.reload();
+  await p.click('#menus .menu > button:text-is("Examples")'); await p.click('#menus .items button:has-text("Vacuum chamber")'); // most checks use this circuit
+  await p.reload(); // saved when the page closes, restored like any own circuit
   await p.waitForTimeout(400);
   return p;
 }

@@ -21,6 +21,8 @@ async function fresh(browser, ctxOpts = {}, keepTour = false) {
   if (!keepTour) { // a new context is a first visit already; a reload could come after the tour was offered
     await p.evaluate(() => { localStorage.clear(); localStorage.setItem('vacsim.tour', '1'); });
     await p.reload();
+    await p.click('#menus .menu > button:text-is("Examples")'); await p.click('#menus .items button:has-text("Vacuum chamber")'); // most checks use this circuit
+    await p.reload(); // saved when the page closes, restored like any own circuit
   }
   await p.waitForTimeout(500);
   return p;
@@ -77,6 +79,7 @@ const KV = {
     await p.waitForTimeout(900);
     ok(await p.isHidden('#tour'), 'no forced tour on the first visit (Shneiderman 7: user in control)');
     ok(await p.isVisible('#toast-a') && (await p.textContent('#toast-a')) === 'Take the tour', 'the first visit offers the tour in a message');
+    ok(await p.evaluate(() => vacsim.sim.elements.some(e => e.t === 'cyl')), 'the first visit starts with the pneumatic cylinder');
     await p.click('#toast-a');
     ok(await p.isVisible('#tour-card'), 'the tour opens when asked for');
     ok(await p.isDisabled('#tour-back'), 'tour: Back disabled on step 1');
