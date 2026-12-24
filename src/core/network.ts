@@ -72,6 +72,8 @@ export function pressureMap(net: Net) {
 
 // ---- Solver (backward Euler + Newton, dense LU) -------------------------
 export const modelOf = (T: PartType, ctx: Ctx): PartType | TwoPortModel => (ctx.fluid && T.n === 2 && T.liq) || T;
+// step of the numerical derivative; for liquids finer than the range around Δp = 0 in which valves are linear (1e-6 bar)
+const fdStep = (p: number, ctx: Ctx) => (ctx.fluid ? Math.abs(p) * 1e-10 + 1e-7 : Math.abs(p) * 1e-7 + ctx.hAbs);
 export function evalFlows(elements: El[], p: ArrayLike<number>, ctx: Ctx, F: Float64Array, J: Float64Array[] | null) {
   const n = p.length;
   F.fill(0);
@@ -85,7 +87,7 @@ export function evalFlows(elements: El[], p: ArrayLike<number>, ctx: Ctx, F: Flo
       const pa = p[a], pb = p[b], Q = type.store(e, pa, pb, ctx);
       F[a] -= Q[0]; F[b] += Q[1];
       if (J) {
-        const ha = Math.abs(pa) * 1e-7 + ctx.hAbs, hb = Math.abs(pb) * 1e-7 + ctx.hAbs, A = type.store(e, pa + ha, pb, ctx), B = type.store(e, pa, pb + hb, ctx);
+        const ha = fdStep(pa, ctx), hb = fdStep(pb, ctx), A = type.store(e, pa + ha, pb, ctx), B = type.store(e, pa, pb + hb, ctx);
         J[a][a] -= (A[0] - Q[0]) / ha; J[a][b] -= (B[0] - Q[0]) / hb; J[b][a] += (A[1] - Q[1]) / ha; J[b][b] += (B[1] - Q[1]) / hb;
       }
     } else if (type.n === 2) {
@@ -99,7 +101,7 @@ export function evalFlows(elements: El[], p: ArrayLike<number>, ctx: Ctx, F: Flo
       e._Q = Q;
       F[a] -= Q; F[b] += Q;
       if (J) {
-        const ha = Math.abs(pa) * 1e-7 + ctx.hAbs, hb = Math.abs(pb) * 1e-7 + ctx.hAbs;
+        const ha = fdStep(pa, ctx), hb = fdStep(pb, ctx);
         const dA = (T.flow(e, pa + ha, pb, ctx) - Q) / ha;
         const dB = (T.flow(e, pa, pb + hb, ctx) - Q) / hb;
         J[a][a] -= dA; J[a][b] -= dB; J[b][a] += dA; J[b][b] += dB;
@@ -108,7 +110,7 @@ export function evalFlows(elements: El[], p: ArrayLike<number>, ctx: Ctx, F: Flo
       if (e._off) { e._Q = 0; continue; }
       const a = e._n[0], pa = p[a], Q = ctx.dt ? type.store(e, pa, 0, ctx)[0] : e._Q || 0;
       F[a] -= Q;
-      if (J && ctx.dt) { const h = Math.abs(pa) * 1e-7 + ctx.hAbs; J[a][a] -= (type.store(e, pa + h, 0, ctx)[0] - Q) / h; }
+      if (J && ctx.dt) { const h = fdStep(pa, ctx); J[a][a] -= (type.store(e, pa + h, 0, ctx)[0] - Q) / h; }
     } else {
       if (!type.flow) continue;
       if (e._off) { e._Q = 0; continue; }
@@ -116,7 +118,7 @@ export function evalFlows(elements: El[], p: ArrayLike<number>, ctx: Ctx, F: Flo
       const Q = type.flow(e, pa, ctx);
       e._Q = Q;
       F[a] -= Q;
-      if (J) { const h = Math.abs(pa) * 1e-7 + ctx.hAbs; J[a][a] -= (type.flow(e, pa + h, ctx) - Q) / h; }
+      if (J) { const h = fdStep(pa, ctx); J[a][a] -= (type.flow(e, pa + h, ctx) - Q) / h; }
     }
   }
 }

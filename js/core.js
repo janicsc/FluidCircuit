@@ -1061,6 +1061,10 @@
     if (e.t === "cyl" && !e._off && x.alone(e._n[0])) return "the piston end is not connected";
     if (e.t === "cyl" && !e._off && e.act !== "single" && x.alone(e._n[1])) return "the rod end is not connected, so nothing can flow out of it there";
     if (e.t === "accu" && !e._off && x.alone(e._n[0])) return "not connected";
+    if (e.t === "valve4" && !e._off && e._n.length > 3) {
+      if (x.alone(e._n[3], 2)) return `port R is not connected: put ${sim.domain === "gas" ? "an atmosphere" : "a return"} there, otherwise the cylinder cannot move`;
+      if (x.alone(e._n[0], 2)) return "port P is not connected: the supply belongs there";
+    }
     if (e.t === "ejector" && !e._off && x.alone(e._n[1], 2)) return "the exhaust R is not connected: put an atmosphere there";
     if (e.t === "ejector" && !e._off && x.alone(e._n[0])) return "no compressed air at P";
     if (e.t === "lflow" && !e._off && (x.alone(e._n[0]) || x.alone(e._n[1]))) return "one end is not connected – a flow meter belongs in the line, not beside it";
@@ -3210,6 +3214,7 @@
     return m;
   }
   var modelOf = (T, ctx) => ctx.fluid && T.n === 2 && T.liq || T;
+  var fdStep = (p, ctx) => ctx.fluid ? Math.abs(p) * 1e-10 + 1e-7 : Math.abs(p) * 1e-7 + ctx.hAbs;
   function evalFlows(elements, p, ctx, F, J) {
     const n = p.length;
     F.fill(0);
@@ -3231,7 +3236,7 @@
         F[a] -= Q[0];
         F[b] += Q[1];
         if (J) {
-          const ha = Math.abs(pa) * 1e-7 + ctx.hAbs, hb = Math.abs(pb) * 1e-7 + ctx.hAbs, A = type.store(e, pa + ha, pb, ctx), B = type.store(e, pa, pb + hb, ctx);
+          const ha = fdStep(pa, ctx), hb = fdStep(pb, ctx), A = type.store(e, pa + ha, pb, ctx), B = type.store(e, pa, pb + hb, ctx);
           J[a][a] -= (A[0] - Q[0]) / ha;
           J[a][b] -= (B[0] - Q[0]) / hb;
           J[b][a] += (A[1] - Q[1]) / ha;
@@ -3255,7 +3260,7 @@
         F[a] -= Q;
         F[b] += Q;
         if (J) {
-          const ha = Math.abs(pa) * 1e-7 + ctx.hAbs, hb = Math.abs(pb) * 1e-7 + ctx.hAbs;
+          const ha = fdStep(pa, ctx), hb = fdStep(pb, ctx);
           const dA = (T.flow(e, pa + ha, pb, ctx) - Q) / ha;
           const dB = (T.flow(e, pa, pb + hb, ctx) - Q) / hb;
           J[a][a] -= dA;
@@ -3271,7 +3276,7 @@
         const a = e._n[0], pa = p[a], Q = ctx.dt ? type.store(e, pa, 0, ctx)[0] : e._Q || 0;
         F[a] -= Q;
         if (J && ctx.dt) {
-          const h = Math.abs(pa) * 1e-7 + ctx.hAbs;
+          const h = fdStep(pa, ctx);
           J[a][a] -= (type.store(e, pa + h, 0, ctx)[0] - Q) / h;
         }
       } else {
@@ -3285,7 +3290,7 @@
         e._Q = Q;
         F[a] -= Q;
         if (J) {
-          const h = Math.abs(pa) * 1e-7 + ctx.hAbs;
+          const h = fdStep(pa, ctx);
           J[a][a] -= (type.flow(e, pa + h, ctx) - Q) / h;
         }
       }
@@ -3463,7 +3468,7 @@
         e.warn = e._parts.map((x2) => x2.warn).find(Boolean) || "";
       }
       const x = openEnds(this);
-      for (const e of this.elements) if (TYPES[e.t].pump || e.t === "lflow" || e.t === "cyl" || e.t === "ejector" || e.t === "accu") {
+      for (const e of this.elements) if (TYPES[e.t].pump || e.t === "lflow" || e.t === "cyl" || e.t === "ejector" || e.t === "accu" || e.t === "valve4") {
         if (e._ends && e.warn === e._ends) e.warn = "";
         e._ends = pumpEnds(e, this, x);
         if (e._ends) e.warn = e._ends;

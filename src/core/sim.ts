@@ -124,7 +124,7 @@ export class Sim implements SimState {
     if (this.two) phase.check(this); else if (this.domain === 'liquid') { liquidThermal(this, dt); if (dt > 0) this.startBoiling(); } else gasStateCheck(this);
     for (const e of this.elements) if (e._parts) { const [a, b] = e._parts; e._Q = a._Q; e._Q2 = b._Q; e.warn = e._parts.map(x => x.warn).find(Boolean) || ''; }
     const x = openEnds(this);
-    for (const e of this.elements) if (TYPES[e.t].pump || e.t === 'lflow' || e.t === 'cyl' || e.t === 'ejector' || e.t === 'accu') { // on top of the warnings of the pump itself
+    for (const e of this.elements) if (TYPES[e.t].pump || e.t === 'lflow' || e.t === 'cyl' || e.t === 'ejector' || e.t === 'accu' || e.t === 'valve4') { // on top of the warnings of the pump itself
       if (e._ends && e.warn === e._ends) e.warn = '';
       e._ends = pumpEnds(e, this, x);
       if (e._ends) e.warn = e._ends;

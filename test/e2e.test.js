@@ -1138,6 +1138,11 @@ const KV = {
     ok(await p.isVisible('#i_Rth') && !await p.isVisible('#i_dch') && await p.inputValue('#i_Rth') === '0.02', 'cooled part: values of the datasheet instead of the channel');
     await p.click('#c-ss'); await p.waitForFunction(() => /heat given off/.test(document.querySelector('#dlg').textContent), null, { timeout: 10000 }).catch(() => {});
     ok(/Radiator, heat given off\s*(800|799) W/.test(await p.textContent('#dlg')), 'steady state lists the heat of the radiator'); await p.keyboard.press('Escape');
+    // Compare variants: a design value first, a note if a value changes nothing, ventilation in m³/h
+    await menuItem(p, 'Examples', 'Cabinet ventilation'); await p.waitForTimeout(400); await p.click('#c-cmp');
+    ok(await p.$eval('#v-el', s => s.selectedOptions[0].textContent) === 'Filter mat' && !/p duct/.test(await p.textContent('#v-el')), 'Compare variants starts with a part that is designed, gauges are not offered');
+    await p.selectOption('#v-el', { label: 'Cabinet' }); await p.click('#v-run'); await p.waitForSelector('#v-none', { timeout: 15000 }).catch(() => {});
+    ok(/makes no difference.*A volume only decides/.test(await p.textContent('#v-out')) && /Flow \[m³\/h\]/.test(await p.textContent('#v-out')), 'Compare variants says when a value changes nothing'); await p.keyboard.press('Escape');
     // compressed air in bar above the atmosphere
     await menuItem(p, 'Examples', 'Compressed air'); await p.waitForTimeout(400);
     ok(/bar\(g\)/.test(await info('regulator')) && await p.inputValue('#i_pset') === '5' && await p.textContent('#legend .unit') === 'bar(g)', 'compressed air: pressures and fields in bar(g)');
