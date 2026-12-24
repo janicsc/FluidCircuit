@@ -1166,6 +1166,14 @@ const KV = {
     await menuItem(p, 'Options', 'Automatic');
     await menuItem(p, 'Examples', 'Vacuum chamber'); await p.waitForTimeout(300);
     ok(/mbar/.test(await info('chamber')) && await p.textContent('#legend .unit') === 'mbar', 'vacuum circuits stay in mbar absolute');
+    // units as engineers type them
+    await menuItem(p, 'Examples', 'Compressed air'); await p.waitForTimeout(300);
+    const typed = async (t, k, v) => {
+      await p.evaluate(t => vacsim.select(vacsim.sim.elements.find(x => x.t === t)), t); await p.waitForTimeout(150);
+      await p.fill('#i_' + k, v); await p.press('#i_' + k, 'Tab'); return p.inputValue('#i_' + k);
+    };
+    const got = []; for (const v of ['1/4"', '1 1/2 in', 'DN25', '1 cm']) got.push(await typed('pipe', 'dmm', v));
+    ok(got.join() === '6.35,38.1,25,10', 'pipe diameter in inches, as DN and in cm: ' + got.join());
     ok(!p.errs.length, 'no console errors (parts and hints) ' + p.errs.join(' | '));
     await p.context().close();
   }
