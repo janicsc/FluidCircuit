@@ -3,6 +3,7 @@
  * Units in the network: pressure bar (gauge), flow l/s (shown as l/min),
  * temperature °C, power W.
  */
+import { setWarn, type Warning, type WarningLike } from './warnings.ts';
 import { SPECS, P, TYPES, cvalve, needle, opening, orifice, pipe, share, valve } from './elements.ts';
 import { openEnds } from './ends.ts';
 import { flowCurve } from './curves.ts';
@@ -173,9 +174,9 @@ const PUMPS = { centrifugal: { name: 'Centrifugal (head curve)' }, positive: { n
 // Curves are measured with water. A centrifugal pump reaches the same head with every liquid, so its pressure grows with the density
 const curveRho = (e: El, fl: { rho: number }) => (e.kind === 'positive' ? 1 : fl.rho / 1000);
 /** Warning when the pump works above the last point entered (rise in bar, density in kg/m³) */
-export function curveWarn(e: El, rise: number, rho: number) {
+export function curveWarn(e: El, rise: number, rho: number): Warning | null {
   const c = e.on ? flowCurve(e) : null;
-  return c && c.last[1] > 0 && rise / curveRho(e, { rho }) > c.last[0] * 1.001 ? 'pressure above the last point of the pump curve – flow estimated' : '';
+  return c && c.last[1] > 0 && rise / curveRho(e, { rho }) > c.last[0] * 1.001 ? { text: 'pressure above the last point of the pump curve – flow estimated', fix: 'Add points at higher pressure from the datasheet, or reduce the resistance of the circuit.' } : null;
 }
 TYPES.lpump = {
   only: 'liquid',
@@ -343,29 +344,28 @@ export function liquidThermal(sim: SimState, dt: number) {
   sim.boils = !!u.sat && nodes.some((x, i) => x.conn && x.T < u.d.Tc && bara(i) < pvAt(i) * (1 - 1e-9) && els.some(e => e._n && !e._off && e.t !== 'wire' && !free(e) && !ends.loop(e) && e._n.includes(i)));
   for (const e of els) {
     if (e.t === 'wire' || e._off || !e._n) continue;
-    const w: string[] = [], bi = free(e) ? null : e._n.find(i => bara(i) < pvAt(i));
+    const w: WarningLike[] = [], bi = free(e) ? null : e._n.find(i => bara(i) < pvAt(i));
     if (bi != null) {
       const pv = pvAt(bi), T = nodes[bi].T, tb = u.sat ? tsat(sim.sub, bara(bi)) : NaN;
-      w.push(!isFinite(pv) ? `above the critical temperature (${fmtNum(u.d!.Tc)} °C) there is no liquid – not calculated`
-        : `would boil here: pressure ${fmtBar(Math.max(bara(bi), 0))} abs is below the vapour pressure ${fmtBar(pv)} abs at ${fmtT(T)}${isFinite(tb) ? ` (boils at ${fmtT(tb)})` : ''}; ${ends.loop(e) ? 'evaporation is not calculated in a closed loop' : 'no evaporation is calculated for this substance or state setting'}`);
-    } else if (e.t === 'lpump' && e.on && !free(e) && (bara(e._n[0]) - pvAt(e._n[0])) * 1e5 / (fl.rho * 9.81) < 2) w.push('NPSH available < 2 m – cavitation risk');
-    if (e.t === 'lpump' && e.on && e.kind !== 'positive' && !free(e) && (e._Q || 0) < -1e-5) w.push('liquid flows back through the running pump: the pressure behind it is higher than the pump can reach');
-    if (e.t === 'pipe' && Math.abs(e.dz || 0) > e.lm * 1.0001) w.push(`the pipe is shorter (${fmtNum(e.lm)} m) than its difference in height (${fmtNum(Math.abs(e.dz!))} m)`);
+      w.push(!isFinite(pv) ? { text: `above the critical temperature (${fmtNum(u.d!.Tc)} °C) there is no liquid – not calculated`, state: 'limit' }
+        : { state: 'boils', fix: 'Raise the pressure (supply/return), reduce losses upstream of this point, or keep the liquid colder.', text: `would boil here: pressure ${fmtBar(Math.max(bara(bi), 0))} abs is below the vapour pressure ${fmtBar(pv)} abs at ${fmtT(T)}${isFinite(tb) ? ` (boils at ${fmtT(tb)})` : ''}; ${ends.loop(e) ? 'evaporation is not calculated in a closed loop' : 'no evaporation is calculated for this substance or state setting'}` });
+    } else if (e.t === 'lpump' && e.on && !free(e) && (bara(e._n[0]) - pvAt(e._n[0])) * 1e5 / (fl.rho * 9.81) < 2) w.push({ text: 'NPSH available < 2 m – cavitation risk', fix: 'Place the pump lower or closer to the tank, use a wider / shorter suction line, or raise the suction pressure.' });
+    if (e.t === 'lpump' && e.on && e.kind !== 'positive' && !free(e) && (e._Q || 0) < -1e-5) w.push({ text: 'liquid flows back through the running pump: the pressure behind it is higher than the pump can reach', fix: 'Choose a pump with a larger shut-off head (height in metres plus friction), and put a check valve behind it.' });
+    if (e.t === 'pipe' && Math.abs(e.dz || 0) > e.lm * 1.0001) w.push({ text: `the pipe is shorter (${fmtNum(e.lm)} m) than its difference in height (${fmtNum(Math.abs(e.dz!))} m)`, fix: 'Enter the length along the pipe; it is at least the difference in height.' });
     if (e.t === 'lpart' && sheet(e)) {
       const q = Math.abs(e._Q || 0) * 60, x = q / e.qdp!;
       if (x > 2) w.push(`${fmtNum(q)} l/min is far above the ${fmtNum(e.qdp!)} l/min of the datasheet, so the values are only a guess`);
       else if (q > 1e-5 && x < 0.5) w.push(`${fmtNum(q)} l/min is far below the ${fmtNum(e.qdp!)} l/min of the datasheet; the part gets hotter in reality`);
     }
-    if (e.t === 'lpart' && e.P > 0 && !(Math.abs(e._Q || 0) > 1e-7)) w.push('no flow through this part, so it keeps heating up');
+    if (e.t === 'lpart' && e.P > 0 && !(Math.abs(e._Q || 0) > 1e-7)) w.push({ text: 'no flow through this part, so it keeps heating up', fix: 'Open the valves and switch the pump on. Both ends must lead on: from a supply or pump, and back to a return, tank or the pump.' });
     if (e.t === 'cyl' && sim.floor != null && e._n.some((i, k) => (!k || e.act !== 'single') && nodes[i].p < sim.floor!)) w.push('the load moves the piston faster than liquid flows in, so a cavity forms: throttle the outflow with a speed controller or use a larger pump');
     if (e.t === 'accu' && (nodes[e._n[0]].p + 1.01325) * 1000 > 4 * e.ppre) w.push(`the gas is compressed to less than a quarter: choose a higher precharge (now ${fmtBarG(e.ppre / 1000 - 1.01325)}), a bladder may be damaged`);
-    const cw = e.t === 'lpump' && curveWarn(e, nodes[e._n[1]].p - nodes[e._n[0]].p, fl.rho);
-    if (cw) w.push(cw);
-    if (e.t === 'lpump' && e.on && e.kind !== 'positive' && nodes[e._n[0]].p - nodes[e._n[1]].p > 0.02) w.push('the pressure before the pump alone drives more than its max. flow: the pump slows the flow instead of raising the pressure');
-    if (u.sat && e._n.some(i => nodes[i].T < u.d.Tt)) w.push(`below the freezing point (${fmtNum(u.d.Tt)} °C) – solid state is not calculated`);
+    w.push(e.t === 'lpump' && curveWarn(e, nodes[e._n[1]].p - nodes[e._n[0]].p, fl.rho));
+    if (e.t === 'lpump' && e.on && e.kind !== 'positive' && nodes[e._n[0]].p - nodes[e._n[1]].p > 0.02) w.push({ text: 'the pressure before the pump alone drives more than its max. flow: the pump slows the flow instead of raising the pressure', fix: 'Leave the pump out, feed it from an open tank instead of a supply under pressure, or choose one with a larger max. flow.' });
+    if (u.sat && e._n.some(i => nodes[i].T < u.d.Tt)) w.push({ text: `below the freezing point (${fmtNum(u.d.Tt)} °C) – solid state is not calculated`, state: 'limit' });
     const D = e.t === 'pipe' || e.t === 'radiator' ? e.dmm / 1000 : e.t === 'lpart' && !sheet(e) ? e.dch / 1000 : 0;
-    if (D && e._Q) { const v = tubeState(e._Q, D, fl).v; if (v > 3) w.push(`velocity ${v.toFixed(1)} m/s > 3 m/s (erosion, noise, pressure surges); ⌀${Math.ceil(D * 1000 * Math.sqrt(v / 3))} mm would bring it below 3 m/s`); }
-    e.warn = w.join('; ');
+    if (D && e._Q) { const v = tubeState(e._Q, D, fl).v; if (v > 3) w.push({ fix: 'Use a larger inner diameter or less flow; aim for 1–3 m/s in hoses.', text: `velocity ${v.toFixed(1)} m/s > 3 m/s (erosion, noise, pressure surges); ⌀${Math.ceil(D * 1000 * Math.sqrt(v / 3))} mm would bring it below 3 m/s` }); }
+    setWarn(e, ...w);
   }
   // liquid properties follow the mean temperature of the circuit (in steps, so that a steady state settles)
   const Tm = nodes.reduce((a, x) => a + x.T, 0) / n;

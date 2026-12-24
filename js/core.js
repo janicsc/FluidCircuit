@@ -1,6 +1,13 @@
 /* Generated from src/core by "npm run build" – do not edit. */
 "use strict";
 (() => {
+  // src/core/warnings.ts
+  function setWarn(e, ...list) {
+    e._warns = list.flatMap((w) => !w ? [] : typeof w === "string" ? [{ text: w }] : [w]);
+    e.warn = e._warns.map((w) => w.text).join("; ");
+  }
+  var NOT_SOLVED = { text: "the calculation did not converge in this step" };
+
   // src/core/format.ts
   var PATM = 1013;
   var clamp = (x, a, b) => Math.max(a, Math.min(b, x));
@@ -755,7 +762,7 @@
       const max = !e.on || pin > 1 ? 0 : clamp(2 - pout / e.pcrit, 0, 1);
       e.f = e.f <= max ? Math.min(max, e.f + dt / e.tup) : Math.max(max, e.f - dt / (e.on ? 30 : 300));
       e.wait = e.on && max < 1 ? pout > e.pcrit ? "fore-vacuum too high" : "inlet pressure too high" : "";
-      e.warn = e.wait && e.f > 0.05 ? e.wait + " – rotor braking" : "";
+      setWarn(e, e.wait && e.f > 0.05 && { text: e.wait + " – rotor braking", fix: pout > e.pcrit ? FORELINE : "Rough the chamber further before opening the high-vacuum pump (crossover pressure)." });
     },
     label(e) {
       return `${fmtNum(e.S)} l/s`;
@@ -771,6 +778,7 @@
     }
   };
   TYPES.turbo = turbo;
+  var FORELINE = "Use a larger backing pump or a wider / shorter foreline, or wait until the backing pump has pumped down.";
   var diffusion = {
     ownWarn: true,
     only: "gas",
@@ -810,7 +818,7 @@
     },
     step(e, dt, pin, pout) {
       e.f = clamp(e.f + (e.on ? dt / e.tup : -dt / 900), 0, 1);
-      e.warn = this.act(e) > 0 && pout > e.pcrit ? "backing pressure above critical" : "";
+      setWarn(e, this.act(e) > 0 && pout > e.pcrit && { text: "backing pressure above critical", fix: FORELINE });
     },
     label(e) {
       return `${fmtNum(e.S)} l/s`;
@@ -851,7 +859,7 @@
     step(e, dt, p, _, ctx, Q) {
       e.f = clamp(e.f + (e.on ? dt / e.tup : -dt / 600), 0, 1);
       e.load = Math.max(0, e.load + Q * dt);
-      e.warn = e.load >= e.cap * 0.99 ? "saturated – regenerate" : "";
+      setWarn(e, e.load >= e.cap * 0.99 && { text: "saturated – regenerate", fix: "Regenerate the cryo pump (warm up and pump out the condensed gas)." });
     },
     reset(e) {
       e.load = 0;
@@ -1058,10 +1066,12 @@
     });
     return { free: (e) => !held[find(e._n[0])], loop: (e) => held[find(e._n[0])] === 1, alone: (i, own = 1) => used[i] <= own };
   }
+  var CYLINDER = "A double-acting cylinder needs both ends connected, e.g. to the ports A and B of a 4/2 valve. If a spring brings it back, set Type to “Single-acting”.";
+  var DRAW_ON = "Draw the circuit on from here. It also needs a supply or a tank, which sets the pressure.";
   function pumpEnds(e, sim, x) {
     const T = TYPES[e.t];
-    if (e.t === "cyl" && !e._off && x.alone(e._n[0])) return "the piston end is not connected";
-    if (e.t === "cyl" && !e._off && e.act !== "single" && x.alone(e._n[1])) return "the rod end is not connected, so nothing can flow out of it there";
+    if (e.t === "cyl" && !e._off && x.alone(e._n[0])) return { text: "the piston end is not connected", fix: CYLINDER };
+    if (e.t === "cyl" && !e._off && e.act !== "single" && x.alone(e._n[1])) return { text: "the rod end is not connected, so nothing can flow out of it there", fix: CYLINDER };
     if (e.t === "accu" && !e._off && x.alone(e._n[0])) return "not connected";
     if (e.t === "valve4" && !e._off && e._n.length > 3) {
       if (x.alone(e._n[3], 2)) return `port R is not connected: put ${sim.domain === "gas" ? "an atmosphere" : "a return"} there, otherwise the cylinder cannot move`;
@@ -1069,12 +1079,12 @@
     }
     if (e.t === "ejector" && !e._off && x.alone(e._n[1], 2)) return "the exhaust R is not connected: put an atmosphere there";
     if (e.t === "ejector" && !e._off && x.alone(e._n[0])) return "no compressed air at P";
-    if (e.t === "lflow" && !e._off && (x.alone(e._n[0]) || x.alone(e._n[1]))) return "one end is not connected – a flow meter belongs in the line, not beside it";
-    if (!T.pump || T.n !== 2 || T.only === "phase" || !e.on || e._off) return "";
-    if (x.alone(e._n[1])) return sim.domain === "gas" ? "the outlet is not connected" : "not connected at the outlet";
-    if (x.alone(e._n[0])) return "not connected at the inlet";
+    if (e.t === "lflow" && !e._off && (x.alone(e._n[0]) || x.alone(e._n[1]))) return { text: "one end is not connected – a flow meter belongs in the line, not beside it", fix: "Draw the flow meter between two parts so that the flow passes through it, or drop it on a tube or connection. Pressure and temperature are measured beside the line." };
+    if (!T.pump || T.n !== 2 || T.only === "phase" || !e.on || e._off) return null;
+    if (x.alone(e._n[1])) return sim.domain === "gas" ? { text: "the outlet is not connected", fix: "Connect the outlet to Atmosphere, or to the next pump." } : { text: "not connected at the outlet", fix: DRAW_ON };
+    if (x.alone(e._n[0])) return { text: "not connected at the inlet", fix: DRAW_ON };
     if (e.t === "rotary" && sim.net.nodes[e._n[1]].p > 1500) return "a vacuum pump cannot blow against more than about 1.5 bar abs.; for compressed air use a “Gas supply” with the pressure of the compressor";
-    return sim.domain === "liquid" && (!sim.two || sim.boiled) && x.free(e) ? "no tank or supply in this circuit, so its pressure is not defined" : "";
+    return sim.domain === "liquid" && (!sim.two || sim.boiled) && x.free(e) ? { text: "no tank or supply in this circuit, so its pressure is not defined", fix: "Connect “Return / open tank” to one point, best at the pump inlet: like an expansion tank it sets the pressure of the loop." } : null;
   }
 
   // src/core/linear.ts
@@ -1467,7 +1477,7 @@
   var curveRho = (e, fl) => e.kind === "positive" ? 1 : fl.rho / 1e3;
   function curveWarn(e, rise, rho) {
     const c = e.on ? flowCurve(e) : null;
-    return c && c.last[1] > 0 && rise / curveRho(e, { rho }) > c.last[0] * 1.001 ? "pressure above the last point of the pump curve – flow estimated" : "";
+    return c && c.last[1] > 0 && rise / curveRho(e, { rho }) > c.last[0] * 1.001 ? { text: "pressure above the last point of the pump curve – flow estimated", fix: "Add points at higher pressure from the datasheet, or reduce the resistance of the circuit." } : null;
   }
   TYPES.lpump = {
     only: "liquid",
@@ -1718,28 +1728,27 @@
       const w = [], bi = free(e) ? null : e._n.find((i) => bara(i) < pvAt(i));
       if (bi != null) {
         const pv = pvAt(bi), T = nodes[bi].T, tb = u2.sat ? tsat(sim.sub, bara(bi)) : NaN;
-        w.push(!isFinite(pv) ? `above the critical temperature (${fmtNum(u2.d.Tc)} °C) there is no liquid – not calculated` : `would boil here: pressure ${fmtBar(Math.max(bara(bi), 0))} abs is below the vapour pressure ${fmtBar(pv)} abs at ${fmtT(T)}${isFinite(tb) ? ` (boils at ${fmtT(tb)})` : ""}; ${ends.loop(e) ? "evaporation is not calculated in a closed loop" : "no evaporation is calculated for this substance or state setting"}`);
-      } else if (e.t === "lpump" && e.on && !free(e) && (bara(e._n[0]) - pvAt(e._n[0])) * 1e5 / (fl.rho * 9.81) < 2) w.push("NPSH available < 2 m – cavitation risk");
-      if (e.t === "lpump" && e.on && e.kind !== "positive" && !free(e) && (e._Q || 0) < -1e-5) w.push("liquid flows back through the running pump: the pressure behind it is higher than the pump can reach");
-      if (e.t === "pipe" && Math.abs(e.dz || 0) > e.lm * 1.0001) w.push(`the pipe is shorter (${fmtNum(e.lm)} m) than its difference in height (${fmtNum(Math.abs(e.dz))} m)`);
+        w.push(!isFinite(pv) ? { text: `above the critical temperature (${fmtNum(u2.d.Tc)} °C) there is no liquid – not calculated`, state: "limit" } : { state: "boils", fix: "Raise the pressure (supply/return), reduce losses upstream of this point, or keep the liquid colder.", text: `would boil here: pressure ${fmtBar(Math.max(bara(bi), 0))} abs is below the vapour pressure ${fmtBar(pv)} abs at ${fmtT(T)}${isFinite(tb) ? ` (boils at ${fmtT(tb)})` : ""}; ${ends.loop(e) ? "evaporation is not calculated in a closed loop" : "no evaporation is calculated for this substance or state setting"}` });
+      } else if (e.t === "lpump" && e.on && !free(e) && (bara(e._n[0]) - pvAt(e._n[0])) * 1e5 / (fl.rho * 9.81) < 2) w.push({ text: "NPSH available < 2 m – cavitation risk", fix: "Place the pump lower or closer to the tank, use a wider / shorter suction line, or raise the suction pressure." });
+      if (e.t === "lpump" && e.on && e.kind !== "positive" && !free(e) && (e._Q || 0) < -1e-5) w.push({ text: "liquid flows back through the running pump: the pressure behind it is higher than the pump can reach", fix: "Choose a pump with a larger shut-off head (height in metres plus friction), and put a check valve behind it." });
+      if (e.t === "pipe" && Math.abs(e.dz || 0) > e.lm * 1.0001) w.push({ text: `the pipe is shorter (${fmtNum(e.lm)} m) than its difference in height (${fmtNum(Math.abs(e.dz))} m)`, fix: "Enter the length along the pipe; it is at least the difference in height." });
       if (e.t === "lpart" && sheet(e)) {
         const q = Math.abs(e._Q || 0) * 60, x = q / e.qdp;
         if (x > 2) w.push(`${fmtNum(q)} l/min is far above the ${fmtNum(e.qdp)} l/min of the datasheet, so the values are only a guess`);
         else if (q > 1e-5 && x < 0.5) w.push(`${fmtNum(q)} l/min is far below the ${fmtNum(e.qdp)} l/min of the datasheet; the part gets hotter in reality`);
       }
-      if (e.t === "lpart" && e.P > 0 && !(Math.abs(e._Q || 0) > 1e-7)) w.push("no flow through this part, so it keeps heating up");
+      if (e.t === "lpart" && e.P > 0 && !(Math.abs(e._Q || 0) > 1e-7)) w.push({ text: "no flow through this part, so it keeps heating up", fix: "Open the valves and switch the pump on. Both ends must lead on: from a supply or pump, and back to a return, tank or the pump." });
       if (e.t === "cyl" && sim.floor != null && e._n.some((i, k) => (!k || e.act !== "single") && nodes[i].p < sim.floor)) w.push("the load moves the piston faster than liquid flows in, so a cavity forms: throttle the outflow with a speed controller or use a larger pump");
       if (e.t === "accu" && (nodes[e._n[0]].p + 1.01325) * 1e3 > 4 * e.ppre) w.push(`the gas is compressed to less than a quarter: choose a higher precharge (now ${fmtBarG(e.ppre / 1e3 - 1.01325)}), a bladder may be damaged`);
-      const cw = e.t === "lpump" && curveWarn(e, nodes[e._n[1]].p - nodes[e._n[0]].p, fl.rho);
-      if (cw) w.push(cw);
-      if (e.t === "lpump" && e.on && e.kind !== "positive" && nodes[e._n[0]].p - nodes[e._n[1]].p > 0.02) w.push("the pressure before the pump alone drives more than its max. flow: the pump slows the flow instead of raising the pressure");
-      if (u2.sat && e._n.some((i) => nodes[i].T < u2.d.Tt)) w.push(`below the freezing point (${fmtNum(u2.d.Tt)} °C) – solid state is not calculated`);
+      w.push(e.t === "lpump" && curveWarn(e, nodes[e._n[1]].p - nodes[e._n[0]].p, fl.rho));
+      if (e.t === "lpump" && e.on && e.kind !== "positive" && nodes[e._n[0]].p - nodes[e._n[1]].p > 0.02) w.push({ text: "the pressure before the pump alone drives more than its max. flow: the pump slows the flow instead of raising the pressure", fix: "Leave the pump out, feed it from an open tank instead of a supply under pressure, or choose one with a larger max. flow." });
+      if (u2.sat && e._n.some((i) => nodes[i].T < u2.d.Tt)) w.push({ text: `below the freezing point (${fmtNum(u2.d.Tt)} °C) – solid state is not calculated`, state: "limit" });
       const D = e.t === "pipe" || e.t === "radiator" ? e.dmm / 1e3 : e.t === "lpart" && !sheet(e) ? e.dch / 1e3 : 0;
       if (D && e._Q) {
         const v = tubeState(e._Q, D, fl).v;
-        if (v > 3) w.push(`velocity ${v.toFixed(1)} m/s > 3 m/s (erosion, noise, pressure surges); ⌀${Math.ceil(D * 1e3 * Math.sqrt(v / 3))} mm would bring it below 3 m/s`);
+        if (v > 3) w.push({ fix: "Use a larger inner diameter or less flow; aim for 1–3 m/s in hoses.", text: `velocity ${v.toFixed(1)} m/s > 3 m/s (erosion, noise, pressure surges); ⌀${Math.ceil(D * 1e3 * Math.sqrt(v / 3))} mm would bring it below 3 m/s` });
       }
-      e.warn = w.join("; ");
+      setWarn(e, ...w);
     }
     const Tm = nodes.reduce((a, x) => a + x.T, 0) / n;
     if (dt > 0 && u2.sat && Math.abs(Tm - sim.propT) > 0.5) sim.propT = Tm;
@@ -2017,7 +2026,7 @@
     },
     check(e, a, sim, b) {
       if (e.on && b.p > 0.9 * SUBSTANCES[sim.sub].d.ph.p1) return "high-pressure limit reached – outlet closed, too little cooling at the condenser or too much filling";
-      return e.on && a.x < 0.9 && e._m > 0 ? "liquid reaches the compressor – more superheat needed (larger evaporator, less filling or a smaller valve)" : "";
+      return e.on && a.x < 0.9 && e._m > 0 ? { text: "liquid reaches the compressor – more superheat needed (larger evaporator, less filling or a smaller valve)", fix: "Use less filling, a larger evaporator or an expansion valve with more superheat." } : "";
     },
     label(e) {
       return `${fmtNum(e.disp)} cm³ · ${fmtNum(e.rpm)}/min`;
@@ -2193,7 +2202,7 @@
     const m = q * 1e-3 * a.rho * (c.fwd ? 1 : -1);
     return { m: Math.max(m, 0), h: a.h + Math.max(b.p - a.p, 0) * 100 / a.rho };
   };
-  TYPES.lpump.check = (e, a, _, b) => e.on && a.vol > 0.01 ? "vapour in the pump inlet – cavitation, delivery reduced" : curveWarn(e, b.p - a.p, a.rho);
+  TYPES.lpump.check = (e, a, _, b) => e.on && a.vol > 0.01 ? { text: "vapour in the pump inlet – cavitation, delivery reduced", fix: "Raise the suction pressure or keep the liquid colder." } : curveWarn(e, b.p - a.p, a.rho);
   TYPES.lpart.vol = (e) => Math.PI * (e.dch / 1e3) ** 2 / 4 * e.Lch;
   TYPES.lpart.two = (e, a, b, c) => {
     const m = tubeM(c.key, a, b.p, e.dch / 1e3, e.Lch, e.K, e.eps / 1e3, e._hm != null ? (a.h + e._hm) / 2 : a.h), p = (a.p + b.p) / 2;
@@ -2534,13 +2543,13 @@
       if (e._off || !e._n || e.t === "wire") continue;
       const T = TYPES[e.t], w = [], st = e._n.map((i) => sim._st[i]);
       if (T.check) w.push(T.check(e, st[0], sim, st[1]));
-      if (st.some((s) => s.p > ph.p1)) w.push(`close to the critical pressure (${fmtNum(d.pc)} bar) – not calculated above`);
-      if (st.some((s) => s.p < ph.p0)) w.push(`at the triple point (${fmtNum(d.Tt)} °C) – ice is not calculated`);
+      if (st.some((s) => s.p > ph.p1)) w.push({ text: `close to the critical pressure (${fmtNum(d.pc)} bar) – not calculated above`, state: "limit", fix: "Reduce the filling, improve the condenser (U·A, cooler air) or use a smaller compressor." });
+      if (st.some((s) => s.p < ph.p0)) w.push({ text: `at the triple point (${fmtNum(d.Tt)} °C) – ice is not calculated`, state: "limit", fix: "Raise the pressure or the temperature at this point." });
       if (e.t === "lpart" && e.cool === "sheet") w.push("the datasheet values hold for a liquid only; evaporation is calculated with the size of the channel");
       if (e.t === "pipe" && e.dz) w.push("the height difference is not counted while evaporation is calculated");
       if (e.t === "receiver" && 1 - st[0].vol > 0.95) w.push("vessel full – less filling or a larger volume");
-      if (stuck.has(e)) w.push("the calculation did not converge in this step");
-      e.warn = w.filter(Boolean).join("; ");
+      if (stuck.has(e)) w.push(NOT_SOLVED);
+      setWarn(e, ...w);
     }
   }
   var charge = (sim) => sim.net.nodes.reduce((a, x, i) => a + (x.fixed == null ? x.Vm * sim._st[i].rho : 0), 0);
@@ -2899,10 +2908,10 @@
     volume: (e) => [Math.max(e.vcup * e.cups / 1e3, 1e-4)],
     step(e, _dt, p) {
       const f = holdingForce(e, p);
-      e.warn = e.on && p < PATM - 20 && f < weight(e) ? `holding force ${fmtNum(f)} N is below the weight of ${fmtNum(weight(e))} N` : "";
+      setWarn(e, e.on && p < PATM - 20 && f < weight(e) && `holding force ${fmtNum(f)} N is below the weight of ${fmtNum(weight(e))} N`);
     },
     reset(e) {
-      e.warn = "";
+      setWarn(e);
     },
     label: (e) => `${e.cups > 1 ? fmtNum(e.cups) + " × " : ""}⌀${fmtNum(e.dcup)} mm`,
     info(e, p) {
@@ -3393,13 +3402,16 @@
     for (const e of sim.parts) {
       if (e.t === "wire" || e._off || TYPES[e.t].ownWarn) continue;
       const p = Math.max(...e._n.map((i) => sim.net.nodes[i].p)) / 1e3;
-      e.warn = p < pc ? "" : solid ? "below the triple point temperature – the substance would freeze here; this is not calculated" : `would condense here: ${fmtP(p * 1e3)} is above the vapour pressure ${fmtP(pc * 1e3)} at ${fmtNum(T)} °C; phase change is not calculated`;
+      setWarn(e, p >= pc && (solid ? { text: "below the triple point temperature – the substance would freeze here; this is not calculated", state: "limit" } : {
+        text: `would condense here: ${fmtP(p * 1e3)} is above the vapour pressure ${fmtP(pc * 1e3)} at ${fmtNum(T)} °C; phase change is not calculated`,
+        state: "condenses",
+        fix: "Lower the pressure or raise the temperature of the circuit; if the substance is meant to be liquid, set State to Automatic."
+      }));
     }
   }
   var CAVITY = 200;
   var cavityFloor = (sim) => sim.domain === "liquid" && sim.parts.some((e) => e.t === "cyl" && !e._off) ? (sim.fluid.pv || 0) + 0.01 - PATM / 1e3 : -Infinity;
   var noStore = (e, two2) => two2 && TYPES[e.t].store ? "not calculated while the substance can evaporate or condense" : "";
-  var NOT_SOLVED = "the calculation did not converge in this step";
   var rec = (x) => x;
   var Sim = class {
     sub;
@@ -3522,7 +3534,7 @@
           for (const k in T.state) if (rec(e)[k] === void 0) rec(e)[k] = rec(T.state)[k];
         }
       }
-      for (const e of this.elements) if (!TYPES[e.t].ownWarn) e.warn = "";
+      for (const e of this.elements) if (!TYPES[e.t].ownWarn) setWarn(e);
       if (this._sub !== this.sub) {
         this._sub = this.sub;
         this.boiled = false;
@@ -3573,18 +3585,19 @@
         const [a, b] = e._parts;
         e._Q = a._Q;
         e._Q2 = b._Q;
-        e.warn = e._parts.map((x2) => x2.warn).find(Boolean) || "";
+        setWarn(e, ...(a.warn ? a : b)._warns || []);
       }
       for (const e of this.elements) {
         const on = !this.two && this.bad >= 0 && !e._off && e.t !== "wire" && e._n.includes(this.bad);
-        if (on && !e.warn) e.warn = NOT_SOLVED;
-        else if (!on && e.warn === NOT_SOLVED) e.warn = "";
+        if (on && !e.warn) setWarn(e, NOT_SOLVED);
+        else if (!on && e.warn === NOT_SOLVED.text) setWarn(e);
       }
       const x = openEnds(this);
       for (const e of this.elements) if (TYPES[e.t].pump || e.t === "lflow" || e.t === "cyl" || e.t === "ejector" || e.t === "accu" || e.t === "valve4") {
-        if (e._ends && e.warn === e._ends) e.warn = "";
-        e._ends = pumpEnds(e, this, x);
-        if (e._ends) e.warn = e._ends;
+        if (e._ends && e.warn === e._ends) setWarn(e);
+        const ends = pumpEnds(e, this, x);
+        if (ends) setWarn(e, ends);
+        e._ends = ends ? e.warn : "";
       }
     }
     // a liquid reached its boiling point: go on with the calculation of the change of state from the present pressures and temperatures
@@ -3594,7 +3607,7 @@
       const T = this.elements.map((e) => e.T);
       this.phase.two = this.two = true;
       for (const e of this.elements) {
-        e.warn = "";
+        setWarn(e);
         e._off = offReason(e, "liquid", true) || noStore(e, true);
       }
       init(this, "keep");
@@ -3612,7 +3625,7 @@
         const T = TYPES[e.t];
         if (T.state) Object.assign(e, T.state);
         if (T.reset) T.reset(e, this);
-        e.warn = "";
+        setWarn(e);
       }
       this.rebuild(false);
     }

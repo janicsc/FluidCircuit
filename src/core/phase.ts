@@ -3,6 +3,7 @@
  * Mass and energy balances of all nodes are solved together, implicit in time (backward Euler, Newton).
  * p bar absolute inside this file (nodes: bar gauge like every liquid circuit), h kJ/kg, mass flow kg/s, power kW.
  */
+import { NOT_SOLVED, setWarn, type WarningLike } from './warnings.ts';
 import { P, TYPES, cvalve, needle, opening, orifice, pipe, valve } from './elements.ts';
 import { clamp, fix, fmtBar, fmtNum, fmtT, fmtW } from './format.ts';
 import { fricF } from './gas-flow.ts';
@@ -126,7 +127,7 @@ TYPES.compressor = {
   },
   check(e, a, sim, b) {
     if (e.on && b.p > 0.9 * SUBSTANCES[sim.sub].d!.ph!.p1) return 'high-pressure limit reached – outlet closed, too little cooling at the condenser or too much filling';
-    return e.on && a.x < 0.9 && e._m! > 0 ? 'liquid reaches the compressor – more superheat needed (larger evaporator, less filling or a smaller valve)' : ''; },
+    return e.on && a.x < 0.9 && e._m! > 0 ? { text: 'liquid reaches the compressor – more superheat needed (larger evaporator, less filling or a smaller valve)', fix: 'Use less filling, a larger evaporator or an expansion valve with more superheat.' } : ''; },
   label(e) { return `${fmtNum(e.disp)} cm³ · ${fmtNum(e.rpm)}/min`; },
   info(e, pa, pb, Q, c) {
     const r: Partial<TwoResult> = e._r || {};
@@ -251,7 +252,7 @@ TYPES.lpump.two = (e, a, b, c) => { // vapour in the inlet reduces the delivery;
   const m = q * 1e-3 * a.rho * (c.fwd ? 1 : -1);
   return { m: Math.max(m, 0), h: a.h + Math.max(b.p - a.p, 0) * 100 / a.rho };
 };
-TYPES.lpump.check = (e, a, _, b) => (e.on && a.vol > 0.01 ? 'vapour in the pump inlet – cavitation, delivery reduced' : curveWarn(e, b.p - a.p, a.rho));
+TYPES.lpump.check = (e, a, _, b) => (e.on && a.vol > 0.01 ? { text: 'vapour in the pump inlet – cavitation, delivery reduced', fix: 'Raise the suction pressure or keep the liquid colder.' } : curveWarn(e, b.p - a.p, a.rho));
 TYPES.lpart.vol = e => Math.PI * (e.dch / 1000) ** 2 / 4 * e.Lch;
 TYPES.lpart.two = (e, a, b, c) => {
   const m = tubeM(c.key, a, b.p, e.dch / 1000, e.Lch, e.K, e.eps / 1000, e._hm != null ? (a.h + e._hm) / 2 : a.h), p = (a.p + b.p) / 2;
@@ -500,15 +501,15 @@ export function check(sim: SimState) {
   const d = SUBSTANCES[sim.sub].d!, ph = d.ph!, stuck = new Set((sim._groups || []).flatMap(g => (g.stuck ? g.els : [])));
   for (const e of sim.parts) {
     if (e._off || !e._n || e.t === 'wire') continue;
-    const T = TYPES[e.t], w = [], st = e._n.map(i => sim._st[i]);
+    const T = TYPES[e.t], w: WarningLike[] = [], st = e._n.map(i => sim._st[i]);
     if (T.check) w.push(T.check(e, st[0], sim, st[1]));
-    if (st.some(s => s.p > ph.p1)) w.push(`close to the critical pressure (${fmtNum(d.pc)} bar) – not calculated above`);
-    if (st.some(s => s.p < ph.p0)) w.push(`at the triple point (${fmtNum(d.Tt)} °C) – ice is not calculated`);
+    if (st.some(s => s.p > ph.p1)) w.push({ text: `close to the critical pressure (${fmtNum(d.pc)} bar) – not calculated above`, state: 'limit', fix: 'Reduce the filling, improve the condenser (U·A, cooler air) or use a smaller compressor.' });
+    if (st.some(s => s.p < ph.p0)) w.push({ text: `at the triple point (${fmtNum(d.Tt)} °C) – ice is not calculated`, state: 'limit', fix: 'Raise the pressure or the temperature at this point.' });
     if (e.t === 'lpart' && e.cool === 'sheet') w.push('the datasheet values hold for a liquid only; evaporation is calculated with the size of the channel');
     if (e.t === 'pipe' && e.dz) w.push('the height difference is not counted while evaporation is calculated');
     if (e.t === 'receiver' && 1 - st[0].vol > 0.95) w.push('vessel full – less filling or a larger volume');
-    if (stuck.has(e)) w.push('the calculation did not converge in this step');
-    e.warn = w.filter(Boolean).join('; ');
+    if (stuck.has(e)) w.push(NOT_SOLVED);
+    setWarn(e, ...w);
   }
 }
 export const charge = (sim: SimState) => sim.net.nodes.reduce((a, x, i) => a + (x.fixed == null ? x.Vm * sim._st[i].rho : 0), 0); // kg

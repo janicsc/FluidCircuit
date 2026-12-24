@@ -1058,32 +1058,8 @@
     clear.onclick = () => { for (const i of cells().flat()) i.value = ''; box.dispatchEvent(new Event('input', { bubbles: true })); cells()[0][0].focus(); };
   }
 
-  // what to do about a design warning
-  const REMEDIES = [
-    [/outlet is not connected/, 'Connect the outlet to Atmosphere, or to the next pump.'],
-    [/^the (piston|rod) end is not connected/, 'A double-acting cylinder needs both ends connected, e.g. to the ports A and B of a 4/2 valve. If a spring brings it back, set Type to “Single-acting”.'],
-    [/flow meter belongs/, 'Draw the flow meter between two parts so that the flow passes through it, or drop it on a tube or connection. Pressure and temperature are measured beside the line.'],
-    [/^not connected at/, 'Draw the circuit on from here. It also needs a supply or a tank, which sets the pressure.'],
-    [/^no tank or supply/, 'Connect “Return / open tank” to one point, best at the pump inlet: like an expansion tank it sets the pressure of the loop.'],
-    [/^no flow through this part/, 'Open the valves and switch the pump on. Both ends must lead on: from a supply or pump, and back to a return, tank or the pump.'],
-    [/would boil/, 'Raise the pressure (supply/return), reduce losses upstream of this point, or keep the liquid colder.'],
-    [/would condense/, 'Lower the pressure or raise the temperature of the circuit; if the substance is meant to be liquid, set State to Automatic.'],
-    [/^not calculated/, 'Choose another substance or replace this part; it works again as soon as the state fits.'],
-    [/reaches the compressor/, 'Use less filling, a larger evaporator or an expansion valve with more superheat.'],
-    [/critical pressure/, 'Reduce the filling, improve the condenser (U·A, cooler air) or use a smaller compressor.'],
-    [/ice is not/, 'Raise the pressure or the temperature at this point.'],
-    [/vapour in the pump/, 'Raise the suction pressure or keep the liquid colder.'],
-    [/last point of the pump curve/, 'Add points at higher pressure from the datasheet, or reduce the resistance of the circuit.'],
-    [/flows back through the running/, 'Choose a pump with a larger shut-off head (height in metres plus friction), and put a check valve behind it.'],
-    [/shorter .* than its difference/, 'Enter the length along the pipe; it is at least the difference in height.'],
-    [/slows the flow/, 'Leave the pump out, feed it from an open tank instead of a supply under pressure, or choose one with a larger max. flow.'],
-    [/NPSH/, 'Place the pump lower or closer to the tank, use a wider / shorter suction line, or raise the suction pressure.'],
-    [/velocity/, 'Use a larger inner diameter or less flow; aim for 1–3 m/s in hoses.'],
-    [/fore-vacuum too high|backing pressure above critical/, 'Use a larger backing pump or a wider / shorter foreline, or wait until the backing pump has pumped down.'],
-    [/inlet pressure too high/, 'Rough the chamber further before opening the high-vacuum pump (crossover pressure).'],
-    [/saturated/, 'Regenerate the cryo pump (warm up and pump out the condensed gas).'],
-  ];
-  const remedies = w => REMEDIES.filter(([re]) => re.test(w)).map(r => r[1]);
+  // what to do about the warnings of a part; the advice comes with each warning (src/core/warnings.ts)
+  const remedies = e => (e._off ? ['Choose another substance or replace this part; it works again as soon as the state fits.'] : e.warn ? [...new Set((e._warns || []).map(w => w.fix).filter(Boolean))] : []);
   let tipAt = null; // last pointer position on the canvas, for the hover tooltip
   // readings for experts, folded away under the others
   const EXPERT = new Set(['Reynolds', 'Heat transfer coefficient h', 'Heat transfer U·A', 'Time constant', 'State of substance', 'Mean free path', 'Head', 'Suction head available (NPSH)']);
@@ -1092,7 +1068,7 @@
   const rowsHtml = rows => '<table>' + rows.map(([k, v]) => `<tr><td>${esc(k)}</td><td>${esc(v)}</td></tr>`).join('') + '</table>';
   function liveHtml(e, rows) {
     return `<h4>${esc(elName(e))}</h4>` + (e.name && e.name !== typeName(e) ? `<p class="d">${esc(typeName(e))}</p>` : '') + (e.part ? `<p class="d">Part: ${esc(e.part)}</p>` : '') +
-      (warnOf(e) ? `<p class="w">⚠ ${esc(warnOf(e))}</p>` + remedies(warnOf(e)).map(r => `<p class="d fix">→ ${esc(r)}</p>`).join('') : '') +
+      (warnOf(e) ? `<p class="w">⚠ ${esc(warnOf(e))}</p>` + remedies(e).map(r => `<p class="d fix">→ ${esc(r)}</p>`).join('') : '') +
       rowsHtml(rows.filter(r => !expert(r)));
   }
   function updateTip() {
@@ -2021,13 +1997,13 @@
   }
   let stateKey = '', shownMass = false;
   function updateState() {
-    const n = sim.elements.filter(e => /would (boil|condense|freeze)|critical temperature|freezing point|critical pressure|ice is not/.test(e.warn || '')).length, off = sim.elements.filter(e => e._off).length;
+    const limits = sim.elements.map(e => ((e._warns || []).find(w => w.state) || {}).state).filter(Boolean), n = limits.length, off = sim.elements.filter(e => e._off).length;
     const txt = sim.two ? 'liquid + vapour' : isLiq() ? 'liquid' : 'gas', why = stateReason();
     const key = [txt, n, off, why].join('|');
     if (key === stateKey) return;
     stateKey = key;
     const el = $('#state');
-    el.textContent = txt + (n ? ` ⚠ ${sim.elements.some(e => /would boil/.test(e.warn || '')) ? 'boils' : sim.elements.some(e => /would condense/.test(e.warn || '')) ? 'condenses' : sim.two ? 'limit' : 'changes state'}` : ''); el.className = n ? 'warn' : '';
+    el.textContent = txt + (n ? ` ⚠ ${['boils', 'condenses'].find(x => limits.includes(x)) || (sim.two ? 'limit' : 'changes state')}` : ''); el.className = n ? 'warn' : '';
     el.title = why;
     $('#state-why').textContent = why + (n ? ` ${n} part${n > 1 ? 's' : ''} ${sim.two ? 'reach the limit of the tables' : 'would change the state'} (marked red); that is not calculated here.` : '') +
       (off ? ` ${off} part${off > 1 ? 's do' : ' does'} not fit and ${off > 1 ? 'are' : 'is'} left out.` : '');
@@ -2385,7 +2361,7 @@
           ...(S.two ? VAC.phase.results(e, S).map(([l, v, u]) => [l, u ? fmtUnit(v, u) : v]) : []),
         ].map(([l, v]) => [elLabel(orig(e)) + ', ' + l, v]))),
       pumps: S.elements.filter(e => TYPES[e.t].pump && TYPES[e.t].n === 2 && e._n && !e._off).map(e => [elLabel(orig(e)), fp(pN(e, 0)), fp(pN(e, 1)), VAC.phase.massFlow(S) ? VAC.fmtG(e._m || 0) : liq ? fmtLmin(e._Q || 0) : gaugeUnit() ? gasFlow(VAC.slmOf(e._Q || 0, S.ctx)) : fmtQ(e._Q || 0)]),
-      warns: S.elements.filter(e => warnOf(e)).map(e => [elLabel(orig(e)), warnOf(e), remedies(warnOf(e))]),
+      warns: S.elements.filter(e => warnOf(e)).map(e => [elLabel(orig(e)), warnOf(e), remedies(e)]),
     };
   }
   // the steady state leaves out the heat stored in the liquid, so its time would be too short for cooled parts

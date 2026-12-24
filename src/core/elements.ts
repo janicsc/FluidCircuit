@@ -1,4 +1,5 @@
 /* Part types for gases, and the parts that work with gases and liquids (their liquid models: liquid.ts). */
+import { setWarn } from './warnings.ts';
 import { PATM, clamp, fmtBar, fmtBarG, fmtC, fmtGasDp, fmtNum, fmtP, fmtQ, fmtTime, pressUnit, timerText } from './format.ts';
 import { GASES, T0, colebrook, flowRegime, gasTube, gasTubeFwd, isoQ, kvQ, orificeC, slm, tubeC, type TubeFlow } from './gas-flow.ts';
 import { curveS } from './curves.ts';
@@ -283,7 +284,7 @@ const turbo: TwoPort & {
     const max = !e.on || pin > 1 ? 0 : clamp(2 - pout / e.pcrit, 0, 1);
     e.f = e.f <= max ? Math.min(max, e.f + dt / e.tup) : Math.max(max, e.f - dt / (e.on ? 30 : 300));
     e.wait = e.on && max < 1 ? (pout > e.pcrit ? 'fore-vacuum too high' : 'inlet pressure too high') : '';
-    e.warn = e.wait && e.f > 0.05 ? e.wait + ' – rotor braking' : '';
+    setWarn(e, e.wait && e.f > 0.05 && { text: e.wait + ' – rotor braking', fix: pout > e.pcrit ? FORELINE : 'Rough the chamber further before opening the high-vacuum pump (crossover pressure).' });
   },
   label(e) { return `${fmtNum(e.S)} l/s`; },
   info(e, pin, pout, Q, ctx) {
@@ -294,6 +295,7 @@ const turbo: TwoPort & {
 };
 TYPES.turbo = turbo;
 
+const FORELINE = 'Use a larger backing pump or a wider / shorter foreline, or wait until the backing pump has pumped down.';
 const diffusion: TwoPort & {
   /** 0 cold … 1 working */ act(e: El): number;
   K(e: El, pout: number): number;
@@ -313,7 +315,7 @@ const diffusion: TwoPort & {
   },
   step(e, dt, pin, pout) {
     e.f = clamp(e.f + (e.on ? dt / e.tup : -dt / 900), 0, 1);
-    e.warn = this.act(e) > 0 && pout > e.pcrit ? 'backing pressure above critical' : '';
+    setWarn(e, this.act(e) > 0 && pout > e.pcrit && { text: 'backing pressure above critical', fix: FORELINE });
   },
   label(e) { return `${fmtNum(e.S)} l/s`; },
   info(e, pin, pout) {
@@ -339,7 +341,7 @@ const cryo: OnePort & {
   step(e, dt, p, _, ctx, Q) {
     e.f = clamp(e.f + (e.on ? dt / e.tup : -dt / 600), 0, 1);
     e.load = Math.max(0, e.load + Q * dt);
-    e.warn = e.load >= e.cap * 0.99 ? 'saturated – regenerate' : '';
+    setWarn(e, e.load >= e.cap * 0.99 && { text: 'saturated – regenerate', fix: 'Regenerate the cryo pump (warm up and pump out the condensed gas).' });
   },
   reset(e) { e.load = 0; },
   label(e) { return `${fmtNum(e.S)} l/s`; },

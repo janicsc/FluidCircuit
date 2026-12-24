@@ -1,5 +1,6 @@
 /* Shared types of the calculation core. Units: see the file that uses them. */
 
+import type { Warning, WarningLike } from './warnings.ts';
 import type { FlowCurve } from './curves.ts';
 
 /** Gas data at the temperature of the circuit; mol/lam/lamO are factors relative to air at 20 °C. */
@@ -108,7 +109,7 @@ export interface El {
   /** position m, speed m/s */ _x?: number; _v?: number; /** times of the last strokes, s */ _out?: number | null; _in?: number | null; _ts?: { from: number; t: number } | null;
   _f?: number; _parts?: El[]; _Q2?: number;
   // results and caches of the calculation
-  _off?: string; /** warning about an open end or a missing tank */ _ends?: string; _n: number[]; _Q?: number; _m?: number; _r?: TwoResult | null; _hm?: number;
+  _off?: string; /** warnings with their advice, see warnings.ts */ _warns?: Warning[]; /** warning about an open end or a missing tank */ _ends?: string; _n: number[]; _Q?: number; _m?: number; _r?: TwoResult | null; _hm?: number;
   _b?: BendSum; _bKey?: string;
   _vPrev?: number; _tcFix?: number; _cv?: CurvePoint[] | null; _cvKey?: string; _fc?: FlowCurve | null;
   _UA?: number; _UAk?: number; _md: number; _eps: number; _Tin?: number; _Tout?: number; _Qh?: number;
@@ -186,7 +187,7 @@ interface TypeBase {
   /** start values of the state */ state?: Partial<El>;
   /** states of the substance the part works with; 'phase': needs the change of state */
   only?: 'gas' | 'liquid' | 'phase' | ((e: El) => 'gas' | 'liquid' | null);
-  /** sets e.warn itself */ ownWarn?: boolean;
+  /** sets its warnings itself */ ownWarn?: boolean;
   migrate?(e: Partial<El>): void;
   reset?(e: El, sim: SimState): void;
   label?(e: El, liq?: boolean): string;
@@ -202,7 +203,7 @@ interface TypeBase {
   /** inner volume, m³ */ vol?(e: El): number;
   two?(e: El, a: NodeState, b: NodeState, c: TwoCtx): TwoResult;
   accept?(e: El, r: TwoResult, dt: number, sim: SimState): void;
-  check?(e: El, a: NodeState, sim: SimState, b: NodeState): string;
+  check?(e: El, a: NodeState, sim: SimState, b: NodeState): WarningLike;
   info1?(e: El, s: NodeState): Rows;
   /** flows in one direction only */ oneWay?: boolean;
   /** opening 0…1 of a part that opens by itself, from the pressures in mbar abs */ opens?(e: El, p1: number, p2: number): number;

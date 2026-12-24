@@ -1,4 +1,5 @@
 /* Simulation of a circuit: implicit nodal solver (backward Euler + Newton, dense LU), timers, state of the substance. */
+import { NOT_SOLVED, setWarn } from './warnings.ts';
 import { PATM, clamp, fmtNum, fmtP } from './format.ts';
 import { TYPES } from './elements.ts';
 import { openEnds, pumpEnds } from './ends.ts';
@@ -18,8 +19,9 @@ function gasStateCheck(sim: SimState) {
   for (const e of sim.parts) {
     if (e.t === 'wire' || e._off || TYPES[e.t].ownWarn) continue;
     const p = Math.max(...e._n.map(i => sim.net.nodes[i].p)) / 1000;
-    e.warn = p < pc ? '' : solid ? 'below the triple point temperature – the substance would freeze here; this is not calculated'
-      : `would condense here: ${fmtP(p * 1000)} is above the vapour pressure ${fmtP(pc * 1000)} at ${fmtNum(T)} °C; phase change is not calculated`;
+    setWarn(e, p >= pc && (solid ? { text: 'below the triple point temperature – the substance would freeze here; this is not calculated', state: 'limit' }
+      : { text: `would condense here: ${fmtP(p * 1000)} is above the vapour pressure ${fmtP(pc * 1000)} at ${fmtNum(T)} °C; phase change is not calculated`, state: 'condenses',
+        fix: 'Lower the pressure or raise the temperature of the circuit; if the substance is meant to be liquid, set State to Automatic.' }));
   }
 }
 
@@ -28,8 +30,6 @@ function gasStateCheck(sim: SimState) {
 const CAVITY = 200; // l/bar
 const cavityFloor = (sim: Sim) => (sim.domain === 'liquid' && sim.parts.some(e => e.t === 'cyl' && !e._off) ? (sim.fluid.pv || 0) + 0.01 - PATM / 1000 : -Infinity);
 const noStore = (e: El, two: boolean) => (two && TYPES[e.t].store ? 'not calculated while the substance can evaporate or condense' : '');
-
-const NOT_SOLVED = 'the calculation did not converge in this step';
 
 // parameters and state by name
 const rec = (x: object) => x as Record<string, unknown>;
@@ -112,7 +112,7 @@ export class Sim implements SimState {
       for (const p of T.params) if (e[p.k] === undefined) rec(e)[p.k] = p.def;
       if (T.state) for (const k in T.state) if (rec(e)[k] === undefined) rec(e)[k] = rec(T.state)[k];
     }
-    for (const e of this.elements) if (!TYPES[e.t].ownWarn) e.warn = '';
+    for (const e of this.elements) if (!TYPES[e.t].ownWarn) setWarn(e);
     if (this._sub !== this.sub) { this._sub = this.sub; this.boiled = false; if (this.two) prev = null; } // enthalpies of another substance mean nothing
     if (this.updatePhase()) prev = null; // other state: start again from the initial pressures
     this.parts = this.elements.flatMap(e => { const T = TYPES[e.t]; return T.split ? e._parts = T.split(e) : [e]; });
@@ -139,16 +139,17 @@ export class Sim implements SimState {
   // liquid: coolant temperatures and design checks; gas: parts where it would condense
   checkState(dt: number) {
     if (this.two) phase.check(this); else if (this.domain === 'liquid') { liquidThermal(this, dt); if (dt > 0) this.startBoiling(); } else gasStateCheck(this);
-    for (const e of this.elements) if (e._parts) { const [a, b] = e._parts; e._Q = a._Q; e._Q2 = b._Q; e.warn = e._parts.map(x => x.warn).find(Boolean) || ''; }
+    for (const e of this.elements) if (e._parts) { const [a, b] = e._parts; e._Q = a._Q; e._Q2 = b._Q; setWarn(e, ...(a.warn ? a : b)._warns || []); }
     for (const e of this.elements) { // on top of other warnings of the part
       const on = !this.two && this.bad >= 0 && !e._off && e.t !== 'wire' && e._n.includes(this.bad);
-      if (on && !e.warn) e.warn = NOT_SOLVED; else if (!on && e.warn === NOT_SOLVED) e.warn = '';
+      if (on && !e.warn) setWarn(e, NOT_SOLVED); else if (!on && e.warn === NOT_SOLVED.text) setWarn(e);
     }
     const x = openEnds(this);
     for (const e of this.elements) if (TYPES[e.t].pump || e.t === 'lflow' || e.t === 'cyl' || e.t === 'ejector' || e.t === 'accu' || e.t === 'valve4') { // on top of the warnings of the pump itself
-      if (e._ends && e.warn === e._ends) e.warn = '';
-      e._ends = pumpEnds(e, this, x);
-      if (e._ends) e.warn = e._ends;
+      if (e._ends && e.warn === e._ends) setWarn(e);
+      const ends = pumpEnds(e, this, x);
+      if (ends) setWarn(e, ends);
+      e._ends = ends ? e.warn : '';
     }
   }
   // a liquid reached its boiling point: go on with the calculation of the change of state from the present pressures and temperatures
@@ -157,7 +158,7 @@ export class Sim implements SimState {
     this.boiled = true;
     const T = this.elements.map(e => e.T);
     this.phase.two = this.two = true;
-    for (const e of this.elements) { e.warn = ''; e._off = offReason(e, 'liquid', true) || noStore(e, true); }
+    for (const e of this.elements) { setWarn(e); e._off = offReason(e, 'liquid', true) || noStore(e, true); }
     phase.init(this, 'keep');
     this.elements.forEach((e, i) => { if (T[i] !== undefined) e.T = T[i]; });
     phase.check(this);
@@ -170,7 +171,7 @@ export class Sim implements SimState {
       const T = TYPES[e.t];
       if (T.state) Object.assign(e, T.state);
       if (T.reset) T.reset(e, this);
-      e.warn = '';
+      setWarn(e);
     }
     this.rebuild(false);
   }
