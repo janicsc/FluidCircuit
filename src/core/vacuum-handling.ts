@@ -1,6 +1,7 @@
 /* Vacuum handling: ejector (vacuum generator driven by compressed air) and suction cup.
  * Ejector: ports P (supply, start of the line), R (exhaust, end) and V (vacuum, beside the middle, as port 3 of the 3/2 valve). It is
  * calculated as two paths: the nozzle P–R, and V–R, which draws in air in proportion to the distance to the highest vacuum. */
+import { setWarn } from './warnings.ts';
 import { P, TYPES } from './elements.ts';
 import { PATM, clamp, fix, fmtNum } from './format.ts';
 import { isoQ, orificeC, slmOf } from './gas-flow.ts';
@@ -54,8 +55,8 @@ export const cup: OnePort = {
     return -orificeC(a, d, PATM, p, c.gas) * (PATM - p);
   },
   volume: e => [Math.max(e.vcup * e.cups / 1000, 1e-4)],
-  step(e, _dt, p) { const f = holdingForce(e, p); e.warn = e.on && p < PATM - 20 && f < weight(e) ? `holding force ${fmtNum(f)} N is below the weight of ${fmtNum(weight(e))} N` : ''; },
-  reset(e) { e.warn = ''; },
+  step(e, _dt, p) { const f = holdingForce(e, p); setWarn(e, e.on && p < PATM - 20 && f < weight(e) && `holding force ${fmtNum(f)} N is below the weight of ${fmtNum(weight(e))} N`); },
+  reset(e) { setWarn(e); },
   label: e => `${e.cups > 1 ? fmtNum(e.cups) + ' × ' : ''}⌀${fmtNum(e.dcup)} mm`,
   info(e, p) {
     if (!e.on) return [['State', 'no workpiece']] as Rows;
