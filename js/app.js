@@ -137,9 +137,12 @@
     if (u === VAC.pressUnit()) return false;
     VAC.setPressUnit(u); return true;
   }
-  // a value with the unit “mbar” (pressure of a gas) in the unit it is shown in
-  const shownUnit = u => (u === 'mbar' ? VAC.pressUnit() : u);
-  const shown = (v, u) => (u === 'mbar' && typeof v === 'number' ? +VAC.toPress(v).toPrecision(8) : v);
+  // a value of a sensor in the unit it is shown in: pressure of a gas (mbar), of a liquid (bar), flow of a gas (sl/min, in ventilation m³/h)
+  const inM3h = u => u === 'sl/min' && VAC.pressUnit() === 'Pa(g)';
+  const shownUnit = u => (u === 'mbar' ? VAC.pressUnit() : u === 'bar' ? 'bar(g)' : inM3h(u) ? 'm³/h' : u);
+  const scaleOf = u => (u === 'mbar' ? VAC.toPress : inM3h(u) ? v => v * 0.06 : v => v);
+  const shown = (v, u) => (typeof v === 'number' && scaleOf(u)(v) !== v ? +scaleOf(u)(v).toPrecision(8) : v);
+  const unshown = (v, u) => (u === 'mbar' ? +VAC.fromPress(v).toPrecision(8) : inM3h(u) ? +(v / 0.06).toPrecision(8) : v);
   const prange = { lo: PATM, hi: PATM + 1000 }; // gauge pressures: linear scale over the pressures in the circuit
   const hueOf = p => gaugeUnit() ? 270 * (1 - clamp((p - prange.lo) / (prange.hi - prange.lo), 0, 1)) : 270 * (1 - clamp((Math.log10(Math.max(p, 1e-14)) + 10) / 13, 0, 1));
   try { opts.cvd = localStorage.getItem('vacsim.cvd') === '1'; } catch (_) { /* storage blocked */ }
@@ -965,7 +968,7 @@
     if (e.t === 'lflow' || e.t === 'lpump') return (e._Q || 0) * 60;
     return p;
   }
-  const fmtUnit = (v, u) => (u === '' ? '—' : (!isFinite(v) ? '—' : u === 'mbar' ? fmtP(v) : u === 'bar' ? fmtBarG(v) : u === '°C' ? fmtT(v) : u === 'W' ? VAC.fmtW(v) : u === 'sl/min' ? VAC.fmtSlm(v, sim.ctx.gas && sim.ctx.gas.T) : (Math.abs(v) < 0.005 ? 0 : v).toFixed(Math.abs(v) >= 10 ? 1 : 2) + ' ' + u));
+  const fmtUnit = (v, u) => (u === '' ? '—' : (!isFinite(v) ? '—' : u === 'mbar' ? fmtP(v) : u === 'bar' ? fmtBarG(v) : u === '°C' ? fmtT(v) : u === 'W' ? VAC.fmtW(v) : u === 'sl/min' ? gasFlow(v) : (Math.abs(v) < 0.005 ? 0 : v).toFixed(Math.abs(v) >= 10 ? 1 : 2) + ' ' + u));
   function toggleTrace(e) {
     const i = scope.traces.findIndex(t => t.id === e.id);
     if (i >= 0) scope.traces.splice(i, 1);
@@ -994,7 +997,7 @@
   function axisFor(unit, traces) {
     let lo = Infinity, hi = -Infinity;
     for (const tr of traces) for (const v of tr.v) if (isFinite(v) && (unit !== 'mbar' || v > 0)) { lo = Math.min(lo, v); hi = Math.max(hi, v); }
-    const g = unit === 'mbar' ? VAC.toPress : v => v; // the axis is drawn in the unit shown
+    const g = scaleOf(unit); // the axis is drawn in the unit shown
     if (unit === 'mbar' && !gaugeUnit()) {
       lo = g(lo); hi = g(hi);
       if (!isFinite(lo)) { lo = 1e-3; hi = 1e3; }
@@ -1044,7 +1047,7 @@
         }
       }
       c.save(); c.fillStyle = C.axis; c.translate(right ? SW - 8 : 10, Tp + ph / 2); c.rotate(-Math.PI / 2); c.textAlign = 'center';
-      c.fillText((units[k] === 'bar' ? 'bar(g)' : shownUnit(units[k])) || (isLiq() ? '°C' : shownUnit('mbar')), 0, 0); c.restore();
+      c.fillText(shownUnit(units[k]) || (isLiq() ? '°C' : shownUnit('mbar')), 0, 0); c.restore();
     });
     // time axis
     c.textAlign = 'center'; c.textBaseline = 'top';
@@ -2562,7 +2565,7 @@
       const v = VAC.sensorOf(e, sim).get(sim);
       if (e.t === 'cyl') { u.op = v > e.stroke / 2 ? '<' : '>'; u.v = +(e.stroke * (u.op === '<' ? 0.01 : 0.99)).toPrecision(4); }
       else if (u.unit === 'mbar' && shownUnit('mbar') === 'mbar') { u.op = '<'; u.v = 1; }
-      else { u.op = u.op || '>'; u.v = v == null ? 1 : u.unit === 'mbar' ? +VAC.fromPress(+VAC.toPress(v).toPrecision(3)).toPrecision(8) : +v.toPrecision(3); }
+      else { u.op = u.op || '>'; u.v = v == null ? 1 : unshown(+scaleOf(u.unit)(v).toPrecision(3), u.unit); }
     };
     for (const st of cyc.steps) { const u = st.until, e = u && u.kind === 'value' && sens.find(x => x.id === u.id); if (e) { u.v = stepTarget(u, e); u.unit = sensorUnit(e); } }
     const opt = (list, sel) => list.map(e => `<option value="${esc(e.id)}" ${e.id === sel ? 'selected' : ''}>${esc(elLabel(e))}</option>`).join('');
@@ -2597,7 +2600,7 @@
       else if (t.classList.contains('a-el')) { a.id = +t.value; if (ev.type === 'change') draw(); }
       else if (t.classList.contains('a-on')) a.on = t.value === '1';
       else if (t.classList.contains('u-s')) u.s = Math.max(0, num(t, 's') ?? u.s);
-      else if (t.classList.contains('u-v')) { const su = sensorUnit(sens.find(e => e.id === u.id)), v = num(t, shownUnit(su)); if (v != null) u.v = su === 'mbar' ? +VAC.fromPress(v).toPrecision(8) : v; }
+      else if (t.classList.contains('u-v')) { const su = sensorUnit(sens.find(e => e.id === u.id)), v = num(t, shownUnit(su)); if (v != null) u.v = unshown(v, su); }
       else if (t.classList.contains('u-max')) st.max = num(t, 's') ?? st.max;
       else if (t.classList.contains('u-op')) u.op = t.value;
       else if (ev.type === 'change' && t.classList.contains('u-el')) { const was = u.unit, e = sens.find(e => e.id === +t.value); if (sensorUnit(e) !== was || e.t === 'cyl') start(u, e); else u.id = e.id; draw(); }
@@ -2814,22 +2817,23 @@
 
   let lastSweep = null; // choices of the last run, offered again
   function openSweep() {
-    const cand = sim.elements.filter(e => !e._off && TYPES[e.t].params.some(numeric));
+    const nparams = e => TYPES[e.t].params.filter(p => numeric(p) && usedParam(e, p) && p.k !== 'target'); // a timer changes no result
+    const cand = sim.elements.filter(e => !e._off && e.t !== 'gauge' && nparams(e).length);
     if (!cand.length) { showText('Compare variants', '<p class="desc">Add elements to the circuit first.</p>'); return; }
     const hasCycle = !!(sim.cycle && sim.cycle.steps && sim.cycle.steps.length);
-    const st = { id: (selection.size === 1 && cand.includes([...selection][0]) ? [...selection][0] : cand[0]).id, key: null, vals: '', same: true, mode: hasCycle ? 'cycle' : 'steady', rows: [], cols: [], col: 0 };
+    const one = selection.size === 1 && [...selection][0], ends = e => e.t === 'source'; // a supply or tank is rarely what is designed
+    const st = { id: (cand.includes(one) && !(ends(one) && one.p === PATM) ? one : cand.find(e => !ends(e) && (hasCycle || e.t !== 'chamber')) || cand[0]).id, key: null, vals: '', same: true, mode: hasCycle ? 'cycle' : 'steady', rows: [], cols: [], col: 0 };
     const last = lastSweep, le = last && last.domain === sim.domain && cand.find(e => e.id === last.id && e.t === last.t);
     if (le && (selection.size !== 1 || selection.has(le))) Object.assign(st, { id: last.id, key: last.key, vals: last.vals, same: last.same, mode: hasCycle ? last.mode : 'steady' });
     let running = false;
     dlg.className = 'wide';
     const el = () => sim.elements.find(e => e.id === st.id);
     const paramOf = () => TYPES[el().t].params.find(q => q.k === st.key);
-    const nparams = e => TYPES[e.t].params.filter(p => numeric(p) && usedParam(e, p));
     const draw = () => {
       const e = el(), ps = nparams(e);
       if (!ps.some(p => p.k === st.key)) { st.key = ps[0].k; st.vals = ''; }
       const p = ps.find(q => q.k === st.key);
-      if (!st.vals) { const v = toUi(p, e[p.k]) ?? sim.Tamb; st.vals = [0.5, 0.75, 1, 1.5, 2].map(f => +(v * f).toPrecision(3)).join(', '); }
+      if (!st.vals) { const v = toUi(p, e[p.k]) ?? sim.Tamb; st.vals = (Math.abs(v) < 1e-9 ? [0, 1, 2, 3, 5] : [0.5, 0.75, 1, 1.5, 2].map(f => +(v * f).toPrecision(3))).join(', '); }
       const same = sim.elements.filter(x => x !== e && x.t === e.t && x[p.k] === e[p.k]).length;
       dlg.innerHTML = `<form method="dialog"><h3>Compare variants</h3>
         <p class="desc">Changes one value, recalculates the circuit for every variant and compares the results. Your circuit is not changed until you press “Use” on a row.</p>
@@ -2852,6 +2856,7 @@
       const p = nparams(el()).find(q => q.k === st.key);
       return `<canvas id="v-ch" aria-label="Result chart"></canvas>
         <label class="d">Chart: <select id="v-col">${st.cols.map((c, i) => `<option value="${i}" ${i === st.col ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select></label>
+        ${st.same0 ? `<p class="d" id="v-none">This value makes no difference to ${st.mode === 'cycle' ? 'the cycle' : 'the steady state'}${st.mode === 'steady' && el().t === 'chamber' ? '. A volume only decides how long it takes: define a cycle to compare times' : ''}.</p>` : ''}
         ${st.cols.length > 3 ? `<p class="d">${st.cols.length} results – scroll the table sideways, or pick one for the chart.</p>` : ''}
         <div class="vt use"><table><tr><th>${esc(p.label)}${unitOf(p) ? ' [' + esc(unitOf(p)) + ']' : ''}</th>${st.cols.map(c => `<th>${esc(c)}</th>`).join('')}<th></th></tr>
         ${st.rows.map((r, i) => `<tr><td>${r.x}</td>${st.cols.map(c => `<td>${r.err && r.m[c] == null ? '' : fmtCell(r.m[c])}</td>`).join('')}<td>${r.err ? `<span class="w">⚠ ${esc(r.err)}</span>` : ''}<button type="button" data-use="${i}" class="sm">Use</button></td></tr>`).join('')}</table></div>`;
@@ -2876,7 +2881,7 @@
         const r = st.rows[+b.dataset.use]; snapshot();
         for (const x of targets(sim.elements)) x[st.key] = fromUi(paramOf(), r.x);
         changed(); sim.reset(); clearScope(); dlg.close();
-        toast(`${elLabel(el())}: ${st.key} = ${r.x} applied`);
+        toast(`${elLabel(el())}: ${paramOf().label} = ${r.x} ${unitOf(paramOf())} applied`);
       }; });
     };
     // elements to change (in a given element list, matched by id / same type+value)
@@ -2911,7 +2916,7 @@
             const S = r.sim, by = x => sim.elements.find(q => q.id === x.id) || x;
             for (const v of r.vals) if (v.e.t !== 'source') m[`${elLabel(by(v.e))} [${shownUnit(v.unit)}]`] = shown(v.v, v.unit);
             if (!S.two && (S.domain === 'liquid' || gaugeUnit())) for (const e of S.elements) if (e.t === 'source' && e._n) { // consumption
-              const q = netFlow(S, e); if (q > 0) m[`${elLabel(by(e))}, supplied flow [${S.domain === 'liquid' ? 'l/min' : 'sl/min'}]`] = S.domain === 'liquid' ? q * 60 : VAC.slmOf(q, S.ctx);
+              const q = netFlow(S, e); if (q > 0) m[`${elLabel(by(e))}, supplied flow [${S.domain === 'liquid' ? 'l/min' : shownUnit('sl/min')}]`] = S.domain === 'liquid' ? q * 60 : shown(VAC.slmOf(q, S.ctx), 'sl/min');
             }
             if (!r.settled) err = 'not settled after ' + fmtTime(r.t);
           }
@@ -2923,6 +2928,7 @@
         if (st.mode === 'steady') { const pref = st.cols.findIndex(c => /°C|l\/min/.test(c)); if (pref >= 0) st.col = pref; }
         st.rows.push({ x, m, err });
         i++;
+        st.same0 = i === xs.length && i > 1 && !st.rows.some(r => r.err) && st.cols.every(c => st.rows.every(r => Math.abs(r.m[c] - st.rows[0].m[c]) <= 1e-6 * Math.abs(r.m[c])));
         if (i < xs.length) { const b = dlg.querySelector('#v-run'); if (b) b.textContent = `Running ${i + 1}/${xs.length}…`; setTimeout(one, 0); }
         else { running = false; draw(); }
         if (i < xs.length && i === 1) draw();
@@ -3025,7 +3031,7 @@
     const c = document.createElement('canvas'); c.width = W; c.height = H;
     const g = c.getContext('2d');
     g.fillStyle = '#fff'; g.fillRect(0, 0, W, H);
-    const d = v => (unit === 'mbar' ? VAC.toPress(v) : v), fd = v => (log ? Math.log10(Math.max(v, 1e-12)) : v), f = v => fd(d(v));
+    const d = scaleOf(unit), fd = v => (log ? Math.log10(Math.max(v, 1e-12)) : v), f = v => fd(d(v));
     let y0 = Infinity, y1 = -Infinity;
     for (const x of ser) for (const i of idx) { const v = f(x.v[i]); if (isFinite(v)) { y0 = Math.min(y0, v); y1 = Math.max(y1, v); } }
     if (!isFinite(y0)) return null;
@@ -3040,7 +3046,7 @@
     const xs = niceStep(t1 - t0, 8); g.textAlign = 'center';
     for (let t = Math.ceil(t0 / xs) * xs; t <= t1 + 1e-9; t += xs) { g.beginPath(); g.moveTo(X(t), T); g.lineTo(X(t), H - B); g.stroke(); g.fillText(fmtNum(+t.toPrecision(6)), X(t), H - B + 30); }
     g.fillText('time [s]', (L + W - Rm) / 2, H - 14);
-    g.save(); g.translate(30, (T + H - B) / 2); g.rotate(-Math.PI / 2); g.fillText(unit === 'bar' ? 'bar(g)' : shownUnit(unit), 0, 0); g.restore();
+    g.save(); g.translate(30, (T + H - B) / 2); g.rotate(-Math.PI / 2); g.fillText(shownUnit(unit), 0, 0); g.restore();
     // step boundaries
     g.strokeStyle = '#9aa4b1'; g.setLineDash([8, 6]); g.fillStyle = '#5b6573'; g.textAlign = 'left';
     res.forEach((r, i) => { const x = X(r.start); g.beginPath(); g.moveTo(x, T); g.lineTo(x, H - B); g.stroke(); g.fillText(String(i + 1), x + 6, T + 24); });

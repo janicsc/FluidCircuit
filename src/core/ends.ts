@@ -23,6 +23,10 @@ export function pumpEnds(e: El, sim: SimState, x: ReturnType<typeof openEnds>): 
   if (e.t === 'cyl' && !e._off && x.alone(e._n[0])) return 'the piston end is not connected';
   if (e.t === 'cyl' && !e._off && e.act !== 'single' && x.alone(e._n[1])) return 'the rod end is not connected, so nothing can flow out of it there';
   if (e.t === 'accu' && !e._off && x.alone(e._n[0])) return 'not connected';
+  if (e.t === 'valve4' && !e._off && e._n.length > 3) {
+    if (x.alone(e._n[3], 2)) return `port R is not connected: put ${sim.domain === 'gas' ? 'an atmosphere' : 'a return'} there, otherwise the cylinder cannot move`;
+    if (x.alone(e._n[0], 2)) return 'port P is not connected: the supply belongs there';
+  }
   if (e.t === 'ejector' && !e._off && x.alone(e._n[1], 2)) return 'the exhaust R is not connected: put an atmosphere there';
   if (e.t === 'ejector' && !e._off && x.alone(e._n[0])) return 'no compressed air at P';
   if (e.t === 'lflow' && !e._off && (x.alone(e._n[0]) || x.alone(e._n[1]))) return 'one end is not connected – a flow meter belongs in the line, not beside it';
