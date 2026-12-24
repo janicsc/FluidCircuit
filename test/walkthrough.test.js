@@ -183,7 +183,7 @@ async function monkey(browser, seed) {
       p.errs.length = 0;
     }
   }
-  if (await p.evaluate(() => document.querySelector('#b-run').textContent.includes('Stop'))) await p.click('#b-run');
+  if (await p.evaluate(() => document.querySelector('#b-run').textContent.includes('Pause'))) await p.click('#b-run');
   const nEl = await p.evaluate(() => vacsim.sim.elements.length);
   ok(!issues.length, `seed ${start}: ${MONKEY} random actions (${Object.entries(counts).map(([k, v]) => k + ' ' + v).join(', ')}; ${nEl} parts at the end) without error or broken value` + (issues.length ? ' ' + issues.slice(0, 3).join(' / ') : ''));
   // state survives a reload

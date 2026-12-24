@@ -62,11 +62,14 @@ kbd{color:var(--dim);font:inherit;font-size:13px}
 #state{white-space:nowrap;min-width:32px;flex:none;font-weight:650}
 #state.warn{color:var(--warn)}
 #run{display:flex;align-items:center;gap:8px;flex:none}
-#run button{min-width:68px;font-weight:650}
+#run>button{min-width:68px;font-weight:650}
+#b-run{display:flex;align-items:center;justify-content:center;gap:7px;width:88px} /* same width for Pause and Run: the button stays under the pointer */
+#b-run svg{width:11px;height:12px;fill:currentColor;flex:none}
 #clock{background:var(--screen);color:var(--s-ink);border-radius:var(--r);font:600 16px/32px var(--num);min-width:136px;padding:0 12px;text-align:right;white-space:nowrap;flex:none}
-#run .spd{display:flex;align-items:center;gap:8px;color:var(--dim);white-space:nowrap}
-#run .spd input{width:84px}
-#speed-v{min-width:92px;color:var(--ink)}
+.spd>button{width:34px;padding:0;font-size:19px;line-height:1}
+#speed-v{width:138px;padding:5px 6px;border-radius:0;border-inline:0;white-space:nowrap}
+.spd .items{left:auto;right:-34px}
+.spd .items button{border-radius:var(--r)}
 #saved{color:var(--dim);font-size:14px;text-align:right;min-width:50px;white-space:nowrap}
 
 /* ---- Layout by workflow: parts (left) · circuit and scope (centre) · inspector and cycle/analysis (right); the gaps are the drag handles ---- */
@@ -301,10 +304,13 @@ dialog .ogl select{width:auto}
 /* ---- Small windows ---- */
 @media(max-width:1435px){
   #bar{gap:10px}
-  #medium label,#run .spd{font-size:0;gap:0}
+  #medium label{display:none}
   #medium select{width:132px}
-  #run .spd input{width:64px;margin-right:6px}
-  #speed-v{font-size:14px;min-width:86px}
+  #speed-v{width:120px}
+}
+@media(max-width:1330px){
+  #speed-v{width:72px}
+  #speed-v span{display:none}
 }
 @media(max-width:1240px){
   #bar{gap:4px;padding-left:10px}
@@ -314,7 +320,8 @@ dialog .ogl select{width:auto}
   #medium{gap:6px}
   #medium select{width:112px}
   #run{gap:5px;margin-left:6px}
-  #run button{min-width:56px;padding:5px 8px}
+  #run>button{min-width:56px;padding:5px 8px}
+  #b-run{width:78px}
   #clock{min-width:112px;padding:0 8px;font-size:15px}
 }
 /* the top bar takes two lines: menus and substance, simulation */

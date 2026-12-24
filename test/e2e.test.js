@@ -27,6 +27,7 @@ async function fresh(browser, ctxOpts = {}, keepTour = false) {
   await p.waitForTimeout(500);
   return p;
 }
+const setSpeed = async (p, v) => { await p.click('#speed-v'); await p.click(`#m-speed button:has(span:text-matches("^\\\\W*${v}$"))`); };
 const menuItem = async (p, menu, item) => { await p.click(`#menus .menu > button:text-is("${menu}")`); await p.click(`#menus .items button:has-text("${item}")`); };
 async function importCircuit(p, doc) {
   await menuItem(p, 'File', 'Save / load as text');
@@ -346,7 +347,7 @@ const KV = {
     };
     const loose = () => p.evaluate(() => { const c = {}; for (const e of vacsim.sim.elements) for (const q of [[e.x1, e.y1], ...(VAC.TYPES[e.t].n === 2 ? [[e.x2, e.y2]] : [])]) c[q] = (c[q] || 0) + 1; return Object.values(c).filter(v => v === 1).length; });
     const drawn = () => p.evaluate(() => JSON.stringify(vacsim.sim.elements.map(e => [e.t, e.x1, e.y1, e.x2, e.y2])));
-    const run0 = await p.textContent('#b-run'); if (run0 === 'Stop') await p.click('#b-run');
+    const run0 = await p.textContent('#b-run'); if (run0 === 'Pause') await p.click('#b-run');
     const d0 = await drawn(), l0 = await loose();
     const pIn = () => p.evaluate(() => { const e = vacsim.sim.elements.find(x => x.name === 'Dry pump'); return vacsim.sim.net.nodes[e._n[0]].p; });
     const p0 = await pIn();
@@ -367,7 +368,7 @@ const KV = {
     await p.focus('#cv'); await p.keyboard.press('Control+z'); await p.waitForTimeout(100);
     ok(await drawn() === d0, 'one Ctrl+Z removes the valve and joins the tube again');
     await p.keyboard.press('Escape'); await p.keyboard.press('Escape');
-    if (run0 === 'Stop') await p.click('#b-run');
+    if (run0 === 'Pause') await p.click('#b-run');
 
     // compare variants: total time first, “Use” in view, choices kept
     const rows = await sweep(p, 'Dry pump', 'S', '5, 20', 'cycle');
@@ -400,10 +401,25 @@ const KV = {
       const Kv = +r[0], q = +r[ci], ref = Kv * Math.sqrt(1000 / rho) * 1000 / 60;
       ok(near(q, ref, 0.005), `Kv ${Kv} at Δp 1 bar: ${q} l/min vs Kv·√(Δp/ρ) = ${ref.toFixed(2)} l/min`);
     }
+    // time controls: pause, reset and speed with one click or key each
+    await menuItem(p, 'Examples', 'vacuum chamber');
+    {
+      const speed = () => p.textContent('#speed-v'), time = () => p.evaluate(() => vacsim.sim.t);
+      await p.click('#spd-up'); const up = await speed(); await p.click('#spd-dn'); await p.click('#spd-dn');
+      ok(up === '30× real time' && await speed() === '3× real time', 'speed: + and − change it by one step');
+      await p.focus('#cv'); await p.keyboard.press('+'); ok(await speed() === '10× real time', 'speed: the keys + and − do the same');
+      await setSpeed(p, '10000×'); ok(await speed() === '10000× real time' && await p.isDisabled('#spd-up'), 'speed: every step can be chosen from the list, + ends at the fastest');
+      const width = await p.$eval('#b-run', b => b.offsetWidth);
+      await p.focus('#cv'); await p.keyboard.press('Space'); const t0 = await time(); await p.waitForTimeout(200);
+      ok(await time() === t0 && t0 > 0 && await p.textContent('#b-run') === 'Run' && await p.$eval('#b-run', b => b.offsetWidth) === width, 'Space pauses, the button keeps its size');
+      await p.keyboard.press('Home'); ok(await time() === 0 && await p.textContent('#b-run') === 'Run', 'Home resets the time, a paused simulation stays paused');
+      await p.keyboard.press('Space'); await setSpeed(p, '100×'); await p.waitForTimeout(2300);
+      await p.reload(); await p.waitForTimeout(600); ok(await speed() === '100× real time', 'the speed is kept after a reload');
+    }
     // live cycle in the editor = headless engine
     await menuItem(p, 'Examples', 'vacuum chamber');
     const ref = await p.evaluate(() => VAC.runCycle(JSON.parse(JSON.stringify({ elements: vacsim.sim.elements.map(e => { const o = {}; for (const k in e) if (k[0] !== '_') o[k] = e[k]; return o; }), cycle: vacsim.sim.cycle, sub: vacsim.sim.sub }))).total);
-    await p.$eval('#speed', el => { el.value = 2; el.dispatchEvent(new Event('input')); });
+    await setSpeed(p, '100×');
     await p.click('#c-run');
     await p.waitForFunction(() => /Cycle time/.test(document.querySelector('#c-res').textContent), null, { timeout: 60000 });
     const live = await p.evaluate(() => { const t = document.querySelector('#c-res tr.tot td+td').textContent; return parseFloat(t) * (/min/.test(t) ? 60 : 1); });
@@ -492,7 +508,7 @@ const KV = {
     await p.fill('#cu_rho', '850'); await p.press('#cu_rho', 'Tab');
     ok(await p.evaluate(() => vacsim.sim.fluid.rho) === 850 && await p.isHidden('#sel-row'), 'own liquid: density can be entered');
     // the published boiling point, seen in the interface
-    await menuItem(p, 'Examples', 'Water boils'); await p.$eval('#speed', el => { el.value = 1; el.dispatchEvent(new Event('input')); });
+    await menuItem(p, 'Examples', 'Water boils'); await setSpeed(p, '10×');
     const tb = await p.waitForFunction(() => { const e = vacsim.sim.elements.find(x => x.name === 'T outlet'); return vacsim.sim.two ? vacsim.sim.nodeT(e) : false; }, null, { timeout: 30000 }).then(h => h.jsonValue());
     ok(Math.abs(tb - 120.2) < 1, `example “Water boils”: evaporation starts at ${tb.toFixed(1)} °C (steam table: 120.2 °C at 2 bar)`);
     ok(await p.waitForFunction(() => document.querySelector('#state').textContent === 'liquid + vapour', null, { timeout: 3000 }).then(() => true, () => false), 'the badge changes from liquid to liquid + vapour');
@@ -533,7 +549,7 @@ const KV = {
   {
     const p = await fresh(browser);
     ok(await p.isHidden('#c-ph'), 'the p–h diagram is offered only with evaporation and condensation');
-    await menuItem(p, 'Examples', 'Refrigerator'); await p.$eval('#speed', el => { el.value = 2; el.dispatchEvent(new Event('input')); });
+    await menuItem(p, 'Examples', 'Refrigerator'); await setSpeed(p, '100×');
     ok(await p.evaluate(() => vacsim.sim.Tamb === 25 && vacsim.sim.two) && await p.textContent('#state') === 'liquid + vapour', 'refrigerator example starts at 25 °C');
     ok(await p.waitForFunction(() => vacsim.sim.elements.find(e => e.t === 'evaporator').T < 20, null, { timeout: 20000 }).then(() => true, () => false), 'the compartment cools down');
     await p.evaluate(() => vacsim.select(vacsim.sim.elements.find(e => e.t === 'compressor'))); await p.waitForTimeout(300);
@@ -562,7 +578,7 @@ const KV = {
       await p.mouse.move(...a); await p.mouse.down(); await p.mouse.move(...b, { steps: 5 }); await p.mouse.up();
     }
     await p.keyboard.press('Escape');
-    if (await p.textContent('#b-run') !== 'Stop') await p.click('#b-run');
+    if (await p.textContent('#b-run') !== 'Pause') await p.click('#b-run');
     await p.waitForTimeout(3000);
     const own = await p.evaluate(() => { const g = t => vacsim.sim.elements.find(e => e.t === t); return [vacsim.sim.elements.length, vacsim.sim.net.nodes.length, vacsim.sim.t, g('evaporator') && g('evaporator')._r.q, g('compressor') && g('compressor')._m]; });
     ok(own[0] === 5 && own[1] === 4 && own[3] > 0 && own[4] > 0, 'five parts drawn with the mouse make a working refrigerator: ' + own.map(x => typeof x === 'number' ? +x.toPrecision(3) : x).join(', '));
@@ -687,7 +703,7 @@ const KV = {
   // 7. Projects and the kept reference run ------------------------------------------------------
   {
     const p = await fresh(browser);
-    await p.$eval('#speed', el => { el.value = 2; el.dispatchEvent(new Event('input')); });
+    await setSpeed(p, '100×');
     await p.waitForTimeout(1500);
     await p.click('#s-keep');
     ok(await p.isVisible('#s-ref') && await p.evaluate(() => vacsim.scope.refs.length > 0), 'Keep as reference stores the curves');
@@ -904,7 +920,7 @@ const KV = {
     ok((await v()).n === 3 && (await v()).nodes === 3, 'key X places a 3/2 valve; its three ports are connected');
     ok(/2 ↔ 3 open, 1 closed/.test(await p.textContent('#info')), 'the inspector shows which ports are connected');
     ok(await p.isVisible('#i_C2') && await p.isHidden('#i_Kv2'), 'only the chosen flow data are shown, one value per path');
-    await p.keyboard.press('Escape'); if (await p.textContent('#b-run') !== 'Stop') await p.click('#b-run');
+    await p.keyboard.press('Escape'); if (await p.textContent('#b-run') !== 'Pause') await p.click('#b-run');
     await p.mouse.click(...await toScreen(p, 144, 160)); await p.waitForTimeout(1500);
     ok((await v()).on && /1 ↔ 2 open, 3 closed/.test(await p.textContent('#info')) && await p.isChecked('#i_on'), 'a click switches it, and the inspector follows');
     ok(await p.evaluate(() => vacsim.sim.nodeP(vacsim.sim.elements.find(e => e.t === 'chamber')) > 5000), 'and the cylinder is filled');
@@ -1240,7 +1256,7 @@ const KV = {
     await p.evaluate(() => [...document.querySelectorAll('#m-ex button')].find(b => /refrigerator/i.test(b.textContent)).click());
     await p.waitForFunction(() => /vapour/.test(document.getElementById('state').textContent));
     const cut = [];
-    for (const width of [1440, 1436, 1435, 1241, 1240, 1100]) {
+    for (const width of [1440, 1436, 1435, 1331, 1330, 1241, 1240, 1100]) {
       await p.setViewportSize({ width, height: 900 });
       const over = await p.evaluate(() => Math.round(document.getElementById('run').getBoundingClientRect().right - innerWidth));
       if (over > 0) cut.push(width + ' px: ' + over + ' px');
@@ -1464,7 +1480,7 @@ const KV = {
       { id: 1, t: 'source', x1: 0, y1: 160, x2: 0, y2: 96, p: 7000 }, { id: 2, t: 'wire', x1: 0, y1: 160, x2: 96, y2: 160 },
       { id: 3, t: 'valve3', x1: 96, y1: 160, x2: 224, y2: 160, on: true, tsw: 0, name: '3/2' }, { id: 4, t: 'wire', x1: 224, y1: 160, x2: 320, y2: 160 },
       { id: 5, t: 'source', x1: 320, y1: 160, x2: 320, y2: 96, p: 1013 }, { id: 6, t: 'source', x1: 160, y1: 192, x2: 160, y2: 256, p: 500 }] });
-    if (await p.textContent('#b-run') !== 'Stop') await p.click('#b-run');
+    if (await p.textContent('#b-run') !== 'Pause') await p.click('#b-run');
     const leads = () => p.evaluate(async () => {
       const { sim, view } = vacsim, cv = document.querySelector('#cv'), e = sim.elements.find(x => x.t === 'valve3'), m = VAC.middle(e), n = [0, 0, 0];
       const rgb = matchMedia('(prefers-color-scheme: light)').matches ? [28, 37, 40] : [255, 210, 63], k = cv.width / cv.clientWidth;

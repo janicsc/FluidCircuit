@@ -13,7 +13,9 @@
   const isLiq = () => sim.domain === 'liquid';
   let shownPhase = 'gas', shownEvap = false; // state the interface is built for; whether the substance can evaporate (offers the refrigeration parts)
   let running = true;
-  let speedExp = 1;
+  const SPEEDS = [0.1, 0.3, 1, 3, 10, 30, 100, 300, 1000, 3000, 10000]; // simulated seconds per second
+  const speedStep = exp => clamp(Math.round((exp + 1) * 2), 0, SPEEDS.length - 1); // saved as a power of ten: -1, -0.5 … 4; older circuits also have values between
+  let speedI = 4;
   let folds = {}; // folded groups of the parts list
   const SPECIAL = { 'High-vacuum pumps': ['roots', 'turbo', 'diffusion', 'cryo', 'ion'], Refrigeration: ['compressor', 'condenser', 'txv', 'evaporator', 'receiver'] };
   const view = { ox: 40, oy: 40, s: 1 };
@@ -1869,6 +1871,8 @@
     if (k === 'Delete' || k === 'Backspace') { deleteEls(selection.size ? [...selection] : hover ? [hover] : []); return; }
     if (k === 'Escape') { if (mode === 'select') selection.clear(); setMode('select'); closeMenus(); return; } // first stop placing, then deselect
     if (k === ' ') { ev.preventDefault(); setRunning(!running); return; }
+    if ('+=-−'.includes(k)) { setSpeed(speedI + (k === '+' || k === '=' ? 1 : -1)); return; }
+    if (k === 'Home' && (ev.target === cv || ev.target === document.body || ev.target.closest('#run'))) { ev.preventDefault(); resetSim(); return; }
     if (!ev.altKey && panels.key(k)) return;
     const pr = PRESETS.find(p => p.key === k.toLowerCase());
     if (pr) { if (pr.id === 'lib') openLibrary(); else setMode(pr.id); }
@@ -2236,7 +2240,7 @@
 <li><b>Keyboard only</b>: Tab to the circuit, arrow keys select elements, Enter edits, O switches a valve or pump, Shift+arrows move, Delete removes. With a component picked (or its key pressed): arrows move a cursor, Enter sets the start, Enter again places it.</li>
 <li><b>Values</b>: select a part to see its live values and change its parameters in the inspector on the right (applied with Enter); hover a part for a quick look; double-click for the full dialog with the parts library and, for pumps, the pump curve with the operating point.</li>
 <li><b>Steady state…</b> computes final pressures, flows and temperatures and the pump operating points with everything switched as now. <b>Keep as reference</b> (scope) keeps the curves dashed to compare the next run. <b>File › Projects</b> stores named versions of the circuit.</li>
-<li>Save as project Ctrl+S, undo Ctrl+Z, redo Ctrl+Y, copy/paste Ctrl+C/V, delete Del, run/stop Space, pan with Alt- or middle-drag, zoom with the wheel.</li>
+<li>Save as project Ctrl+S, undo Ctrl+Z, redo Ctrl+Y, copy/paste Ctrl+C/V, delete Del, pause/run Space, reset Home, simulation speed − and +, pan with Alt- or middle-drag, zoom with the wheel.</li>
 <li><b>Cycle and variants</b>: Edit cycle… scripts valve and pump switching with wait conditions; Run cycle measures the step times and the compressed air used. Compare variants… repeats the cycle (or the steady state) for a list of tube diameters, pump speeds, Kv values …; File › Results table exports the live values as CSV.</li>
 <li><b>Design report</b>: File › Download PDF report writes circuit, cycle times with a pressure curve, steady state, warnings and all input values to a PDF. The circuit is embedded in the PDF: File › Open file… (Ctrl+O) or dropping the PDF on the circuit continues from it.</li>
 <li><b>Share</b>: File › Share link… puts the whole circuit into a link. Opening a link keeps your own circuit under File › Projects.</li>
@@ -2417,21 +2421,35 @@
   });
 
   // side panel
-  function setRunning(r) { running = r; cyclePause = false; $('#b-run').textContent = r ? 'Stop' : 'Run'; $('#b-run').classList.toggle('primary', r); }
-  $('#b-run').addEventListener('click', () => setRunning(!running));
-  $('#b-reset').addEventListener('click', () => { sim.reset(); sim.startTimer(); timerByReset = true; clearScope(); resume(); });
-  const speedEl = $('#speed');
-  function showSpeed() {
-    const s = 10 ** speedExp;
-    $('#speed-v').textContent = (s >= 10 ? Math.round(s) : s.toFixed(s < 1 ? 2 : 1)) + '× real time';
-    speedEl.setAttribute('aria-valuetext', $('#speed-v').textContent);
+  function setRunning(r) { running = r; cyclePause = false;
+    const b = $('#b-run');
+    b.innerHTML = r ? '<svg viewBox="0 0 11 12" aria-hidden="true"><path d="M1 0h3v12H1zM7 0h3v12H7z"/></svg>Pause' : '<svg viewBox="0 0 11 12" aria-hidden="true"><path d="M1 0 11 6 1 12Z"/></svg>Run';
+    b.title = r ? 'Pause the simulation (Space)' : 'Continue the simulation (Space)';
+    b.classList.toggle('primary', !r); // stands out while nothing moves
   }
-  speedEl.addEventListener('input', () => { speedExp = +speedEl.value; ownSpeed = true; showSpeed(); dirty = true; });
+  $('#b-run').addEventListener('click', () => setRunning(!running));
+  function resetSim() { sim.reset(); sim.startTimer(); timerByReset = true; clearScope(); resume(); }
+  $('#b-reset').addEventListener('click', resetSim);
+  // Speed in fixed steps instead of a slider: one click or key per step, or any step directly from the list
+  const speedName = v => `${v}×`;
+  const perSecond = v => (v < 1 ? `1 s takes ${Math.round(1 / v)} s` : v === 1 ? 'real time' : `${v < 60 ? v + ' s' : v < 3600 ? +(v / 60).toPrecision(2) + ' min' : +(v / 3600).toPrecision(2) + ' h'} per second`);
+  function showSpeed() {
+    const v = SPEEDS[speedI], b = $('#speed-v');
+    b.innerHTML = `${speedName(v)}<span> real time</span>`;
+    b.title = `Simulation speed: ${perSecond(v)}. Click for all speeds`;
+    b.setAttribute('aria-label', `Speed ${speedName(v)} real time`);
+    $('#spd-dn').disabled = speedI === 0; $('#spd-up').disabled = speedI === SPEEDS.length - 1;
+    menu('#m-speed', [{ h: 'Simulation speed (keys − and +)' }, ...SPEEDS.map((x, i) => [(i === speedI ? '✓ ' : '\u2003') + speedName(x), () => setSpeed(i), perSecond(x)])]);
+  }
+  function setSpeed(i) { speedI = clamp(i, 0, SPEEDS.length - 1); ownSpeed = true; showSpeed(); dirty = true; }
+  initMenu($('.spd .menu'));
+  $('#spd-dn').addEventListener('click', () => setSpeed(speedI - 1));
+  $('#spd-up').addEventListener('click', () => setSpeed(speedI + 1));
   // examples with fast motions run slower; the next circuit goes back unless the speed was set by hand
   let ownSpeed = true;
   function exampleSpeed(v) {
     if (v == null && ownSpeed) return;
-    ownSpeed = v == null; speedExp = v ?? 1; speedEl.value = String(speedExp); showSpeed();
+    ownSpeed = v == null; speedI = speedStep(v ?? 1); showSpeed();
   }
   // ---- Substance and state ---------------------------------------------------------------------------
   {
@@ -3226,14 +3244,14 @@
   // ---- Persistence -------------------------------------------------------------------------------
   const KEY = 'vacsim.v3';
   // {v: 3, speed, doc}: one circuit. Up to v2 there were two, {active, gas, liquid}; that entry is left untouched in the browser.
-  const fullState = () => ({ v: 3, speed: speedExp, ...(ownSpeed ? {} : { exSpeed: true }), doc: { ...medium(), cycle: sim.cycle || null, notes, elements: JSON.parse(serialize(sim.elements)), traces: scope.traces.map(t => t.id) } });
+  const fullState = () => ({ v: 3, speed: speedI / 2 - 1, ...(ownSpeed ? {} : { exSpeed: true }), doc: { ...medium(), cycle: sim.cycle || null, notes, elements: JSON.parse(serialize(sim.elements)), traces: scope.traces.map(t => t.id) } });
   function save() {
     try { localStorage.setItem(KEY, JSON.stringify(fullState())); $('#saved').textContent = '✓ Saved'; $('#saved').title = 'Saved in this browser'; }
     catch (_) { $('#saved').textContent = 'Not saved – browser storage unavailable'; }
   }
   function applyState(o) {
     const { doc: d, fixed } = VAC.cleanCircuit(o.doc); // may have been saved before files were checked
-    if (Number.isFinite(o.speed)) { speedExp = clamp(o.speed, +speedEl.min, +speedEl.max); speedEl.value = speedExp; ownSpeed = !o.exSpeed; showSpeed(); }
+    if (Number.isFinite(o.speed)) { speedI = speedStep(o.speed); ownSpeed = !o.exSpeed; showSpeed(); }
     setMedium(d, d.elements);
     load(d.elements, true);
     sim.cycle = d.cycle;
@@ -3368,7 +3386,7 @@
     ['#menus', 'Examples and files', 'Examples has ready-made circuits sorted by field: compressed air, hydraulics, cooling, vacuum, refrigeration. File has the results report (CSV, PDF) and save / load.'],
     ['#tools', '1 · Build', 'Pick a part (or type its key), then drag on the grid to place it. Parts connect where their ends meet.'],
     ['#side', '2 · Set values', 'Select a part to see its live values and change its parameters here. Nothing selected: temperature, state of the substance and notes of the circuit.'],
-    ['#run', '3 · Simulate', 'Run / Stop, Reset and the simulation speed. Hover a part to see its pressures and flow; click a valve or pump to switch it.'],
+    ['#run', '3 · Simulate', 'Pause and Run (Space), Reset (Home) and the simulation speed: − and + change it in steps, a click on the number lists all speeds. Hover a part to see its pressures and flow; click a valve or pump to switch it.'],
     ['#cycle', '4 · Analyse', 'Edit cycle… scripts the valve and pump switching, Run cycle measures each step. Steady state and Compare variants answer “what if”.'],
     ['#scope', 'Scope', 'Gauges and sensors are plotted over time. Right-click an element to add it to or remove it from the scope.'],
   ];
@@ -3405,7 +3423,7 @@
     const realDt = Math.min((now - last) / 1000, 0.1);
     last = now;
     if (running && sim.net && realDt > 0) { // two frames can carry the same time; a step of 0 s has no solution and blocked the page
-      const simDt = 10 ** speedExp * realDt;
+      const simDt = SPEEDS[speedI] * realDt;
       const n = crun && !crun.done ? Math.min(400, Math.max(8, Math.ceil(simDt / (isLiq() ? 0.2 : 0.05)))) : 8; // finer steps while a cycle is measured
       if (sim.two) { // large implicit steps; if the computer is too slow the clock runs slower instead of blocking the page
         const m = Math.min(crun && !crun.done ? 40 : 3, Math.max(1, Math.ceil(simDt / 2))), t0 = performance.now();
@@ -3434,7 +3452,7 @@
   undoStack = []; redoStack = [];
   syncMedium();
   renderCycle();
-  speedEl.value = speedExp; showSpeed();
+  showSpeed();
   setMode('select');
   setRunning(true);
   updateEmpty();
