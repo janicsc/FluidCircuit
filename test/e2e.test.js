@@ -1319,6 +1319,28 @@ const KV = {
     await p.context().close();
   }
 
+  // Faults inside the program: a message, the page goes on, no work is lost ----------------------------------
+  {
+    const p = await fresh(browser), time = () => p.evaluate(() => vacsim.sim.t), msg = () => p.textContent('#toast');
+    await p.evaluate(() => { const s = vacsim.sim, next = s.next; s.next = () => { s.next = next; throw new Error('test fault'); }; });
+    await p.waitForTimeout(300);
+    ok(await p.textContent('#b-run') === 'Run' && /Paused.*test fault/.test(await msg()), 'an error in one step pauses with a message (' + await msg() + ')');
+    const t = await time(); await p.click('#b-run'); await p.waitForTimeout(300);
+    ok(await time() > t, 'Run goes on after the error');
+    await p.evaluate(() => { vacsim.sim.elements[0].name = 'MY OWN WORK'; }); // saved when the page closes
+    await p.addInitScript(() => { // the first circuit of the next start cannot be opened
+      if (sessionStorage.failed) return; sessionStorage.failed = 1;
+      let V; Object.defineProperty(window, 'VAC', { configurable: true, get: () => V, set(v) { V = v; let S = v.Sim; const f = S && S.prototype.rebuild; if (f) S.prototype.rebuild = function (k) { S.prototype.rebuild = f; throw new Error('test fault at the start'); }; } });
+    });
+    await p.reload(); await p.waitForTimeout(1200);
+    const kept = () => p.evaluate(() => (localStorage.getItem('vacsim.projects') || '').includes('MY OWN WORK'));
+    ok(/could not be opened. It is kept/.test(await msg()) && await kept(), 'a circuit that cannot be opened is kept as a project (' + await msg() + ')');
+    await p.click('#toast-a'); await p.click('#dlg :text("could not be opened")'); await p.waitForTimeout(300);
+    ok(await p.evaluate(() => vacsim.sim.elements.some(e => e.name === 'MY OWN WORK')), 'and opens from the list of projects');
+    ok(p.errs.length === 2 && p.errs.every(e => /test fault/.test(e)), 'only the two test faults are logged ' + p.errs.join(' | '));
+    await p.context().close();
+  }
+
   // 12. Files from other people: no code runs, no freeze, the user is told what was replaced --------------
   {
     const p = await fresh(browser);

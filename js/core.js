@@ -3399,6 +3399,7 @@
   var CAVITY = 200;
   var cavityFloor = (sim) => sim.domain === "liquid" && sim.parts.some((e) => e.t === "cyl" && !e._off) ? (sim.fluid.pv || 0) + 0.01 - PATM / 1e3 : -Infinity;
   var noStore = (e, two2) => two2 && TYPES[e.t].store ? "not calculated while the substance can evaporate or condense" : "";
+  var NOT_SOLVED = "the calculation did not converge in this step";
   var rec = (x) => x;
   var Sim = class {
     sub;
@@ -3424,6 +3425,12 @@
     /** start of the cycle timer */
     tEvent = 0;
     floor = -Infinity;
+    /** step that was accurate last, s */
+    h = 1e-3;
+    /** steps without a solution, recently */
+    fails = 0;
+    /** node whose flows do not balance, or -1 */
+    bad = -1;
     taken;
     /** temperature of the liquid properties: mean of the circuit */
     propT = 20;
@@ -3526,6 +3533,9 @@
         const T = TYPES[e.t];
         return T.split ? e._parts = T.split(e) : [e];
       });
+      this.h = 1e-3;
+      this.bad = -1;
+      this.fails = 0;
       this.net = buildNet(this.parts, prev, Object.assign({}, this.dom, { T0: this.Tamb }));
       for (const e of this.elements) if (e._parts) {
         e._n = [];
@@ -3541,6 +3551,12 @@
         this.propT = src.length ? src.reduce((a, x) => a + x.fixedT, 0) / src.length : this.Tamb;
       }
       if (this.two) init(this, prev ? "edit" : "fresh");
+      else if (!prev && this.domain === "liquid") {
+        const p = this.solve(this.pressures(), 0.1).p;
+        this.net.nodes.forEach((x, i) => {
+          x.p = Math.max(p[i], this.floor);
+        });
+      }
       this.evaluate();
       this.fresh = !prev;
       this.checkState(0);
@@ -3558,6 +3574,11 @@
         e._Q = a._Q;
         e._Q2 = b._Q;
         e.warn = e._parts.map((x2) => x2.warn).find(Boolean) || "";
+      }
+      for (const e of this.elements) {
+        const on = !this.two && this.bad >= 0 && !e._off && e.t !== "wire" && e._n.includes(this.bad);
+        if (on && !e.warn) e.warn = NOT_SOLVED;
+        else if (!on && e.warn === NOT_SOLVED) e.warn = "";
       }
       const x = openEnds(this);
       for (const e of this.elements) if (TYPES[e.t].pump || e.t === "lflow" || e.t === "cyl" || e.t === "ejector" || e.t === "accu" || e.t === "valve4") {
@@ -3602,7 +3623,7 @@
       if (this.two) evaluate(this, 0);
       else evalFlows(this.parts, this.pressures(), this.ctx, this.F, null);
     }
-    // One implicit (backward Euler) step from p0 by Newton; returns {p, conv}
+    // One implicit (backward Euler) step from p0 by Newton; returns {p, conv, bad}
     solve(p0, dt) {
       const nodes = this.net.nodes, n = nodes.length, ctx = Object.assign(this.ctx, { dt, p0 }), pos = this.dom.positive;
       const p = p0.slice(), Ft = new Float64Array(n);
@@ -3682,63 +3703,89 @@
         }
         for (let i = 0; i < n; i++) p[i] = best[i];
       }
-      return { p, conv: conv || worst < 1e-3 };
-    }
-    // Adaptive: halve the step where Newton does not converge (valve switching, choking)
-    solveAdaptive(p0, dt, depth) {
-      const r = this.solve(p0, dt);
-      const ctx = Object.assign(this.ctx, { dt, p0 }), moved = this.parts.filter((e) => !e._off && e._n[0] !== e._n[1] && TYPES[e.t].store);
-      const each = (f) => moved.some((e) => f(TYPES[e.t], e, r.p[e._n[0]], r.p[e._n[1]]));
-      if (depth >= 10 || r.conv && !each((T, e, pa, pb) => T.coarse(e, pa, pb, ctx))) {
-        if (this.taken != null) {
-          evalFlows(this.parts, r.p, ctx, this.F, null);
-          this.net.nodes.forEach((x, i) => {
-            if (x.fixed != null && x.fixed > PATM * 1.01) this.taken += Math.max(-this.F[i], 0) * dt;
-          });
-        }
-        each((T, e, pa, pb) => T.commit(e, pa, pb, ctx));
-        return r.p;
-      }
-      const pm = this.solveAdaptive(p0, dt / 2, depth + 1);
-      return this.solveAdaptive(pm, dt / 2, depth + 1);
-    }
-    step(dt) {
-      if (!(dt > 0)) return;
-      const moving = this.elements.filter((e) => e._parts && TYPES[e.t].maxStep(e) < Infinity);
-      if (moving.length) {
-        const h = Math.min(dt, ...moving.map((e) => TYPES[e.t].maxStep(e)));
-        for (const e of moving) TYPES[e.t].move(e, h);
-        this.advance(h);
-        if (dt - h > 1e-9 * dt) this.step(dt - h);
-        return;
-      }
-      this.advance(dt);
-    }
-    advance(dt) {
-      const nodes = this.net.nodes, n = nodes.length;
-      if (!n) {
-        this.t += dt;
-        return;
-      }
-      if (this.two) {
-        step(this, dt);
-        this.checkState(dt);
-        this.t += dt;
-        this.checkTimers(dt);
-        return;
-      }
-      const ctx = this.ctx;
-      const p = this.solveAdaptive(this.pressures(), dt, 0);
-      for (let i = 0; i < n; i++) nodes[i].p = p[i];
+      if (conv || worst < 1e-3) return { p, conv: true, bad: -1 };
       evalFlows(this.parts, p, ctx, this.F, null);
-      ctx.t = this.t + dt;
+      const through = new Float64Array(n);
+      for (const e of this.parts) if (e._n) for (const i of e._n) through[i] += Math.abs(e._Q || 0) / 2;
+      let bad = -1, most = 1e-4;
+      for (let i = 0; i < n; i++) if (nodes[i].fixed == null) {
+        const r = Math.abs(this.F[i] - (held(i, p[i]) - held(i, p0[i])) / dt) / (through[i] || 1e-300);
+        if (!(r <= most)) {
+          most = r;
+          bad = i;
+        }
+      }
+      return { p, conv: bad < 0, bad };
+    }
+    /** Change of the pressures during a step relative to what is accurate enough (1): 2 % in a chamber; parts that store judge it themselves */
+    change(p0, p, dt) {
+      const ctx = Object.assign(this.ctx, { dt, p0 });
+      let c = 0;
+      for (const e of this.parts) {
+        const T = TYPES[e.t], [a, b] = e._n;
+        if (e._off || a === b) continue;
+        if (e.t === "chamber") c = Math.max(c, Math.abs(p[a] - p0[a]) / Math.max(p[a], p0[a]) / 0.02);
+        else if (T.store && T.coarse(e, p[a], p[b], ctx)) c = Math.max(c, 4);
+      }
+      return c;
+    }
+    /** Pressures after a step of at most max; returns its length. The step gets shorter until it is accurate and can be solved. */
+    flow(max) {
+      const nodes = this.net.nodes, p0 = this.pressures();
+      let dt = Math.min(max, this.h), tries = 0, r, c;
+      for (; ; tries++, dt /= 2) {
+        r = this.solve(p0, dt);
+        c = this.change(p0, r.p, dt);
+        if (r.conv ? c <= 1.5 || tries >= 20 : tries >= (this.fails > 100 ? 0 : 10)) break;
+      }
+      this.fails = Math.max(0, this.fails + (r.conv ? -1 : 1));
+      this.bad = r.bad;
+      const grow = r.conv ? clamp(1 / c, 0.2, 2) : 32;
+      if (dt === this.h || tries || grow < 2) this.h = dt * grow;
+      const ctx = Object.assign(this.ctx, { dt, p0 }), p = r.p;
+      if (this.taken != null) {
+        evalFlows(this.parts, p, ctx, this.F, null);
+        nodes.forEach((x, i) => {
+          if (x.fixed != null && x.fixed > PATM * 1.01) this.taken += Math.max(-this.F[i], 0) * dt;
+        });
+      }
+      for (const e of this.parts) if (TYPES[e.t].store && !e._off && e._n[0] !== e._n[1]) TYPES[e.t].commit(e, p[e._n[0]], p[e._n[1]], ctx);
+      nodes.forEach((x, i) => {
+        x.p = p[i];
+      });
+      const end = this.ctx;
+      evalFlows(this.parts, p, end, this.F, null);
+      end.t = this.t + dt;
       for (const e of this.elements) {
         const T = TYPES[e.t];
-        if (T.step && !e._off) T.step(e, dt, p[e._n[0]], p[e._n[1]], ctx, e._Q || 0);
+        if (T.step && !e._off) T.step(e, dt, p[e._n[0]], p[e._n[1]], end, e._Q || 0);
       }
-      this.checkState(dt);
+      return dt;
+    }
+    /** One step, at most max seconds and as long as accuracy allows; returns its length. The only way time goes on. */
+    next(max) {
+      if (!(max > 0)) return 0;
+      const moving = this.elements.filter((e) => e._parts && TYPES[e.t].maxStep(e) < Infinity);
+      let dt = Math.min(max, ...moving.map((e) => TYPES[e.t].maxStep(e)));
+      if (this.net.nodes.length) {
+        const f = this.elements.map((e) => e.f || 0), T = this.elements.map((e) => e.T);
+        if (this.two) step(this, dt);
+        else dt = this.flow(dt);
+        this.checkState(dt);
+        this.elements.forEach((e, i) => {
+          const c = Math.max(Math.abs((e.f || 0) - f[i]) / 0.02, T[i] == null || e.T == null ? 0 : Math.abs(e.T - T[i]));
+          if (c > 0) this.h = Math.min(this.h, dt / c);
+        });
+      }
+      for (const e of moving) TYPES[e.t].move(e, dt);
       this.t += dt;
       this.checkTimers(dt);
+      return dt;
+    }
+    step(dt) {
+      const end = this.t + dt;
+      for (let left = dt; left > 1e-9 * dt; ) left -= this.next(left);
+      this.t = end;
     }
     nodeP(e, i = 0) {
       return this.net.nodes[e._n[i]].p;

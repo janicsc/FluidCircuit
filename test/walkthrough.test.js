@@ -232,11 +232,11 @@ async function regressions(browser) {
   ok(await p.evaluate(() => document.activeElement.textContent === 'Help'), 'closing a dialog opened from a menu returns focus to that menu');
   // two frames with the same time gave a time step of 0 s, which kept the solver busy for up to a minute in large circuits
   const zero = await p.evaluate(() => new Promise(done => {
-    const raf = window.requestAnimationFrame, step = vacsim.sim.step, dts = [];
+    const raf = window.requestAnimationFrame, next = vacsim.sim.next, dts = [];
     let now = performance.now(), k = 0;
-    vacsim.sim.step = function (dt) { dts.push(dt); return dt > 0 ? step.call(this, dt) : undefined; };
+    vacsim.sim.next = function (dt) { dts.push(dt); return dt > 0 ? next.call(this, dt) : 0; };
     window.requestAnimationFrame = f => raf.call(window, () => { if (k++ % 2) now += 16; f(now); }); // every time twice
-    setTimeout(() => { window.requestAnimationFrame = raf; delete vacsim.sim.step; done({ n: dts.length, zero: dts.filter(x => !(x > 0)).length }); }, 500);
+    setTimeout(() => { window.requestAnimationFrame = raf; delete vacsim.sim.next; done({ n: dts.length, zero: dts.filter(x => !(x > 0)).length }); }, 500);
   }));
   ok(zero.n > 0 && !zero.zero, `frames with the same time cause no time step of 0 s (${zero.n} steps, ${zero.zero} of 0 s)`);
   ok(!p.errs.length, 'no errors in the regression checks' + (p.errs.length ? ' ' + p.errs[0] : ''));

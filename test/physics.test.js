@@ -150,14 +150,14 @@ function station(backing) {
   ok(!a.failed && !b.failed, 'pump-down and vent cycle completes at dt 0.01 and 0.2 s');
   ok(Math.abs(a.total - b.total) / a.total < 0.01, `cycle time ${a.total.toFixed(1)} s (dt 0.01) vs ${b.total.toFixed(1)} s (dt 0.2)`);
 }
-// every example builds a finite network and steps without subdividing
+// every example builds a finite network and hardly ever has to repeat a step
 {
   for (const ex of VAC_EXAMPLES) {
     const s = new Sim(ex.sub); s.elements = JSON.parse(JSON.stringify(ex.els)); s.reset();
-    let calls = 0; const o = s.solve.bind(s); s.solve = (p, dt) => { calls++; return o(p, dt); };
-    for (let i = 0; i < 50; i++) { s.step(0.05); if (!i) calls = Math.min(calls, 1); } // the very first step from empty lines may be divided
+    let calls = 0, steps = 0; const o = s.solve.bind(s), next = s.next.bind(s); s.solve = (p, dt) => { calls++; return o(p, dt); }; s.next = m => { steps++; return next(m); };
+    for (let i = 0; i < 50; i++) s.step(0.05);
     const fin = s.net.nodes.every(n => isFinite(n.p) && isFinite(n.V));
-    ok(fin && calls <= (ex.els.some(e => e.t === 'cyl') ? 120 : 60) /* steps are divided while a piston moves */, `example ${ex.id}: finite (${fin}), ${calls} solves / 50 steps`);
+    ok(fin && calls <= steps * 1.2 + 10, `example ${ex.id}: finite (${fin}), ${calls} solves / ${steps} steps in 2.5 s`);
   }
 }
 // large steps (steady state, fast replay): Newton with line search must converge without
@@ -165,9 +165,9 @@ function station(backing) {
 {
   for (const ex of VAC_EXAMPLES) {
     const s = new Sim(ex.sub); s.elements = JSON.parse(JSON.stringify(ex.els)); s.reset();
-    let calls = 0; const o = s.solve.bind(s); s.solve = (p, dt) => { calls++; return o(p, dt); };
-    let dt = 0.05, steps = 0; const t0 = Date.now();
-    while (s.t < 900) { s.step(dt); steps++; dt = Math.min(dt * 1.05, 5); }
+    let calls = 0, steps = 0; const o = s.solve.bind(s), next = s.next.bind(s); s.solve = (p, dt) => { calls++; return o(p, dt); }; s.next = m => { steps++; return next(m); };
+    let dt = 0.05; const t0 = Date.now();
+    while (s.t < 900) { s.step(dt); dt = Math.min(dt * 1.05, 5); }
     ok(calls <= steps * 1.5 && Date.now() - t0 < 3000, `example ${ex.id}: 900 s in growing steps up to 5 s: ${calls} solves / ${steps} steps, ${Date.now() - t0} ms`);
   }
 }
@@ -218,6 +218,26 @@ function station(backing) {
     while (s.nodeP(s.elements[0]) > 1 && s.t < 600) s.step(0.2); return s.t; };
   const t10 = run(''), t5 = run('1000:5, 1:5');
   ok(Math.abs(t5 / t10 - 2) < 0.05, `speed curve replaces S: 1 mbar after ${t5.toFixed(0)} s at 5 l/s vs ${t10.toFixed(0)} s at 10 l/s`);
+}
+// The solver chooses its own steps, so a measured time does not depend on the simulation speed (0.1x to 10000x, 60 pictures per second)
+{
+  const ex = VAC_EXAMPLES.find(x => x.id === 'cycle'), time = speed => {
+    const s = VAC.simOf({ elements: JSON.parse(JSON.stringify(ex.els)).map((e, i) => ({ ...e, id: i + 1 })) });
+    s.startTimer(); s.elements.find(e => e.name === 'Pump valve').open = true; s.rebuild(true);
+    const g = s.elements.find(e => e.name === 'Pirani');
+    while (g.tHit == null && s.t < 1000) for (let left = speed / 60; left > 1e-9 && g.tHit == null;) left -= s.next(left);
+    return g.tHit;
+  };
+  const t = [0.1, 1, 10, 100, 1000, 10000].map(time);
+  ok(Math.max(...t) / Math.min(...t) < 1.02, `time to the target at 0.1x to 10000x: ${t.map(x => x.toFixed(2)).join(' ')} s`);
+}
+// A step that cannot be solved is reported at the part, does not stop the calculation, and the warning goes away again
+{
+  const ex = VAC_EXAMPLES.find(x => x.id === 'cycle'), s = VAC.simOf({ elements: ex.els }), solve = s.solve, warned = () => s.elements.some(e => /did not converge/.test(e.warn));
+  s.solve = function (...a) { return { ...solve.apply(this, a), conv: false, bad: s.net.nodes.findIndex(n => n.fixed == null) }; };
+  s.step(0.1); const during = warned(), t = s.t;
+  delete s.solve; s.step(0.1);
+  ok(during && Math.abs(t - 0.1) < 1e-9 && !warned(), 'a step without a solution: warning, the time goes on, no warning afterwards');
 }
 // A step of 0 s (two animation frames with the same time) changes nothing and is not subdivided
 {

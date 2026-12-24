@@ -2421,7 +2421,7 @@
   });
 
   // side panel
-  function setRunning(r) { running = r; cyclePause = false;
+  function setRunning(r) { running = r; if (r) lastError = ''; cyclePause = false;
     const b = $('#b-run');
     b.innerHTML = r ? '<svg viewBox="0 0 11 12" aria-hidden="true"><path d="M1 0h3v12H1zM7 0h3v12H7z"/></svg>Pause' : '<svg viewBox="0 0 11 12" aria-hidden="true"><path d="M1 0 11 6 1 12Z"/></svg>Run';
     b.title = r ? 'Pause the simulation (Space)' : 'Continue the simulation (Space)';
@@ -3346,9 +3346,10 @@
   }
 
   function restoreSaved() {
+    let o = null;
     try {
       const get = k => JSON.parse(localStorage.getItem(k) || 'null');
-      let o = get(KEY);
+      o = get(KEY);
       if (!o) { // first start after the two modes were merged
         const v2 = get('vacsim.v2'), v1 = get('vacsim.v1');
         const [a, b] = splitOld(v2 || (v1 ? { active: 'gas', speed: v1.speed, gas: v1 } : {}));
@@ -3364,7 +3365,16 @@
       }
       applyState(o);
       return true;
-    } catch (_) { return false; }
+    } catch (err) { // the example that is shown instead will be saved in its place, so it is kept as a project
+      console.error(err);
+      sim.elements = [];
+      if (!o || !o.doc) return false;
+      const name = `Circuit that could not be opened (${new Date().toLocaleString()})`;
+      projects.unshift({ name, at: Date.now(), state: o });
+      const kept = saveProjects();
+      setTimeout(() => toast(kept ? `Your last circuit could not be opened. It is kept as project “${name}”` : 'Your last circuit could not be opened', kept ? ['Projects…', () => openProjects()] : undefined), 700);
+      return false;
+    }
   }
 
   // ---- Empty state -----------------------------------------------------------------------------
@@ -3419,26 +3429,39 @@
 
   // ---- Main loop ---------------------------------------------------------------------------------
   let last = performance.now(), saveT = 0;
+  // The simulation chooses its own steps (Sim.next), so the result does not depend on the speed. If the computer is too slow, the
+  // clock runs slower. While a cycle is measured, its conditions are checked at least this often.
+  const BUDGET = 25; // ms of calculation per picture
+  function advance(simDt) {
+    const end = performance.now() + BUDGET, most = sim.two ? 2 : crun && !crun.done ? (isLiq() ? 0.2 : 0.05) : Infinity;
+    for (let left = simDt; left > 1e-9 * simDt && performance.now() < end;) {
+      left -= sim.next(Math.min(left, most));
+      if (crun && !crun.done) { tickCycle(); if (crun.done) break; } else sampleScope();
+    }
+    if (crun && crun.done && !crun.shown) cycleEnd();
+  }
+  // Any error ends here: pause and say so. The next picture is ordered first, so the page never stands still.
+  let lastError = '';
+  function failed(err) {
+    setRunning(false);
+    if (String(err) === lastError) return; // the same one with every picture
+    lastError = String(err); console.error(err);
+    toast(`Paused, because the calculation failed (${err.message}). Your circuit is kept. Undo the last change or press Run to go on.`, undoStack.length ? ['Undo', undo] : undefined);
+  }
   function frame(now) {
+    requestAnimationFrame(frame);
     const realDt = Math.min((now - last) / 1000, 0.1);
     last = now;
-    if (running && sim.net && realDt > 0) { // two frames can carry the same time; a step of 0 s has no solution and blocked the page
-      const simDt = SPEEDS[speedI] * realDt;
-      const n = crun && !crun.done ? Math.min(400, Math.max(8, Math.ceil(simDt / (isLiq() ? 0.2 : 0.05)))) : 8; // finer steps while a cycle is measured
-      if (sim.two) { // large implicit steps; if the computer is too slow the clock runs slower instead of blocking the page
-        const m = Math.min(crun && !crun.done ? 40 : 3, Math.max(1, Math.ceil(simDt / 2))), t0 = performance.now();
-        for (let i = 0; i < m && performance.now() - t0 < 40; i++) { sim.step(simDt / m); if (crun && !crun.done) { tickCycle(); if (crun.done) break; } }
-      } else for (let i = 0; i < n; i++) { sim.step(simDt / n); if (crun && !crun.done) { tickCycle(); if (crun.done) break; } }
-      if (crun && crun.done && !crun.shown) cycleEnd(); else sampleScope();
-    }
-    $('#clock').textContent = 't = ' + fmtTime(sim.t);
-    render(realDt);
-    drawScope();
-    infoTimer += realDt;
-    if (infoTimer > 0.15) { infoTimer = 0; updateInfo(); updateLegend(); updatePointers(); updateState(); updateEmpty(); if (crun) renderCycle(); }
+    try {
+      if (running && sim.net) advance(SPEEDS[speedI] * realDt);
+      $('#clock').textContent = 't = ' + fmtTime(sim.t);
+      render(realDt);
+      drawScope();
+      infoTimer += realDt;
+      if (infoTimer > 0.15) { infoTimer = 0; updateInfo(); updateLegend(); updatePointers(); updateState(); updateEmpty(); if (crun) renderCycle(); }
+    } catch (err) { failed(err); }
     saveT += realDt;
     if (saveT > 2 && dirty) { saveT = 0; dirty = false; save(); }
-    requestAnimationFrame(frame);
   }
 
   // the timed autosave can be up to 2 s behind: save at once when the page is hidden or closed
