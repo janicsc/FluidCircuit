@@ -1,10 +1,7 @@
 // Bends of a pipe: list, loss coefficient and high-vacuum effect, old pipes, files and share links.
 // Run: node test/bends.test.js
-for (const f of ['substance-data', 'core', 'circuit-file', 'drawing', 'share-link']) require('../js/' + f + '.js');
-const { TYPES, GASES, FLUIDS, parseBends, bendK, bendsOf, gasTube, tubeQ, cleanCircuit, packCircuit, unpackCircuit, insertPart } = globalThis.VAC;
-let fails = 0;
-const ok = (c, m) => { console.log((c ? 'ok   ' : 'FAIL ') + m); if (!c) fails++; };
-const near = (a, b, r) => Math.abs(a - b) <= r * Math.abs(b);
+const { ok, near, load, done } = require('./check.js');
+const { TYPES, GASES, FLUIDS, parseBends, bendK, bendsOf, gasTube, tubeQ, cleanCircuit, packCircuit, unpackCircuit, insertPart } = load('circuit-file', 'drawing', 'share-link');
 const air = { gas: GASES.air };
 const pipe = p => { const e = { id: 1, t: 'pipe', x1: 0, y1: 0, x2: 320, y2: 0 }; for (const q of TYPES.pipe.params) e[q.k] = q.def; return Object.assign(e, p); };
 const gas = (e, a, b) => TYPES.pipe.flow(e, a, b, air);
@@ -43,4 +40,4 @@ ok(['2x90', '0x90R60', '2x190R60', '2x0R60', '2x90R0', 'x', '2x90R60;'].every(s 
   const pipes = r.filter(x => x.t === 'pipe');
   ok(pipes.length === 2 && pipes.reduce((a, x) => a + bendsOf(x).a, 0) === 180, 'a pipe divided by a new part keeps its bends once');
 }
-process.exit(fails ? 1 : 0);
+done();

@@ -1,9 +1,7 @@
 // Circuit files and parts lists from outside: only checked content reaches the app.
 // Run: node test/circuit-file.test.js
-for (const f of ['substance-data', 'core', 'circuit-file', 'catalog', 'examples']) require('../js/' + f + '.js');
-const { TYPES, Sim, cleanCircuit, cleanParts, cycleFromNames } = globalThis.VAC;
-let fails = 0;
-const ok = (c, m) => { console.log((c ? 'ok   ' : 'FAIL ') + m); if (!c) fails++; };
+const { ok, load, done } = require('./check.js');
+const { TYPES, Sim, cleanCircuit, cleanParts, cycleFromNames } = load('circuit-file', 'catalog', 'examples');
 const copy = o => JSON.parse(JSON.stringify(o));
 const X = '"><img src=x onerror="window.pwn=1">';
 const throws = f => { try { f(); return ''; } catch (e) { return e.message; } };
@@ -29,6 +27,8 @@ for (const t in TYPES) {
   }
   ok(!wrong.length, `${t}: invalid values of ${TYPES[t].params.length} parameters are replaced and reported ${wrong.join(' ')}`);
 }
+
+ok(Object.values(TYPES).every(T => T.params.every(q => q.label.length > 3 && (q.type || (q.unit !== undefined && isFinite(q.def))))), 'every parameter has a spelled-out label, a unit and a default value');
 
 // 3. Everything else in a file ---------------------------------------------------------------------------
 {
@@ -64,5 +64,4 @@ for (const [t, p] of [['source', { p: 0, T: -196 }], ['source', { T: null }], ['
   ok(cleanCircuit([part('lpipe', { d: X })]).doc.elements[0].dmm === 40, 'and checked');
 }
 
-console.log(fails ? `${fails} failed` : 'all circuit file checks passed');
-process.exit(fails ? 1 : 0);
+done();

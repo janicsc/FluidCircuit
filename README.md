@@ -245,43 +245,32 @@ holds old links to guard this.
 ## Tests
 
 ```
-node test/build.test.mjs         # js/core.js matches src/core (needs npm install)
-node test/check-links.test.mjs   # no links to Claude conversations in files, commits and pull requests
-node test/open-pr.test.mjs       # when a workflow opens a pull request, and with which text
-node test/already-tested.test.mjs # when main needs no second test after a merge
-node test/physics.test.js
-node test/drawing.test.js          # moving parts with their lines, inserting parts into tubes
-node test/line-flow.test.js        # flow through connections and leads, shown as moving dots
-node test/circuit-file.test.js     # files from outside: invalid or manipulated content
-node test/share-link.test.js     # links that were sent earlier still open
-node test/liquid.test.js
-node test/cylinder.test.js       # cylinder, 4/2 valve, speed controller, fan
-node test/vacuum-handling.test.js # vacuum ejector, suction cup
-node test/control.test.js        # check valve, regulator, relief valve, radiator, closed cooling loops, open pump ends
-node test/substances.test.js      # state and change of state against published values, old files
-node test/refrigeration.test.js # evaporation, condensation, published refrigeration cycles
-node test/validation.test.js     # reference cases, see docs/VALIDATION.md
-node test/experiments.test.js    # published measurements reproduced, see docs/VALIDATION.md
-node test/e2e.test.js            # browser UI tests (Playwright)
-node test/walkthrough.test.js    # every example, dialog and menu (desktop), 3 × 500 random actions, task efficiency
-node test/guidelines.test.js     # one check per applicable ux-guidelines.com rule (docs/UX.md)
-node test/safari.test.mjs        # short test in the real Safari (macOS) or WebKitGTK (Linux), no packages needed
+npm test                               # everything except the test in the real Safari
+npm run test:calc                      # calculation, files and tools, without a browser (under a minute)
+npm run test:ui                        # the interface in a real browser (Playwright)
+node test/ui-editing.test.js bends     # one file, or only the tests with a word in their name
 ```
+
+| File in `test` | Content |
+|---|---|
+| `physics`, `liquid`, `substances`, `refrigeration` | gas flow, liquids, state and change of state against formulas and published values |
+| `control`, `cylinder`, `three-way`, `valve`, `bends`, `vacuum-handling`, `line-flow` | single parts: regulators, radiator and cooling loops, cylinder and fan, 3/2 valve, flow data, bends, ejector, moving dots |
+| `validation`, `experiments` | reference cases and published measurements, see docs/VALIDATION.md |
+| `drawing`, `circuit-file`, `share-link` | moving and inserting parts, files with invalid content, links that were sent earlier |
+| `build`, `check-links`, `open-pr`, `already-tested` | `js/core.js` matches `src/core`, tools for pull requests and publishing |
+| `ui-editing`, `ui-layout`, `ui-parts`, `ui-results` | drawing and undo, panels and contrast, search and readings, shown results against formulas |
+| `ui-saving`, `ui-share`, `ui-dots` | nothing gets lost, PDF report and links, flow dots |
+| `ui-walk`, `ui-random` | every example, dialog and menu; 3 × 500 random actions |
+| `safari` | short test in the real Safari (macOS) or WebKitGTK (Linux), by hand |
+
+A new file `test/NAME.test.js` is found by itself; with `ui-` in front of the name it runs in the browser. `check.js` and `page.js`
+hold what the files have in common. `BROWSER=firefox` or `BROWSER=webkit` runs the interface tests in another browser (first
+`npx playwright install firefox webkit`); GitHub runs them in all three with the one-file version, and in Chromium also with the
+separate files. The tool targets desktop PCs; phones are not tested. The review of the interface is in docs/UX.md.
 
 Other features: steady state with pump operating points, pump curves in the
 pump dialog, value editing in the side panel, named projects, a kept reference
 run in the scope, and complete keyboard operation of the editor.
-
-`npm test` runs all of them except the Safari test, several files at the same time (`test/run.mjs`). `BROWSER=firefox` or `BROWSER=webkit` runs the three browser
-suites in another browser (first `npx playwright install firefox webkit`); GitHub runs them in all three with the one-file version, and in Chromium also with the separate files. The tool targets desktop PCs; phones are not tested. The browser suite drives the real UI: tour, grouped
-toolbar and keyboard menus, drawing/undo, edit dialog validation, parts library,
-empty state, every example, substance and state, old files, persistence, reduced motion, keyboard-only editing, projects,
-reference run, WCAG AA text contrast everywhere – and checks the numbers the UI
-shows against references: pump-down time V/S·ln(p0/p) (Leybold 2.36) for three
-pump sizes via “Compare variants”, Kv flow per IEC 60534, a centrifugal pump against a Kv valve
-(intersection of pump and system curve), and the live pump-down and vent cycle against
-the headless engine. UX rules follow ux-guidelines.com (Nielsen, Shneiderman,
-WCAG/POUR, Fitts, Doherty, alarm fatigue, progressive disclosure).
 
 ## Development
 

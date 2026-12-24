@@ -1,10 +1,7 @@
 // One building block for valves and fittings (js/valve.js): changing the flow data, the switch and the library part.
 // Run: node test/valve.test.js
-for (const f of ['substance-data', 'core', 'circuit-file', 'valve', 'catalog']) require('../js/' + f + '.js');
-const { TYPES, GASES, Sim, cleanCircuit, setFlowData, setSwitchable, applyPart, liqKv, switchable } = globalThis.VAC;
-let fails = 0;
-const ok = (c, m) => { console.log((c ? 'ok   ' : 'FAIL ') + m); if (!c) fails++; };
-const near = (a, b, r) => Math.abs(a - b) <= r * Math.abs(b);
+const { ok, near, load, done } = require('./check.js');
+const { TYPES, GASES, Sim, cleanCircuit, setFlowData, setSwitchable, applyPart, liqKv, switchable } = load('circuit-file', 'valve', 'catalog');
 const air = { gas: GASES.air };
 const el = (t, p) => { const e = { id: 7, t, x1: 0, y1: 0, x2: 64, y2: 0, name: 'V1' }; for (const q of TYPES[t].params) e[q.k] = q.def; return Object.assign(e, p); };
 const flow = e => TYPES[e.t].flow(e, 1000, 0, air);
@@ -57,4 +54,4 @@ for (const [d, angle] of [[4, false], [25, true], [100, false]]) {
   const c = cleanCircuit({ sub: 'water', elements: [{ ...e }] });
   ok(JSON.stringify(c).includes('"dpn":300') && JSON.stringify(c).includes('"spec":"dp"'), 'kept in files');
 }
-process.exit(fails ? 1 : 0);
+done();

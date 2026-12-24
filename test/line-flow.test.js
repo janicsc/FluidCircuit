@@ -1,10 +1,7 @@
 // Flow through connections and the leads of vessels and supplies (src/core/line-flow.ts), drawn as moving dots.
 // Run: node test/line-flow.test.js
-for (const f of ['substance-data', 'core', 'examples']) require('../js/' + f + '.js');
-const { TYPES, Sim, lineFlows } = globalThis.VAC;
-let fails = 0;
-const ok = (c, m) => { console.log((c ? 'ok   ' : 'FAIL ') + m); if (!c) fails++; };
-const near = (a, b, rel) => Math.abs(a - b) <= rel * Math.abs(b);
+const { ok, near, load, done } = require('./check.js');
+const { TYPES, Sim, lineFlows } = load('examples');
 const el = (t, x1, y1, x2, y2, p) => Object.assign({ t, x1: x1 * 16, y1: y1 * 16, x2: x2 * 16, y2: y2 * 16 }, p);
 function run(sub, els, steps, dt) {
   const s = new Sim(sub); s.elements = els; els.forEach((e, i) => { e.id = i + 1; }); s.rebuild(false);
@@ -56,5 +53,4 @@ for (const ex of VAC_EXAMPLES) {
   });
   ok(!bad && !wrong && !still.length, `${ex.id}: flow in every connection (${s.two ? 'two-phase' : s.domain})${bad || wrong || still.length ? ` bad ${bad}, unbalanced ${wrong}, still ${still.length}` : ''}`);
 }
-console.log(fails ? `\n${fails} FAILED` : '\nall passed');
-process.exit(fails ? 1 : 0);
+done();

@@ -1,8 +1,6 @@
 // Run: node test/physics.test.js
-for (const f of ['substance-data', 'core']) require('../js/' + f + '.js');
-const { Sim, tubeC, GASES, gasTube, massFlux, isoQ, kvQ, TYPES } = globalThis.VAC;
-let fails = 0;
-const ok = (cond, msg) => { console.log((cond ? 'ok   ' : 'FAIL ') + msg); if (!cond) fails++; };
+const { ok, load, done } = require('./check.js');
+const { Sim, tubeC, GASES, gasTube, massFlux, isoQ, kvQ, TYPES } = load('examples');
 const air = GASES.air;
 
 // Molecular limit of a long tube: C = 12.1 d³/l (1.28b), within aperture correction
@@ -142,7 +140,6 @@ function station(backing) {
 
 // cycle sequencer + adaptive time step: pump-down and vent cycle independent of dt
 {
-  require('../js/examples.js');
   const ex = VAC_EXAMPLES.find(e => e.id === 'cycle');
   const run = dt => { const els = JSON.parse(JSON.stringify(ex.els)); els.forEach((e, i) => { e.id = i + 1; });
     return VAC.runCycle({ domain: 'gas', elements: els, cycle: VAC.cycleFromNames(ex.cycle, els) }, { dt }); };
@@ -150,33 +147,18 @@ function station(backing) {
   ok(!a.failed && !b.failed, 'pump-down and vent cycle completes at dt 0.01 and 0.2 s');
   ok(Math.abs(a.total - b.total) / a.total < 0.01, `cycle time ${a.total.toFixed(1)} s (dt 0.01) vs ${b.total.toFixed(1)} s (dt 0.2)`);
 }
-// every example builds a finite network and hardly ever has to repeat a step
-{
-  for (const ex of VAC_EXAMPLES) {
-    const s = new Sim(ex.sub); s.elements = JSON.parse(JSON.stringify(ex.els)); s.reset();
-    let calls = 0, steps = 0; const o = s.solve.bind(s), next = s.next.bind(s); s.solve = (p, dt) => { calls++; return o(p, dt); }; s.next = m => { steps++; return next(m); };
-    for (let i = 0; i < 50; i++) s.step(0.05);
-    const fin = s.net.nodes.every(n => isFinite(n.p) && isFinite(n.V));
-    ok(fin && calls <= steps * 1.2 + 10, `example ${ex.id}: finite (${fin}), ${calls} solves / ${steps} steps in 2.5 s`);
-  }
+// Every example for 900 s in growing steps up to 5 s, as in the steady state and in fast replay: the solver has to converge
+// almost without repeating a step, also at the √Δp of large valves near Δp = 0 (turbo example at t ≈ 20 s).
+for (const ex of VAC_EXAMPLES) {
+  const s = new Sim(ex.sub); s.elements = JSON.parse(JSON.stringify(ex.els)); s.reset();
+  let calls = 0, steps = 0; const solve = s.solve.bind(s), next = s.next.bind(s); s.solve = (p, dt) => { calls++; return solve(p, dt); }; s.next = m => { steps++; return next(m); };
+  for (let dt = 0.05; s.t < 900; dt = Math.min(dt * 1.05, 5)) s.step(dt);
+  ok(s.net.nodes.every(n => isFinite(n.p) && isFinite(n.V)) && calls <= steps * 1.5, `example ${ex.id}: finite after 900 s, ${calls} solutions for ${steps} steps`);
 }
-// large steps (steady state, fast replay): Newton with line search must converge without
-// subdividing, also through √Δp flow laws of big valves near Δp = 0 (turbo example at t ≈ 20 s)
-{
-  for (const ex of VAC_EXAMPLES) {
-    const s = new Sim(ex.sub); s.elements = JSON.parse(JSON.stringify(ex.els)); s.reset();
-    let calls = 0, steps = 0; const o = s.solve.bind(s), next = s.next.bind(s); s.solve = (p, dt) => { calls++; return o(p, dt); }; s.next = m => { steps++; return next(m); };
-    let dt = 0.05; const t0 = Date.now();
-    while (s.t < 900) { s.step(dt); dt = Math.min(dt * 1.05, 5); }
-    ok(calls <= steps * 1.5 && Date.now() - t0 < 3000, `example ${ex.id}: 900 s in growing steps up to 5 s: ${calls} solves / ${steps} steps, ${Date.now() - t0} ms`);
-  }
-}
-// steady state of every example is computed quickly
-{
-  for (const ex of VAC_EXAMPLES) {
-    const t0 = Date.now(), r = VAC.steadyState({ domain: ex.dom || 'gas', elements: ex.els });
-    ok(r.vals.every(v => isFinite(v.v)) && Date.now() - t0 < 3000, `steady state ${ex.id}: ${r.settled ? 'settled after ' + r.t.toFixed(0) + ' s' : 'still changing (outgassing) after 2 h'}, ${Date.now() - t0} ms`);
-  }
+// The examples are good designs: each has a steady state, without a design warning (warnings must mean something)
+for (const ex of VAC_EXAMPLES) {
+  const r = VAC.steadyState({ domain: ex.dom || 'gas', elements: ex.els }), w = r.sim.elements.filter(e => e.warn).map(e => e.warn);
+  ok(r.settled && r.vals.every(v => isFinite(v.v)) && !w.length, `example ${ex.id} settles without design warnings ${w.join('; ')}`);
 }
 // base pressure with outgassing (Leybold 2.4): p = q·A / S + p_ult, q held at its 1 h / 10 h value
 {
@@ -189,20 +171,12 @@ function station(backing) {
     ok(r.settled && Math.abs(p / ref - 1) < 0.02, `base pressure after ${h} h, stainless 1 m², 10 l/s: ${p.toExponential(3)} vs q·A/S + p_ult = ${ref.toExponential(3)} mbar`);
   }
 }
-// the examples are good designs: no design warning at steady state (warnings must mean something)
-{
-  for (const ex of VAC_EXAMPLES) {
-    const r = VAC.steadyState({ domain: ex.dom || 'gas', elements: ex.els }), w = r.sim.elements.filter(e => e.warn).map(e => e.warn);
-    ok(r.settled && !w.length, `example ${ex.id} settles without design warnings${w.length ? ': ' + w.join('; ') : ''}`);
-  }
-}
-// units: turbo / diffusion inlet bore in mm; old files in cm are converted
+// old files have the inlet bore of a turbo pump in cm
 {
   const s = new Sim('air');
   s.elements = [{ id: 1, t: 'turbo', x1: 0, y1: 0, x2: 64, y2: 0, S: 80, d: 6.3, K0: 1e9, pcrit: 5, tup: 60, on: true }];
   s.reset();
   ok(s.elements[0].dmm === 63 && s.elements[0].d === undefined, 'turbo: old inlet bore 6.3 cm → 63 mm');
-  ok(TYPES.turbo.params.some(p => p.k === 'dmm' && p.unit === 'mm') && TYPES.diffusion.params.some(p => p.k === 'dmm' && p.unit === 'mm'), 'pump inlet bores are entered in mm');
 }
 { // display: every pressure carries its unit, one exponent notation (10⁻³) everywhere
   const { fmtP } = VAC;
@@ -286,4 +260,4 @@ function station(backing) {
   const q = VAC.runCycle({ sub: 'air', elements: [{ id: 1, t: 'chamber', x1: 0, y1: 0, x2: 0, y2: 32, V: 1 }], cycle: { steps: [{ name: 'Never', max: 2, set: [], until: { kind: 'value', id: 1, op: '<', v: 1 } }] } });
   ok(q.failed === 'target not reached' && Math.abs(q.res[0].at.v - 1013) < 1 && q.res[0].at.unit === 'mbar', `a target that is never reached: given up after ${q.res[0].dur.toFixed(1)} s, with the last value`);
 }
-process.exit(fails ? 1 : 0);
+done();

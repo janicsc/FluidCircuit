@@ -1,18 +1,14 @@
 // Runs test files at the same time, one per processor core, and shows the output of each when it is done.
-// node test/run.mjs calc      every test/*.test.* that needs no browser, new files are found by themselves
-// node test/run.mjs browser   the three interface suites (BROWSER, E2E_URL: see browser.js and the suites)
+// node test/run.mjs calc   every *.test.* that needs no browser     node test/run.mjs ui   the interface tests ui-*.test.js
+// New files are found by themselves.
 import { spawn } from 'node:child_process';
 import { readdirSync } from 'node:fs';
 import { availableParallelism } from 'node:os';
 import { fileURLToPath } from 'node:url';
 
-const dir = fileURLToPath(new URL('.', import.meta.url));
-const browser = ['e2e.test.js', 'walkthrough.test.js', 'guidelines.test.js'];
-const separate = [...browser, 'safari.test.mjs']; // Safari: by hand
-const groups = { browser, calc: readdirSync(dir).filter(f => /\.test\.m?js$/.test(f) && !separate.includes(f)) };
-const files = groups[process.argv[2]];
-if (!files) { console.error('Use: node test/run.mjs calc|browser'); process.exit(2); }
-
+const dir = fileURLToPath(new URL('.', import.meta.url)), group = process.argv[2];
+if (!['calc', 'ui'].includes(group)) { console.error('Use: node test/run.mjs calc|ui'); process.exit(2); }
+const files = readdirSync(dir).filter(f => /\.test\.m?js$/.test(f) && f !== 'safari.test.mjs' && f.startsWith('ui-') === (group === 'ui')); // Safari: by hand
 const failed = [], queue = [...files];
 const run = file => new Promise(done => {
   const start = Date.now(), out = [];

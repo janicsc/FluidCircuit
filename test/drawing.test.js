@@ -1,9 +1,7 @@
 // Moving parts with their lines and inserting parts into tubes (js/drawing.js).
 // Run: node test/drawing.test.js
-for (const f of ['substance-data', 'core', 'drawing', 'catalog', 'examples']) require('../js/' + f + '.js');
-const { TYPES, Sim, PartMove, insertPart } = globalThis.VAC;
-let fails = 0;
-const ok = (c, m) => { console.log((c ? 'ok   ' : 'FAIL ') + m); if (!c) fails++; };
+const { ok, load, done } = require('./check.js');
+const { TYPES, Sim, PartMove, insertPart } = load('drawing', 'catalog', 'examples');
 let id = 1000;
 const newId = () => id++;
 const el = (t, x1, y1, x2, y2, p) => Object.assign({ id: newId(), t, x1, y1, x2, y2 }, p);
@@ -122,5 +120,4 @@ for (const ex of VAC_EXAMPLES) {
   const x = el('valve', 64, 0, 128, 0), l = el('wire', 0, 0, 256, 0); r = joinTees([x, l], [l], true, newId);
   ok(r && ends(r.filter(e => e.t === 'wire')) === '0,0,64,0 128,0,256,0', 'a connection drawn across a part does not bypass it');
 }
-console.log(fails ? `\n${fails} failed` : '\nall passed');
-process.exit(fails ? 1 : 0);
+done();

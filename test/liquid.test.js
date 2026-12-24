@@ -1,8 +1,6 @@
 // Run: node test/liquid.test.js
-for (const f of ['substance-data', 'core']) require('../js/' + f + '.js');
-const { Sim, FLUIDS, SOLIDS, tubeDp, tubeQ, channelHA } = globalThis.VAC;
-let fails = 0;
-const ok = (c, m) => { console.log((c ? 'ok   ' : 'FAIL ') + m); if (!c) fails++; };
+const { ok, load, done } = require('./check.js');
+const { Sim, FLUIDS, SOLIDS, tubeDp, tubeQ, channelHA } = load();
 const w = FLUIDS.water20;
 function sim(els, fluid) { const s = new Sim('water'); if (fluid) s.sub = fluid; s.elements = els; s.reset(); return s; }
 const run = (s, T, dt) => { while (s.t < T - 1e-9) s.step(dt); };
@@ -143,4 +141,4 @@ const run = (s, T, dt) => { while (s.t < T - 1e-9) s.step(dt); };
   ok(Math.abs(p - rho * g * 8 / 1e5 - loss) < 2e-3 && Math.abs(p - rho * g * 12 * (1 - (q / 40) ** 2) / 1e5) < 0.01, `pump lifts ${q.toFixed(1)} l/min by 8 m: ${p.toFixed(3)} bar = height + friction ${loss.toFixed(3)} bar`);
   ok(lift(0)[0] > q && lift(13)[0] < 0, 'level it delivers more, and it cannot lift water by 13 m with a shut-off head of 12 m');
 }
-process.exit(fails ? 1 : 0);
+done();

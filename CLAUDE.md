@@ -47,6 +47,6 @@ GitHub sends the maintainer an email for every failed run, also on unfinished br
 - `src/core` (TypeScript) is the calculation core. After a change run `npm run build` and commit `js/core.js`.
 - `js` is the interface: plain JavaScript without a build step.
 - The id `vacsim` in storage keys and files, and the share link format, must stay readable for old data.
-- `npm test` runs everything; `npm run test:calc` runs only the tests without a browser. A new file
+- `npm test` runs everything; `npm run test:calc` runs only the tests without a browser, `npm run test:ui` those of the interface. A new file
   `test/*.test.js` is included by itself. Raise the version of Playwright in `test.yml` together with `package-lock.json`.
 - Parts in the library hold generic typical values, no manufacturer's data.

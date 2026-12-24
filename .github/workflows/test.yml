@@ -22,7 +22,7 @@ jobs:
       - run: npm ci --no-audit --no-fund
       - run: npm run typecheck
       - run: npm run test:calc
-  # Each job runs the three interface suites at the same time. "one file" is what pages.yml publishes.
+  # Each job runs the interface tests, several files at the same time. "one file" is what pages.yml publishes.
   browser:
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -48,7 +48,7 @@ jobs:
         run: |
           node build.mjs --bundle
           echo "E2E_URL=file://$PWD/dist/fluidcircuit.html" >> "$GITHUB_ENV"
-      - run: npm run test:e2e
+      - run: npm run test:ui
   # The one check to look at before a merge; tools/already-tested.mjs looks for its name. Trial runs skip it.
   passed:
     name: all tests passed
