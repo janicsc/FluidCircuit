@@ -136,7 +136,7 @@ async function main() {
   await run(() => document.querySelector('#cv').focus()); await keys(ESC); await wait(400);
   await run(() => document.querySelector('#tamb').select()); await type('#tamb', '35' + TAB); await wait(200);
   ok(await run(() => vacsim.sim.Tamb) === 35, 'the temperature is applied when the field is left');
-  await run(() => { const s = document.querySelector('#speed'); s.value = 2; s.dispatchEvent(new Event('input')); });
+  await run(() => { for (let i = 0; i < 2; i++) document.querySelector('#spd-up').click(); });
 
   // autosave
   const mine = await circuit();

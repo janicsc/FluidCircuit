@@ -24,10 +24,14 @@
   </nav>
   <div id="medium" role="group" aria-label="Substance"><label for="sub">Substance</label><select id="sub"></select><span id="state" role="status" aria-live="polite"></span></div>
   <div id="run" role="group" aria-label="Simulation">
-    <button type="button" id="b-run" class="primary">Stop</button>
-    <button type="button" id="b-reset" title="Reset pressures, temperatures and time">Reset</button>
+    <button type="button" id="b-run">Pause</button>
+    <button type="button" id="b-reset" title="Back to t = 0: pressures, temperatures and time (Home)">Reset</button>
     <div id="clock">t = 0 s</div>
-    <label class="spd" for="speed">Speed <input type="range" id="speed" min="-1" max="4" step="0.05" value="1"> <span id="speed-v"></span></label>
+    <div class="seg spd" role="group" aria-label="Simulation speed">
+      <button type="button" id="spd-dn" title="Slower (−)" aria-label="Slower">−</button>
+      <div class="menu"><button type="button" id="speed-v"></button><div class="items" id="m-speed"></div></div>
+      <button type="button" id="spd-up" title="Faster (+)" aria-label="Faster">+</button>
+    </div>
     <span id="saved" aria-live="off"></span>
   </div>
 </header>

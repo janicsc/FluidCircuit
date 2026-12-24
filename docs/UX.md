@@ -16,7 +16,7 @@ The screen is ordered as the work flows, left to right and top to bottom, like a
 |---|---|---|
 | 1 Build | **Parts palette, left**: every part visible, grouped, with its key; "Find a part" filter | recognition rather than recall; no dropdowns to open (Hick, Fitts) |
 | 2 Set values | **Inspector, right**: the selected part's live values and parameters (labels above full-width fields), Show in scope, Delete, all options; with nothing selected: gas/coolant, ambient temperature, notes | stays on the selection; does not jump with the mouse (change blindness) |
-| 3 Simulate | **Top bar**: Run/Stop, Reset, time, speed | global commands, always visible, like a play bar |
+| 3 Simulate | **Top bar**: Pause/Run, Reset, time, speed in fixed steps | global commands, always visible, like a play bar |
 | 4 Observe | **Canvas, centre**, with a hover tooltip of live values and the colour scale; **scope** below | values next to the part being looked at (proximity) |
 | 5 Analyse | **Cycle & analysis, bottom right**: Run/Edit cycle, step times, Steady state, Compare variants | next to the scope, where the results are read; folds away |
 | 6 Document | **File › Download PDF report**; the PDF carries the circuit, **File › Open file…** (Ctrl+O) or a drop on the circuit continues from it | one file for the review and for the next iteration; nothing to keep in sync |
@@ -31,6 +31,15 @@ selected part. So a glance tells input from result. The panel follows the light 
   names; IBM Plex Mono for readings on the screens; Oxanium only for the title.
 - Logo: the pump symbol in a line, whose triangle is also a play button. The same drawing is the icon of the browser tab.
 - From 1100 px window width the top bar fits without overlaps.
+
+**Time controls.** Three solutions were compared:
+1. Play bar: Pause/Run, Reset, and the speed in 11 fixed steps (0.1× to 10000×) with − and + and a list. **Chosen.**
+2. A row of buttons, one for each power of ten: one click to any speed, but too wide for the top bar and too coarse for fast cylinders (0.3×).
+3. Automatic speed that follows how fast the circuit changes: nothing to set, but the clock runs unevenly, so motions can no longer be judged by eye.
+
+The slider before had 100 positions on 84 px: round values were hard to hit, and the numbers did not say what they mean.
+Now every step is a round value, the list says what it means (1000× = 17 min per second), and Space, Home, − and + do the same from the keyboard.
+"Stop" is now "Pause", because the simulation continues where it was. The button has the accent colour while the simulation is paused.
 
 **Room for the drawing: panels hide, resize and fold.** (`js/panels.js`)
 - Buttons at the top right of the circuit, Options and the keys 1 (parts), 2 (scope), 3 (properties) hide and show the panels; 0 shows the drawing only.
@@ -79,7 +88,7 @@ Checked by `test/e2e.test.js` (region order, palette, search, inspector, tooltip
 
 | Reference | Verdict | Finding / measure | Test |
 |---|---|---|---|
-| Fitts's law | ✔ | large Run/Stop at the top of the panel; zoom at canvas corner | W: no part under the zoom buttons |
+| Fitts's law | ✔ | large Pause/Run at the top of the panel; zoom at canvas corner | W: no part under the zoom buttons |
 | Steering law | ✔ | no nested menus; group menus are one level; every menu opens fully on screen | W: menus |
 | Contour bias | ✔ | one corner radius throughout | G: contour bias |
 | Stroop effect / colour alone | ✔ | open/closed shown by symbol and text, warnings by ⚠ and text, not colour only | G: colour alone (2) |

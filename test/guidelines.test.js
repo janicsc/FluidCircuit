@@ -28,7 +28,7 @@ const ok = (cond, msg) => { n++; console.log((cond ? 'ok   ' : 'FAIL ') + msg); 
   const radii = await p.evaluate(() => [...new Set([...document.querySelectorAll('button, input, select, .card, summary')].filter(e => e.offsetParent).map(e => getComputedStyle(e).borderTopLeftRadius))]);
   ok(radii.length <= 3 && radii.every(r => parseFloat(r) > 0 || r === '0px'), `contour bias: controls use ${radii.length} corner radii (${radii.join(', ')}), all rounded`);
 
-  ok(await p.$eval('#run .spd', e => /Speed/.test(e.textContent) && /× real time/.test(e.textContent)), 'recognition: the speed control says what its number means ("10× real time")');
+  ok(await p.$eval('#speed-v', e => /^10× real time$/.test(e.textContent) && /10 s per second/.test(e.title)), 'recognition: the speed control says what its number means ("10× real time")');
 
   // Von Restorff: one primary (accent) button per area
   const prim = await p.evaluate(() => ['#bar', '#tools', '#side', '#cycle', '#scope'].map(s => document.querySelectorAll(s + ' button.primary').length));
