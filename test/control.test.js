@@ -1,7 +1,7 @@
 /* Check valve, pressure regulator, relief valve, radiator, closed cooling loops, warnings about open ends.
    Run: node test/control.test.js */
 require('../js/substance-data.js'); require('../js/core.js');
-const { Sim, TYPES, PATM, expm, steadyState } = globalThis.VAC;
+const { Sim, TYPES, PATM, factor, steadyState } = globalThis.VAC;
 let fails = 0;
 const ok = (c, m) => { console.log((c ? 'PASS  ' : 'FAIL  ') + m); if (!c) fails++; };
 const near = (a, b, r) => Math.abs(a - b) <= r * Math.abs(b);
@@ -57,10 +57,16 @@ const loop = (P, UA, extra = {}) => [src(0, 1500), E('lpump', 0, 4, { H0: 10, Qm
   const NTU = 50 / (e._md * S.fluid.cp);
   ok(near(e._Tin - 25, 1500 / (e._md * S.fluid.cp) / (1 - Math.exp(-NTU)), 1e-3), `closed loop: liquid ${e._Tin.toFixed(1)} °C into the radiator, part ${p.T.toFixed(1)} °C, at 25 °C air`);
 }
+const VOL = Math.PI / 4 * (0.8 ** 2 * 10 + 1 ** 2 * 40) / 100; // l in the channel and the radiator
 { // energy balance and independence of the step: 1000 W for 300 s without cooling, and with it
-  const T = n => { const s = sim('water', loop(1000, 1e-9)); for (let i = 0; i < n; i++) s.step(300 / n); return s.elements[2].T; };
-  const [a, b] = [T(3), T(300)];
-  ok(near(a, 20 + 1000 * 300 / (5 * 900), 1e-3) && near(a, b, 1e-3), `closed loop without cooling warms up by P·t/(m·c), with steps of 100 s and 1 s (${a.toFixed(2)}, ${b.toFixed(2)} °C)`);
+  const T = n => {
+    const s = sim('water', loop(1000, 1e-9)), [, , p, w] = s.elements, vol = e => Math.PI / 4 * (e.dch || e.dmm) ** 2 * (e.Lch || e.lm) / 1000;
+    for (let i = 0; i < n; i++) s.step(300 / n);
+    const heat = [p, w].reduce((a, e) => a + vol(e) * ((e === p ? p.T : s.nodeT(e, 1)) - 20), 0) * s.fluid.rho * s.fluid.cp / 1000;
+    return [p.T, 5 * 900 * (p.T - 20) + heat];
+  };
+  const [[a, qa], [b, qb]] = [T(3), T(300)];
+  ok(near(qa, 3e5, 0.01) && near(qb, 3e5, 0.01) && near(a, b, 5e-3) && b < 20 + 3e5 / 4500 - 10, `closed loop without cooling: ${(qb / 1000).toFixed(1)} of 300 kJ are in the part and the ${VOL.toFixed(2)} l of water, part ${a.toFixed(2)} °C with steps of 100 s, ${b.toFixed(2)} °C with 1 s`);
   const U = n => { const s = sim('water', loop(1000, 20)); for (let i = 0; i < n; i++) s.step(300 / n); return s.elements[2].T; };
   ok(near(U(5), U(600), 5e-3), `closed loop with a radiator: ${U(5).toFixed(2)} °C after 300 s in 5 steps, ${U(600).toFixed(2)} °C in 600`);
 }
@@ -68,7 +74,15 @@ const loop = (P, UA, extra = {}) => [src(0, 1500), E('lpump', 0, 4, { H0: 10, Qm
   const s = sim('water', loop(3000, 5), [[600, 1]]);
   ok(!s.two && s.elements[2].T > 110 && /would boil here/.test(s.elements[2].warn), `closed loop with too small a radiator: keeps heating up and says that it would boil (${s.elements[2].T.toFixed(0)} °C)`);
 }
-{ const X = expm([Float64Array.of(-3, 1), Float64Array.of(0, 0)]); ok(near(X[0][0], Math.exp(-3), 1e-12) && near(X[0][1], (1 - Math.exp(-3)) / 3, 1e-12) && X[1][1] === 1, 'matrix exponential'); }
+{ // a tank in the loop: it warms up with the liquid, P = (C + V·ρ·cp)·dT/dt once the differences have settled
+  const l = V => { const e = loop(2000, 1e-9); e[0].Vt = V; return sim('water', e, [[600, 1]]); };
+  const rate = V => { const s = l(V), T = s.nodeT(s.elements[0]); for (let i = 0; i < 60; i++) s.step(1); return [(s.nodeT(s.elements[0]) - T) / 60, s.fluid.rho * s.fluid.cp / 1000]; };
+  const [[a, w], [b]] = [rate(10), rate(null)], C = 5 * 900 + (10 + VOL) * w;
+  ok(near(a, 2000 / C, 5e-3) && b > 5 * a, `10 l in the tank: ${(a * 60).toFixed(2)} K/min (by hand ${(2000 / C * 60).toFixed(2)}), without them ${(b * 60).toFixed(1)}`);
+  const st = V => { const e = loop(1500, 50); e[0].Vt = V; return steadyState({ sub: 'water', Tamb: 25, elements: e }); }, [x, y] = [st(500), st(null)];
+  ok(x.settled && near(x.sim.elements[2].T, y.sim.elements[2].T, 1e-6), 'the liquid in the tank does not change the steady state');
+}
+{ const X = factor([Float64Array.of(0, 2, 1), Float64Array.of(1, 1, 0), Float64Array.of(4, 0, 1)]), x = X([7, 3, 7]); ok([1, 2, 3].every((v, i) => near(x[i], v, 1e-12)) && near(X([2, 1, 0])[1], 1, 1e-12), 'linear equations with several right-hand sides, with exchange of rows'); }
 // ---- Open ends
 const warn = (sub, els) => { const s = sim(sub, els, [[50, 1]]); return s.elements.map(e => e.warn || '').filter(Boolean).join(' | ') + (s.two ? ' two' : ''); };
 ok(/^not connected at the outlet$/.test(warn('water', [E('lpump', 0, 4, {})])), 'a pump alone: not connected, no boiling');

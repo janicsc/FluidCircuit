@@ -28,13 +28,25 @@ export function solveAll(A: Float64Array[], B: Float64Array[]) {
     return x;
   });
 }
-/** Matrix exponential by scaling and squaring of the Taylor series, for small matrices */
-export function expm(A: Float64Array[]): Float64Array[] {
-  const n = A.length, norm = Math.max(...A.map(r => r.reduce((a, x) => a + Math.abs(x), 0)));
-  const k = Math.max(0, Math.ceil(Math.log2(norm || 1)) + 1), f = 2 ** -k;
-  const mul = (X: Float64Array[], Y: Float64Array[], g: number) => X.map(r => { const o = new Float64Array(n); for (let i = 0; i < n; i++) if (r[i]) for (let j = 0; j < n; j++) o[j] += r[i] * Y[i][j] * g; return o; });
-  let term = A.map((_, i) => { const r = new Float64Array(n); r[i] = 1; return r; }), S = term.map(r => r.slice());
-  for (let i = 1; i <= 14; i++) { term = mul(term, A, f / i); S.forEach((r, a) => term[a].forEach((x, b) => { r[b] += x; })); }
-  for (let i = 0; i < k; i++) S = mul(S, S, 1);
-  return S;
+/** LU decomposition for repeated use of one matrix: returns the solver for a right-hand side; A is overwritten */
+export function factor(A: Float64Array[]) {
+  const n = A.length, perm = A.map((_, i) => i);
+  for (let c = 0; c < n; c++) {
+    let piv = c;
+    for (let r = c + 1; r < n; r++) if (Math.abs(A[r][c]) > Math.abs(A[piv][c])) piv = r;
+    if (piv !== c) { [A[c], A[piv]] = [A[piv], A[c]]; [perm[c], perm[piv]] = [perm[piv], perm[c]]; }
+    const Ac = A[c];
+    if (Ac[c] === 0) continue;
+    for (let r = c + 1; r < n; r++) {
+      const Ar = A[r], f = Ar[c] / Ac[c];
+      Ar[c] = f;
+      if (f) for (let k = c + 1; k < n; k++) Ar[k] -= f * Ac[k];
+    }
+  }
+  return (b: ArrayLike<number>) => {
+    const x = new Float64Array(n);
+    for (let r = 0; r < n; r++) { let s = b[perm[r]]; const Ar = A[r]; for (let k = 0; k < r; k++) s -= Ar[k] * x[k]; x[r] = s; }
+    for (let r = n - 1; r >= 0; r--) { let s = x[r]; const Ar = A[r]; for (let k = r + 1; k < n; k++) s -= Ar[k] * x[k]; x[r] = Ar[r] ? s / Ar[r] : 0; }
+    return x;
+  };
 }
