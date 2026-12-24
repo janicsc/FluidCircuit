@@ -11,7 +11,7 @@ const badText = p => p.evaluate(() => {
   const m = t.match(/\bNaN\b|\bundefined\b|\bnull\b|\[object|Infinity/);
   return m ? t.slice(Math.max(0, m.index - 40), m.index + 20).replace(/\s+/g, ' ') : '';
 });
-// Three independent runs (own page and seed): with one substance there is one circuit, which would otherwise
+// Several runs with an own page and start: in a single long one the circuit would
 // grow to several hundred parts and mostly measure the solver.
 async function random(p, seed) {
   const rnd = () => (seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648;
