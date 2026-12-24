@@ -3881,6 +3881,16 @@
     byId(id) {
       return this.sim.elements.find((e) => e.id === id);
     }
+    /** Back to the start of the circuit, with the valves and pumps of the cycle as they stand before its first step, whatever was
+     * clicked or run before. Otherwise the starting pressures would belong to another position of the valves. */
+    reset() {
+      const sets = this.steps.flatMap((s) => s.set || []);
+      for (const id of new Set(sets.map((a) => a.id))) {
+        const e = this.byId(id), on = sets.filter((a) => a.id === id).map((a) => !!a.on);
+        if (e && switchable(e)) e[TYPES[e.t].toggle] = !on[0] && (on.at(-1) || !on.includes(true));
+      }
+      this.sim.reset();
+    }
     start() {
       this.res = [];
       this.i = -1;
@@ -3969,8 +3979,9 @@
   function runOnce(doc, opts) {
     const sim = simOf(doc);
     const dt = opts.dt || (sim.domain === "liquid" ? 0.1 : 0.02);
-    if (opts.settle) for (let t = 0; t < opts.settle; t += dt * 5) sim.step(dt * 5);
     const run = new CycleRun(sim, doc.cycle);
+    run.reset();
+    if (opts.settle) for (let t = 0; t < opts.settle; t += dt * 5) sim.step(dt * 5);
     run.start();
     const tEnd = sim.t + (doc.cycle.steps || []).reduce((a, s) => a + (s.until && s.until.kind === "time" ? s.until.s || 0 : s.max || 3600), 0) + 1;
     let n = 0;
