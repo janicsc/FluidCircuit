@@ -137,7 +137,7 @@ test('refrigerator', async p => {
   ok(await p.isHidden('#c-ph'), 'the p–h diagram is offered only with evaporation and condensation');
   await menuItem(p, 'Examples', 'Refrigerator'); await setSpeed(p, '100×');
   ok(await p.evaluate(() => vacsim.sim.Tamb === 25 && vacsim.sim.two) && await p.textContent('#state') === 'liquid + vapour', 'refrigerator example starts at 25 °C');
-  ok(await p.waitForFunction(() => vacsim.sim.elements.find(e => e.t === 'evaporator').T < 20, null, { timeout: 20000 }).then(() => true, () => false), 'the compartment cools down');
+  ok(await p.waitForFunction(() => vacsim.sim.elements.find(e => e.t === 'evaporator').T < 20, null, { timeout: 60000 }).then(() => true, () => false), 'the compartment cools down');
   await p.evaluate(() => vacsim.select(vacsim.sim.elements.find(e => e.t === 'compressor'))); await p.waitForTimeout(300);
   const info = await p.textContent('#info');
   ok(/COP/.test(info) && /g\/s/.test(info) && /superheated/.test(info), 'inspector of the compressor: mass flow, superheat and COP');

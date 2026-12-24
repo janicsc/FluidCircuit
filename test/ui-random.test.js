@@ -1,7 +1,7 @@
 // Random clicks, drags, keys and inputs: no error, no broken value, everything restored after a reload.
 // Run: node test/ui-random.test.js   (STEPS=5000 SEED=1 for a longer run with another start; other options: see page.js)
 const { ok } = require('./check.js');
-const { test, run, open, menuItem } = require('./page.js');
+const { test, run, menuItem } = require('./page.js');
 const STEPS = +process.env.STEPS || 500, SEEDS = process.env.SEED ? [+process.env.SEED] : [12345, 777, 2024];
 
 const dlgOpen = p => p.$eval('#dlg', d => d.open);
@@ -74,9 +74,7 @@ async function random(p, seed) {
   for (let i = 0; i < 300; i++) await p.keyboard.press('Control+z');
   ok(!p.errs.length, 'undoing 300 steps after the random test causes no error' + (p.errs.length ? ' ' + p.errs : ''));
 }
-test('random actions', async () => {
-  await Promise.all(SEEDS.map(async seed => { const p = await open(); await random(p, seed); await p.context().close(); }));
-});
+for (const seed of SEEDS) test(`random actions, start ${seed}`, p => random(p, seed));
 
 // Faults that random actions have found
 test('found by random actions', async p => {
