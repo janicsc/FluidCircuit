@@ -55,6 +55,8 @@ for (const [p, Tb] of [[2000, 120.23], [5000, 151.85]]) {
   for (let i = 0; i < 40000 && hit == null; i++) { before = s.nodeT(s.elements[2]); s.step(0.05); if (s.two) hit = s.nodeT(s.elements[2]); }
   ok(hit != null && before < Tb + 0.1 && Math.abs(hit - Tb) < 0.4, `heated water at ${p / 1000} bar abs: boiling starts when the outlet reaches ${hit && hit.toFixed(1)} °C (steam table ${Tb} °C)`);
 }
+// filling the empty lines at the start is not boiling, however short the first steps are
+for (const dt of [1e-4, 2e-3, 0.02]) { const s = make('R134a', line(10000, 7800, 30)); for (let i = 0; i < 20; i++) s.step(dt); ok(!s.two, `R134a stays liquid at the start with steps of ${dt * 1000} ms`); }
 // expansion valve: flashing starts where the pressure falls below 7.702 bar at 30 °C
 for (const [p, flash] of [[7600, true], [7800, false]]) {
   const s = make('R134a', line(10000, p, 30)); for (let i = 0; i < 50; i++) s.step(0.1);

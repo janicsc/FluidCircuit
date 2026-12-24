@@ -29,7 +29,7 @@ for (const no of ['nc', 'no']) {
   ok(near(v._Q2, isoQ(0.1, 0.3, 7000, 1013, GASES.air), 1e-3) && v._Q === 0, `path 2–3 uses the other one (${v._Q2.toFixed(0)} mbar·l/s)`);
 }
 { // crossover: air lost through port 3 while the valve switches, independent of the time step
-  const lost = (cross, dt) => { const s = sim('air', gas({ cross, tsw: 0.1 }, 1000)), v = s.elements[1]; let q = 0; const adv = s.advance.bind(s); s.advance = h => { adv(h); q += v._Q2 * h; }; sw(s, true); for (let t = 0; t < 0.3; t += dt) s.step(dt); return [q, v._f]; };
+  const lost = (cross, dt) => { const s = sim('air', gas({ cross, tsw: 0.1 }, 1000)), v = s.elements[1]; let q = 0; const next = s.next.bind(s); s.next = h => { const dt = next(h); q += v._Q2 * dt; return dt; }; sw(s, true); for (let t = 0; t < 0.3; t += dt) s.step(dt); return [q, v._f]; };
   const [a, f] = lost('open', 0.02), [b] = lost('open', 0.3), [c] = lost('closed', 0.02);
   ok(a > 0 && near(a, b, 0.1) && f === 1, `open crossover: ${a.toFixed(1)} mbar·l lost, ${b.toFixed(1)} with one long step`);
   ok(c <= 0.05 * a, `closed crossover: ${c.toFixed(2)} mbar·l`);
