@@ -100,6 +100,24 @@ for (const [gasn, n] of [['slow', 1], ['fast', 1.4]]) {
   const a = VAC.runCycle(doc).total, b = VAC.runCycle(doc, { dt: 2e-4 }).total, c = VAC.runCycle(doc, { dt: 0.02 }).total;
   ok(near(a, b, 0.02) && Math.abs(c - b) > Math.abs(a - b), `stroke in a cycle ${a.toFixed(3)} s, with 0.2 ms steps ${b.toFixed(3)} s, with 20 ms steps ${c.toFixed(3)} s`);
 }
+// ---- A cycle takes the same time whatever position its valve was left in, live and calculated on a copy
+{
+  const times = [false, true].map(on => {
+    const s = drive('air', [src(0, 8, 7013), E('wire', 0, 8, 0, 0)], { dbore: 40, drod: 16, stroke: 100, load: 589 }, { on, Kv: 0.2 }), v = part(s, 'valve4').id, c = part(s, 'cyl').id;
+    const step = (name, on, op, x) => ({ name, set: [{ id: v, on }], until: { kind: 'value', id: c, op, v: x }, max: 20 });
+    const cycle = { steps: [step('Extend', true, '>', 99.9), step('Retract', false, '<', 0.1)] }, r = VAC.runCycle({ sub: 'air', elements: s.elements, cycle });
+    const live = new VAC.CycleRun(s, cycle); run(s, 1, 0.01); live.reset(); live.start(); while (!live.done) { s.step(r.dt); live.tick(); }
+    return [r, live].map(x => x.res[0].dur);
+  }).flat();
+  ok(times[0] > 0 && times.every(t => near(t, times[0], 1e-6)), `extending takes ${times[0].toFixed(3)} s, whether the valve was off or on before the cycle`);
+  // position before the first step, from what the cycle switches: [settings of the steps, expected]
+  const cases = [[[true], false], [[false], true], [[true, false], false], [[false, true], true], [[true, false, true], false], [[false, true, false], false]];
+  ok(cases.every(([sets, first]) => [false, true].every(on => {
+    const s = drive('air', [src(0, 0, 7013)], {}, { on }), v = part(s, 'valve4');
+    new VAC.CycleRun(s, { steps: sets.map(x => ({ name: '', set: [{ id: v.id, on: x }], until: { kind: 'time', s: 1 } })) }).reset();
+    return v.on === first;
+  })), 'the position of a valve before the first step follows from what the cycle switches');
+}
 // ---- Fan: its curve, and the duct behind it by Darcy–Weisbach
 {
   const s = sim('air', [src(0, 0, PATM), E('fan', 0, 0, 8, 0, { Vmax: 200, pmax: 300 }), E('pipe', 8, 0, 20, 0, { dmm: 80, lm: 10, ends: false, rough: 0.0015 }), src(20, 0, PATM)]);
