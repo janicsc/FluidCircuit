@@ -82,7 +82,7 @@ function cycle(o) {
   ok(near(e._r.q * 1000, 1.5 * (25 - e.T), 0.01), `refrigerator, steady state: ${e.T.toFixed(1)} °C, cooling ${(e._r.q * 1000).toFixed(1)} W = heat gain through the insulation ${(1.5 * (25 - e.T)).toFixed(1)} W`);
   ok(near(-k._r.q, e._r.q + c._r.w, 0.005) && near(V.phase.charge(s), 0.12, 1e-5), `heat given off ${(-k._r.q * 1000).toFixed(1)} W = cooling + compressor ${((e._r.q + c._r.w) * 1000).toFixed(1)} W; the filling stays 120 g`);
   const carnot = (s._st[e._n[0]].T + 273.15) / (s._st[k._n[1]].T - s._st[e._n[0]].T);
-  ok(e._r.q / c._r.w < 0.55 * carnot && e._r.q / c._r.w > 0.3 * carnot, `COP ${(e._r.q / c._r.w).toFixed(2)} is ${(e._r.q / c._r.w / carnot * 100).toFixed(0)} % of the Carnot value (compressor efficiency 55 %)`);
+  ok(e._r.q / c._r.w < 0.4 * carnot && e._r.q / c._r.w > 0.22 * carnot, `COP ${(e._r.q / c._r.w).toFixed(2)} is ${(e._r.q / c._r.w / carnot * 100).toFixed(0)} % of the Carnot value (compressor efficiency 40 %)`);
   const fine = run(V.simOf({ sub: x.sub, elements: x.els, Tamb: x.Tamb }), [[600, 0.5]]), coarse = run(V.simOf({ sub: x.sub, elements: x.els, Tamb: x.Tamb }), [[600, 10]]);
   ok(Math.abs(get(fine, 'evaporator').T - get(coarse, 'evaporator').T) < 0.4, `time steps of 0.5 s and 10 s agree after 10 min: ${get(fine, 'evaporator').T.toFixed(2)} and ${get(coarse, 'evaporator').T.toFixed(2)} °C`);
   let id = 1; const els = JSON.parse(JSON.stringify(x.els)); els.forEach(q => { q.id = id++; });

@@ -23,10 +23,22 @@ lists the methods and how well they agree with references.
 | **Clausing** transmission probabilities, **Leybold** eq. 1.26 (Knudsen) | vacuum conductance |
 | Own **adiabatic Fanno** solution | how much isothermal and adiabatic gas flow differ |
 
-Online calculators (pressure-drop.com, Engineering ToolBox, Pipe Flow Expert)
-could not be reached from the build environment. They use the same method
-(Darcy–Weisbach with Colebrook–White plus K values), and so does `fluids`. The
-Pipe Flow Expert verification set itself is based on the Crane cases above.
+## Compared with other tools
+
+These tools use the same formulas. Agreement shows that the formulas are applied correctly, **not** that they match reality;
+for that see "Experiments reproduced". The cases run in `test/validation.test.js`.
+
+| Tool | Case | FluidCircuit against the tool |
+|---|---|---|
+| **Pipe Flow Expert**, [compressed air, case 25](https://pipeflow.com/public/PipeFlowExpertSoftwareGasResultsVerification/html/Case25Air-FlowThrough100mLengths.html) | 100 m steel pipe, 7 bar(g), 1" to 3", 0.8 … 32 m³/min | pressure drop −0.2 … +1.0 %. Crane's table 410M for the same pipes: −0.3 … +7 % (it assumes constant density) |
+| Same, [case 1](https://www.pipeflow.com/public/documents/PipeFlowExpertCompressibleResultsVerification.pdf) | air, 6" × 550 ft, 82 → 65 psia | mass flow −0.2 % |
+| Same, [oil pipeline](https://www.pipeflow.com/public/documents/PipeFlowExpertNonCompressibleResultsVerification.pdf) | 4000 bbl/h, 10 cSt, 1 mile; steel roughness 0.0018 in assumed | head loss −0.3 % |
+| **Engineering ToolBox**, [PE pipes with water](https://www.engineeringtoolbox.com/pe-pipe-pressure-loss-d_619.html) | ⌀15.8 … 154 mm, 12 points | pressure drop −3 … −14 %. The table uses friction factors rounded up to two or three digits (e.g. 0.014 instead of 0.012), so it is on the high side. |
+| **cdfoley.com**, [vacuum calculator](https://cdfoley.com/tools/pumpdown/) | 50 l, 35 m³/h, ⌀25 mm × 1 m, to 0.1 mbar | time +2 % |
+| **cyclogram.app**, [pneumatic cylinder](https://cyclogram.app/calculations/pneumatic-cylinder-stroke-time/) | air per cycle, ⌀32 and ⌀40 × 200 mm, 6 bar(g) | +4 % (FluidCircuit adds 5 % dead volume in the cylinder). Its stroke time follows from a flow that is entered and was not compared. |
+| **mechsimulator.com**, hydraulic cylinder | ⌀80 mm, 15.1 l/min, 30 kN | speed +0.1 %, pressure 0.0 % |
+
+pressure-drop.com asks for a CAPTCHA and publishes no worked examples, so it was not compared.
 
 ## Summary of agreement
 
@@ -67,6 +79,10 @@ digitised from the published plots (about ±2 % of full scale).
 | **Bladder accumulators**, [EPOLL catalogue](https://gidroul.ru/image/data/pdf_product/_EPOLL.pdf), sizing charts in sections 3.12 and 3.13 | 15 l at 3.8 … 8.5 bar, 1.5 l at 100 … 190 bar, isothermal and adiabatic | delivered volume +3.5 … +4.2 % |
 | **ebm-papst fans** [K2E190](https://docs.rs-online.com/9a6a/A700000013462758.pdf) and [K3G560](https://www.farnell.com/datasheets/2896944.pdf), measured to ISO 5801 | free flow from the datasheet, highest pressure from the last point given; compared at the points between | flow −4 … +2 %, one point of the K2E190 at 60 Hz +14 % |
 | **Centrifugal pump** [Pedrollo CP 200](https://pedrollo.ro/wp-content/uploads/sites/7/schede-tecniche/EN/CP-ST_EN-datasheet_50Hz.pdf), ISO 9906 grade 3B | shut-off head from the datasheet, largest flow from the last point given, no pump curve | head −1 … +4.4 % |
+| **Suction cups ⌀32 mm**, 7 types on ground steel, [Sandor et al., Materiale Plastice 60 (2023) No. 1](https://www.revmaterialeplastice.ro/pdf/9%20SANDOR%201%2023.pdf) | pull-off force at 300 … 900 mbar vacuum, 28 points | the cups tear off at 36 … 75 % of the calculated force (mean 58 %); the share falls with rising vacuum. The hint now asks for three times the weight. |
+| **Suction cups pushed sideways**, [Schmalz SAF 30 … 125](https://media.schmalz.com/MAM_Library/Dokumente/Datenblatt_Produktfamilie/0_/000/00055/73cbf58d19d7_Datasheet_Flat%20Suction%20Cups%20SAF_en-EN.pdf), measured by the manufacturer | dry, smooth surface, 600 mbar vacuum | they slip at 62 … 71 % of the calculated force |
+| **Small hermetic compressors**, R134a: [Huayi L30HL](https://www.huayicompressor.com/wp-content/uploads/2023/09/huayi_compressor_L30HL_R134a_220_5060_50.pdf) (3.10 cm³), [Danfoss GD24AA](https://lightcommercialrefrigeration.danfoss.com/pdf/danfoss_GD24AA_R134a_220_50.pdf) (2.44 cm³), datasheet tables | suction gas and liquid 32 °C, 2900 rpm assumed; dead volume 5 %, efficiency from the rated point (33.5 % and 25 %); evaporating −25 … −10 °C, condensing 40 … 55 °C | cooling −10 … +24 %, power −14 … +52 %. With 3 % and 60 %: cooling +30 … +53 %, power −16 … −39 %. Below −25 °C the calculated cooling falls much too fast (at −35 °C it is 19 to 65 % too low). |
+| **Compressed air per cycle**, [TU Dresden, Actuators 13 (2024) 44](https://www.mdpi.com/2076-0825/13/1/44), table 3 | cylinder ⌀32/12 × 200 mm, 7 bar abs, hoses ⌀5.5 mm × 0.5 m; spool valve and 25 N friction assumed | 2.32 standard litres, measured 2.20: +5 %. The stroke times were not compared, because the setting of the throttles is not stated. |
 
 The tolerances in the test were set after these comparisons, a little wider than the deviations found. They show when a
 later change makes a result worse.
@@ -81,9 +97,18 @@ the water-cooled plates of the CBM Muon Chamber (arXiv 2204.09752, only plate
 temperatures, no flows or pressure drops), Tison 1993 (not accessible), the
 KNF diaphragm-pump data sheets (no chamber set-up). Public measurements of
 4–8 mm hoses with push-in fittings were not found; the Kv/K data of the
-manufacturer remains the reference for those.
+manufacturer remains the reference for those. Pressure regulators: only diagrams
+without numbers. Radiators: the one laboratory test found is not consistent
+(water gives off 18 kW, air takes up 38 kW). Complete refrigerators and capillary
+tubes: compressor data or tables not accessible.
 
 ## Changes made during validation
+
+- **Flow at rest, air per cycle:** a wide tube in front of a full vessel could show a small flow that did not exist (up to about 18 sl/min),
+  and the air per cycle was counted once per time step. Together this made the air of the cylinder above 9 to 16 % too high.
+  The solver now also checks the balance of the flows, and the air is added up in every part of a step.
+- **Suction cup:** warns below three times the weight (before: two times).
+- **Compressor:** new parts start with 5 % dead volume and 45 % efficiency (before: 3 % and 60 %).
 
 - **Friction:** Haaland (liquid) and Blasius (gas) were replaced by the exact
   Colebrook–White solution.
@@ -137,7 +162,7 @@ The same limits are checked in whole circuits: water at 20 °C drawn into vacuum
 
 - Boiling: 3 kW into 4.76 g/s water of 60 °C at 2 bar gives 120.2 °C and 17.1 % vapour, equal to the energy balance with the steam table.
 - Energy and filling are conserved: heat given off = cooling + compressor power within 0.5 %, filling within 0.001 %.
-- Not compared with measurements of a real refrigerator: U·A values, efficiencies and capillary flow must come from datasheets.
+- Compressors are compared with datasheets under "Experiments reproduced"; a complete refrigerator is not compared: U·A values, efficiencies and capillary flow must come from datasheets.
 
 ## Limits and how to use the results for sizing
 
@@ -163,4 +188,6 @@ The same limits are checked in whole circuits: water at 20 °C drawn into vacuum
 7. **Vacuum pumps:** enter the datasheet speed curve. The nominal speed alone makes pump-down times of dry pumps 20–30 % too short.
 8. **Liquid pumps:** enter points of the datasheet curve. Without them the curve of a centrifugal pump is a parabola through the shut-off head and the maximum flow. Check NPSH.
 9. **Vacuum ejectors:** the last 100–200 mbar before the highest vacuum take up to twice the calculated time.
-10. **Not compared with measurements so far:** suction cups, check valves, regulators and relief valves, radiators, a real refrigerator. A measured circuit with its data is welcome as a GitHub issue.
+10. **Suction cups:** the calculated force is the ideal one. Real cups held 36–75 % of it, so plan at least three times the weight, more for fast or sideways movement.
+11. **Small hermetic compressors:** adjust dead volume and efficiency to a datasheet point close to your operating point. Do not use the result far below that evaporating temperature.
+12. **Not compared with measurements so far:** check valves, regulators and relief valves, radiators, a complete refrigerator. A measured circuit with its data is welcome as a GitHub issue.

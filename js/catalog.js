@@ -107,8 +107,8 @@
     ['Supplies', 'Facility cooling water 5 bar(g), 15 °C', 'source', { p: 6013, T: 15, name: 'PCW supply' }, ''],
   ];
   const PH = [
-    ['Refrigeration', 'Refrigerator compressor 3 cm³', 'compressor', { disp: 3, eta: 55, name: 'Compressor' }, typ],
-    ['Refrigeration', 'Freezer compressor 8 cm³', 'compressor', { disp: 8, eta: 58, name: 'Compressor' }, typ],
+    ['Refrigeration', 'Refrigerator compressor 3 cm³', 'compressor', { disp: 3, c: 5, eta: 40, name: 'Compressor' }, typ],
+    ['Refrigeration', 'Freezer compressor 8 cm³', 'compressor', { disp: 8, c: 5, eta: 50, name: 'Compressor' }, typ],
     ['Refrigeration', 'Wire-and-tube condenser, refrigerator', 'condenser', { UA: 14, dmm: 5, lm: 9, name: 'Condenser' }, typ],
     ['Refrigeration', 'Condenser with fan, small', 'condenser', { UA: 60, dmm: 7, lm: 10, name: 'Condenser' }, typ],
     ['Refrigeration', 'Plate evaporator, refrigerator', 'evaporator', { UA: 10, C: 15, UAi: 1.5, dmm: 6, lm: 8, name: 'Evaporator' }, typ],

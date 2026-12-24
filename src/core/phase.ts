@@ -111,8 +111,8 @@ const hxVol = (e: El) => Math.PI * (e.dmm / 1000) ** 2 / 4 * e.lm;
 TYPES.compressor = {
   only: 'phase',
   name: 'Compressor', n: 2, toggle: 'on', pump: true,
-  params: [P('disp', 'Displacement', 'cm³', 5), P('rpm', 'Speed', '1/min', 2900), P('c', 'Dead volume', '% of displacement', 3),
-    P('eta', 'Isentropic efficiency', '%', 60, { hint: 'Ideal power divided by real power, incl. motor when its heat goes into the refrigerant. Small hermetic compressors: 45–65 %.' }),
+  params: [P('disp', 'Displacement', 'cm³', 5), P('rpm', 'Speed', '1/min', 2900), P('c', 'Dead volume', '% of displacement', 3, { hint: 'Lowers the flow at a high pressure ratio. Small hermetic compressors: about 5 %, which also covers leakage and warm suction gas. Adjust it until the cooling power agrees with the datasheet.' }),
+    P('eta', 'Isentropic efficiency', '%', 60, { hint: 'Ideal power divided by real power, incl. motor when its heat goes into the refrigerant. Small hermetic compressors: 40–55 %, below 4 cm³ often only 25–35 %. Adjust it until the power agrees with the datasheet.' }),
     P('on', 'Running', '', true, { type: 'bool' })],
   desc: 'Piston compressor: volume flow = displacement × speed × volumetric efficiency (gas expanding from the dead volume). The power is the isentropic power divided by the efficiency; all of it heats the vapour. It sucks vapour from its shell, where liquid collects. Drawn from suction to discharge; a stopped compressor is closed.',
   two(e, a, b, c) {

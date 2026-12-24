@@ -438,7 +438,7 @@
         'Open the p–h diagram to see the cycle; the inspector of the compressor shows power and COP.',
       Tamb: 25,
       els: [
-        E('compressor', 24, 16, 24, 8, { disp: 3, rpm: 2900, c: 3, eta: 55, name: 'Compressor' }),
+        E('compressor', 24, 16, 24, 8, { disp: 3, rpm: 2900, c: 5, eta: 40, name: 'Compressor' }),
         E('condenser', 24, 4, 8, 4, { UA: 14, dmm: 5, lm: 9, name: 'Condenser' }),
         E('wire', 24, 8, 24, 4), E('receiver', 8, 4, 2, 4, { V: 0.15, fill: 120, name: 'Receiver' }),
         E('pipe', 8, 4, 8, 9, { dmm: 4, lm: 1, ends: false }),
