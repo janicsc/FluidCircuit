@@ -942,7 +942,8 @@
     key: "a",
     params: [
       P("p", "Pressure", "mbar", PATM, { press: true }),
-      P("T", "Supply temperature", "°C", null, { type: "optnum", hint: "Empty: the temperature of the circuit. Pressure and temperature decide whether the substance is liquid or gaseous here. A gas is calculated at the temperature of the circuit." })
+      P("T", "Supply temperature", "°C", null, { type: "optnum", hint: "Empty: the temperature of the circuit. Pressure and temperature decide whether the substance is liquid or gaseous here. A gas is calculated at the temperature of the circuit." }),
+      P("Vt", "Liquid in the tank", "l", null, { type: "optnum", hint: "Only matters in a closed circuit: the more liquid the tank holds, the slower everything warms up. Empty: only the liquid in the lines counts." })
     ],
     desc: "Fixed pressure (like a voltage source): ambient air, a regulated gas bottle, a chiller or cooling water supply, an open tank or a return. Fluid flowing out of it has the supply temperature.",
     fixed(e, liq) {
@@ -1110,27 +1111,39 @@
       return x;
     });
   }
-  function expm(A) {
-    const n = A.length, norm = Math.max(...A.map((r) => r.reduce((a, x) => a + Math.abs(x), 0)));
-    const k = Math.max(0, Math.ceil(Math.log2(norm || 1)) + 1), f = 2 ** -k;
-    const mul = (X, Y, g) => X.map((r) => {
-      const o = new Float64Array(n);
-      for (let i = 0; i < n; i++) if (r[i]) for (let j = 0; j < n; j++) o[j] += r[i] * Y[i][j] * g;
-      return o;
-    });
-    let term = A.map((_, i) => {
-      const r = new Float64Array(n);
-      r[i] = 1;
-      return r;
-    }), S2 = term.map((r) => r.slice());
-    for (let i = 1; i <= 14; i++) {
-      term = mul(term, A, f / i);
-      S2.forEach((r, a) => term[a].forEach((x, b) => {
-        r[b] += x;
-      }));
+  function factor(A) {
+    const n = A.length, perm = A.map((_, i) => i);
+    for (let c = 0; c < n; c++) {
+      let piv = c;
+      for (let r = c + 1; r < n; r++) if (Math.abs(A[r][c]) > Math.abs(A[piv][c])) piv = r;
+      if (piv !== c) {
+        [A[c], A[piv]] = [A[piv], A[c]];
+        [perm[c], perm[piv]] = [perm[piv], perm[c]];
+      }
+      const Ac = A[c];
+      if (Ac[c] === 0) continue;
+      for (let r = c + 1; r < n; r++) {
+        const Ar = A[r], f = Ar[c] / Ac[c];
+        Ar[c] = f;
+        if (f) for (let k = c + 1; k < n; k++) Ar[k] -= f * Ac[k];
+      }
     }
-    for (let i = 0; i < k; i++) S2 = mul(S2, S2, 1);
-    return S2;
+    return (b) => {
+      const x = new Float64Array(n);
+      for (let r = 0; r < n; r++) {
+        let s = b[perm[r]];
+        const Ar = A[r];
+        for (let k = 0; k < r; k++) s -= Ar[k] * x[k];
+        x[r] = s;
+      }
+      for (let r = n - 1; r >= 0; r--) {
+        let s = x[r];
+        const Ar = A[r];
+        for (let k = r + 1; k < n; k++) s -= Ar[k] * x[k];
+        x[r] = Ar[r] ? s / Ar[r] : 0;
+      }
+      return x;
+    };
   }
 
   // src/core/substances.ts
@@ -1605,57 +1618,75 @@
       ].concat(sheet(e) ? [["Δp", fmtBar(Math.abs(pa - pb))]] : tubeInfo2(Q, pa, pb, e.dch / 1e3, fl));
     }
   };
+  var lineVol = (e) => (e.t === "pipe" || e.t === "radiator" ? Math.PI / 4 * (e.dmm / 1e3) ** 2 * e.lm : e.t === "lpart" && !sheet(e) ? Math.PI / 4 * (e.dch / 1e3) ** 2 * e.Lch : 0) * 1e3;
+  var follows = (e, cp) => e._md > 0 && e._UA > 0 ? 1 - e._eps * e._md * cp / e._UA : 1;
+  var GAMMA = 1 - Math.SQRT1_2;
   function temperatures(sim, dt) {
-    const nodes = sim.net.nodes, n = nodes.length, cp = sim.fluid.cp, parts = sim.parts.filter((e) => e.t === "lpart" && !e._off && e._n), m = parts.length;
+    const nodes = sim.net.nodes, n = nodes.length, cp = sim.fluid.cp, parts = sim.parts.filter((e) => e.t === "lpart" && !e._off && e._n), N = n + parts.length;
     const lines = sim.parts.filter((e) => TYPES[e.t].n === 2 && TYPES[e.t].flow && !e._off && Math.abs(e._Q || 0) >= 1e-12);
-    const inflow = new Float64Array(n), supply = new Float64Array(n), rhs = Array.from({ length: m + 1 }, () => new Float64Array(n));
-    const A = Array.from({ length: n }, () => new Float64Array(n));
-    const media = (e) => e.Tm == null ? sim.Tamb : e.Tm;
+    const K = Array.from({ length: N }, () => new Float64Array(N)), rhs = new Float64Array(N), M = new Float64Array(N), x = new Float64Array(N);
+    const inflow = new Float64Array(n), supply = new Float64Array(n), w = cp * sim.fluid.rho / 1e3;
+    const media = (e) => e.Tm == null ? sim.Tamb : e.Tm, inlet = (e) => e._n[(e._Q || 0) >= 0 ? 0 : 1];
+    const holds = !sim.fresh && !sim.noHeat;
     for (const e of lines) {
       const Q = e._Q, q = Math.abs(Q), [from, to] = Q > 0 ? e._n : [e._n[1], e._n[0]], eps = e.t === "lpart" || e.t === "radiator" ? e._eps : 0;
       supply[from] += q;
       supply[to] -= q;
       inflow[to] += q;
-      A[to][from] -= q * (1 - eps);
-      if (e.t === "radiator") rhs[0][to] += q * eps * media(e);
-      else if (eps) rhs[parts.indexOf(e) + 1][to] += q * eps;
+      K[to][from] -= q * (1 - eps);
+      if (e.t === "radiator") rhs[to] += q * eps * media(e);
+      else if (eps) K[to][n + parts.indexOf(e)] -= q * eps;
+      if (holds) {
+        if (e.t === "lpart") M[from] += lineVol(e) * (1 - follows(e, cp));
+        else M[to] += lineVol(e);
+      }
+    }
+    if (holds) {
+      for (const e of sim.parts) if (e.t === "source" && !e._off && e._n && e.Vt > 0 && inflow[e._n[0]] > 1e-12) M[e._n[0]] += e.Vt;
     }
     for (let i = 0; i < n; i++) {
+      x[i] = nodes[i].T;
       if (nodes[i].fixedT != null && supply[i] > 0) {
         inflow[i] += supply[i];
-        rhs[0][i] += supply[i] * nodes[i].fixedT;
+        rhs[i] += supply[i] * nodes[i].fixedT;
       }
       const old = inflow[i] > 1e-12 ? inflow[i] * 1e-9 : 1;
       if (old === 1) {
-        A[i].fill(0);
-        for (const r of rhs) r[i] = 0;
-        inflow[i] = 0;
+        K[i].fill(0);
+        rhs[i] = inflow[i] = M[i] = 0;
       }
-      A[i][i] += inflow[i] + old;
-      rhs[0][i] += old * nodes[i].T;
+      K[i][i] += inflow[i] + old;
+      rhs[i] += old * nodes[i].T;
     }
-    const N = solveAll(A, rhs);
-    const Tn = (i) => N[0][i] + parts.reduce((s, e, k) => s + N[k + 1][i] * e.T, 0);
-    const inlet = (e) => e._n[(e._Q || 0) >= 0 ? 0 : 1];
-    if (dt > 0 && m) {
-      const M = parts.map((e, k) => {
-        const C = e.m * (SOLIDS[e.mat] || SOLIDS.al).c, G = e._md * cp * e._eps, i = inlet(e), row = new Float64Array(m + 1);
-        for (let j = 0; j < m; j++) row[j] = dt / C * (G * N[j + 1][i] - (j === k ? G + e.hamb : 0));
-        row[m] = dt / C * (e.P + G * N[0][i] + e.hamb * sim.Tamb);
-        return row;
-      });
-      M.push(new Float64Array(m + 1));
-      const X = expm(M), T02 = parts.map((e) => e.T);
-      parts.forEach((e, k) => {
-        e.T = T02.reduce((s, t, j) => s + X[k][j] * t, X[k][m]);
-      });
+    let fastest = 0;
+    parts.forEach((e, k) => {
+      const i = n + k, C = e.m * (SOLIDS[e.mat] || SOLIDS.al).c + (holds ? lineVol(e) * follows(e, cp) * w : 0), G = e._md * cp * e._eps;
+      x[i] = e.T;
+      M[i] = C / w;
+      K[i][i] = (G + e.hamb) / w;
+      K[i][inlet(e)] -= G / w;
+      rhs[i] = (e.P + e.hamb * sim.Tamb) / w;
+      fastest = Math.max(fastest, (G + e.hamb) / C);
+    });
+    const steps = dt > 0 ? clamp(Math.ceil(dt * fastest * 5), 1, 40) : 1, h = GAMMA * (dt > 0 ? dt / steps : 1e-6);
+    const solve2 = factor(K.map((r, i) => {
+      const a = r.map((v) => v * h);
+      a[i] += M[i];
+      return a;
+    }));
+    let X = x;
+    for (let s = 0; s < steps; s++) {
+      const x0 = X, x1 = solve2(x0.map((v, i) => M[i] * v + h * rhs[i])), g = (1 - GAMMA) / GAMMA;
+      X = dt > 0 ? solve2(x0.map((v, i) => M[i] * (v + g * (x1[i] - v)) + h * rhs[i])) : x1;
     }
-    const T = nodes.map((_, i) => Tn(i));
-    nodes.forEach((x, i) => {
-      x.T = T[i];
+    if (dt > 0) parts.forEach((e, k) => {
+      e.T = X[n + k];
+    });
+    nodes.forEach((o, i) => {
+      o.T = X[i];
     });
     for (const e of sim.parts) if ((e.t === "lpart" || e.t === "radiator") && e._n) {
-      e._Tin = T[inlet(e)];
+      e._Tin = nodes[inlet(e)].T;
       const d = e._eps * ((e.t === "lpart" ? e.T : media(e)) - e._Tin);
       e._Tout = e._Tin + d;
       e._Qh = (e.t === "lpart" ? 1 : -1) * e._md * cp * d;
@@ -3381,6 +3412,9 @@
     two = false;
     /** … because a liquid reached its boiling point */
     boiled = false;
+    /** see SimState */
+    fresh = false;
+    noHeat = false;
     /** a liquid is at its boiling point, set by liquidThermal */
     boils = false;
     elements = [];
@@ -3507,7 +3541,9 @@
       }
       if (this.two) init(this, prev ? "edit" : "fresh");
       this.evaluate();
+      this.fresh = !prev;
       this.checkState(0);
+      this.fresh = false;
     }
     // liquid: coolant temperatures and design checks; gas: parts where it would condense
     checkState(dt) {
@@ -3883,6 +3919,7 @@
   function steadyState(doc, opts) {
     opts = opts || {};
     const sim = simOf(doc);
+    sim.noHeat = true;
     const tFix = opts.outgasT || 3600;
     for (const e of sim.elements) if (e.t === "chamber") e._tcFix = tFix;
     const sens = sim.elements.map((e) => ({ e, s: sensorOf(e, sim) })).filter((x) => x.s);
@@ -3957,7 +3994,7 @@
     lineFlows,
     netFlow,
     solveLinear,
-    expm,
+    factor,
     liquidThermal,
     phase,
     phCount,

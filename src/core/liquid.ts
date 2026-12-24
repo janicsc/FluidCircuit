@@ -7,7 +7,7 @@ import { SPECS, P, TYPES, cvalve, needle, opening, orifice, pipe, share, valve }
 import { openEnds } from './ends.ts';
 import { flowCurve } from './curves.ts';
 import { clamp, fix, fmtBar, fmtBarG, fmtNum, fmtSlm, fmtT, fmtW, timerText } from './format.ts';
-import { expm, solveAll } from './linear.ts';
+import { factor } from './linear.ts';
 import { GASES, METER_C, fricF, kvQ, regimeOf, slmOf } from './gas-flow.ts';
 import { SUBSTANCES, psat, tsat } from './substances.ts';
 import type { Ctx, El, Hyd, Option, Rows, SimState, Thermal } from './types.ts';
@@ -265,45 +265,56 @@ TYPES.lpart = {
 };
 
 // ---- Coolant temperature transport + part heat balance --------------------------------
-/* The temperature of a node is the mixture of what flows in; it depends linearly on the temperatures of the cooled parts:
- * T = N₀ + Σ Nₖ·Tₖ. The heat balances of the parts are then linear differential equations, solved exactly over the step,
- * so that closed circuits (part – radiator – part) keep the energy balance with any step. The liquid itself stores no heat. */
+/** liquid in a part that the flow passes, l */
+const lineVol = (e: El) => (e.t === 'pipe' || e.t === 'radiator' ? Math.PI / 4 * (e.dmm / 1000) ** 2 * e.lm : e.t === 'lpart' && !sheet(e) ? Math.PI / 4 * (e.dch / 1000) ** 2 * e.Lch : 0) * 1000;
+/* Unknowns are the temperatures of the nodes and of the cooled parts. A node mixes what flows in and holds the heat of the liquid
+ * before it: that of the lines that end there, and the content of a tank. The liquid in a channel
+ * has a mean temperature between its inlet and the part around it. The heat balances V·dT/dt = Σ q·(T_in − T) and
+ * C·dT/dt = P + ṁ·c_p·ε·(T_in − T) + h·(T_amb − T) are linear. They are solved together, implicitly and with second order (SDIRK2), so
+ * that closed circuits keep the energy balance with any step. Everything is divided by the heat capacity of 1 l of liquid. */
+/** share of the part in the mean temperature of the liquid in its channel: 1 − ε/NTU, the rest follows the inlet */
+const follows = (e: El, cp: number) => (e._md > 0 && e._UA! > 0 ? 1 - e._eps * e._md * cp / e._UA! : 1);
+const GAMMA = 1 - Math.SQRT1_2;
 function temperatures(sim: SimState, dt: number) {
-  const nodes = sim.net.nodes, n = nodes.length, cp = sim.fluid.cp, parts = sim.parts.filter(e => e.t === 'lpart' && !e._off && e._n), m = parts.length;
+  const nodes = sim.net.nodes, n = nodes.length, cp = sim.fluid.cp, parts = sim.parts.filter(e => e.t === 'lpart' && !e._off && e._n), N = n + parts.length;
   const lines = sim.parts.filter(e => TYPES[e.t].n === 2 && TYPES[e.t].flow && !e._off && Math.abs(e._Q || 0) >= 1e-12);
-  const inflow = new Float64Array(n), supply = new Float64Array(n), rhs = Array.from({ length: m + 1 }, () => new Float64Array(n));
-  const A = Array.from({ length: n }, () => new Float64Array(n));
-  const media = (e: El) => (e.Tm == null ? sim.Tamb : e.Tm);
+  const K = Array.from({ length: N }, () => new Float64Array(N)), rhs = new Float64Array(N), M = new Float64Array(N), x = new Float64Array(N);
+  const inflow = new Float64Array(n), supply = new Float64Array(n), w = cp * sim.fluid.rho / 1000;
+  const media = (e: El) => (e.Tm == null ? sim.Tamb : e.Tm), inlet = (e: El) => e._n[(e._Q || 0) >= 0 ? 0 : 1];
+  const holds = !sim.fresh && !sim.noHeat; // a new circuit starts with temperatures that fit its parts and supplies
   for (const e of lines) { // the outlet has (1 − ε)·T_in + ε·T of the part or medium
     const Q = e._Q!, q = Math.abs(Q), [from, to] = Q > 0 ? e._n : [e._n[1], e._n[0]], eps = e.t === 'lpart' || e.t === 'radiator' ? e._eps : 0;
     supply[from] += q; supply[to] -= q; inflow[to] += q;
-    A[to][from] -= q * (1 - eps);
-    if (e.t === 'radiator') rhs[0][to] += q * eps * media(e); else if (eps) rhs[parts.indexOf(e) + 1][to] += q * eps;
+    K[to][from] -= q * (1 - eps);
+    if (e.t === 'radiator') rhs[to] += q * eps * media(e); else if (eps) K[to][n + parts.indexOf(e)] -= q * eps;
+    if (holds) { if (e.t === 'lpart') M[from] += lineVol(e) * (1 - follows(e, cp)); else M[to] += lineVol(e); }
   }
+  if (holds) for (const e of sim.parts) if (e.t === 'source' && !e._off && e._n && e.Vt! > 0 && inflow[e._n[0]] > 1e-12) M[e._n[0]] += e.Vt!;
   for (let i = 0; i < n; i++) {
-    if (nodes[i].fixedT != null && supply[i] > 0) { inflow[i] += supply[i]; rhs[0][i] += supply[i] * nodes[i].fixedT!; }
+    x[i] = nodes[i].T;
+    if (nodes[i].fixedT != null && supply[i] > 0) { inflow[i] += supply[i]; rhs[i] += supply[i] * nodes[i].fixedT!; }
     const old = inflow[i] > 1e-12 ? inflow[i] * 1e-9 : 1; // a node without flow keeps its temperature, as does a circuit without any heat exchange
-    if (old === 1) { A[i].fill(0); for (const r of rhs) r[i] = 0; inflow[i] = 0; }
-    A[i][i] += inflow[i] + old; rhs[0][i] += old * nodes[i].T;
+    if (old === 1) { K[i].fill(0); rhs[i] = inflow[i] = M[i] = 0; }
+    K[i][i] += inflow[i] + old; rhs[i] += old * nodes[i].T;
   }
-  const N = solveAll(A, rhs);
-  const Tn = (i: number) => N[0][i] + parts.reduce((s, e, k) => s + N[k + 1][i] * e.T!, 0);
-  const inlet = (e: El) => e._n[(e._Q || 0) >= 0 ? 0 : 1];
-  if (dt > 0 && m) { // C·dT/dt = P + ṁ·c_p·ε·(T_in − T) + h·(T_amb − T); the last row stands for the constant terms
-    const M = parts.map((e, k) => {
-      const C = e.m * (SOLIDS[e.mat] || SOLIDS.al).c, G = e._md * cp * e._eps, i = inlet(e), row = new Float64Array(m + 1);
-      for (let j = 0; j < m; j++) row[j] = dt / C * (G * N[j + 1][i] - (j === k ? G + e.hamb : 0));
-      row[m] = dt / C * (e.P + G * N[0][i] + e.hamb * sim.Tamb);
-      return row;
-    });
-    M.push(new Float64Array(m + 1));
-    const X = expm(M), T0 = parts.map(e => e.T!);
-    parts.forEach((e, k) => { e.T = T0.reduce((s, t, j) => s + X[k][j] * t, X[k][m]); });
+  let fastest = 0;
+  parts.forEach((e, k) => {
+    const i = n + k, C = e.m * (SOLIDS[e.mat] || SOLIDS.al).c + (holds ? lineVol(e) * follows(e, cp) * w : 0), G = e._md * cp * e._eps;
+    x[i] = e.T!; M[i] = C / w;
+    K[i][i] = (G + e.hamb) / w; K[i][inlet(e)] -= G / w; rhs[i] = (e.P + e.hamb * sim.Tamb) / w;
+    fastest = Math.max(fastest, (G + e.hamb) / C);
+  });
+  const steps = dt > 0 ? clamp(Math.ceil(dt * fastest * 5), 1, 40) : 1, h = GAMMA * (dt > 0 ? dt / steps : 1e-6); // without a step only the nodes without content follow
+  const solve = factor(K.map((r, i) => { const a = r.map(v => v * h); a[i] += M[i]; return a; }));
+  let X = x;
+  for (let s = 0; s < steps; s++) {
+    const x0 = X, x1 = solve(x0.map((v, i) => M[i] * v + h * rhs[i])), g = (1 - GAMMA) / GAMMA;
+    X = dt > 0 ? solve(x0.map((v, i) => M[i] * (v + g * (x1[i] - v)) + h * rhs[i])) : x1;
   }
-  const T = nodes.map((_, i) => Tn(i));
-  nodes.forEach((x, i) => { x.T = T[i]; });
+  if (dt > 0) parts.forEach((e, k) => { e.T = X[n + k]; });
+  nodes.forEach((o, i) => { o.T = X[i]; });
   for (const e of sim.parts) if ((e.t === 'lpart' || e.t === 'radiator') && e._n) {
-    e._Tin = T[inlet(e)];
+    e._Tin = nodes[inlet(e)].T;
     const d = e._eps * ((e.t === 'lpart' ? e.T! : media(e)) - e._Tin);
     e._Tout = e._Tin + d; e._Qh = (e.t === 'lpart' ? 1 : -1) * e._md * cp * d;
   }

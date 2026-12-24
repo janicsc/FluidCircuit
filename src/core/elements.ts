@@ -391,7 +391,8 @@ TYPES.chamber = chamber;
 TYPES.source = {
   name: 'Supply / atmosphere (fixed pressure)', n: 1, key: 'a',
   params: [P('p', 'Pressure', 'mbar', PATM, { press: true }),
-    P('T', 'Supply temperature', '°C', null, { type: 'optnum', hint: 'Empty: the temperature of the circuit. Pressure and temperature decide whether the substance is liquid or gaseous here. A gas is calculated at the temperature of the circuit.' })],
+    P('T', 'Supply temperature', '°C', null, { type: 'optnum', hint: 'Empty: the temperature of the circuit. Pressure and temperature decide whether the substance is liquid or gaseous here. A gas is calculated at the temperature of the circuit.' }),
+    P('Vt', 'Liquid in the tank', 'l', null, { type: 'optnum', hint: 'Only matters in a closed circuit: the more liquid the tank holds, the slower everything warms up. Empty: only the liquid in the lines counts.' })],
   desc: 'Fixed pressure (like a voltage source): ambient air, a regulated gas bottle, a chiller or cooling water supply, an open tank or a return. Fluid flowing out of it has the supply temperature.',
   fixed(e, liq) { return liq ? (e.p - PATM) / 1000 : e.p; }, // liquid network: bar gauge
   fixedT(e, Tamb) { return e.T == null ? Tamb : e.T; },

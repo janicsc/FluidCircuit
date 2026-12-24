@@ -132,6 +132,7 @@ export function steadyState(doc: Doc, opts?: { outgasT?: number; dt?: number; tM
   opts = opts || {};
   const sim = simOf(doc);
   // wall outgassing decays as t^-α and never settles: hold it at its value after opts.outgasT (default 1 h)
+  sim.noHeat = true;
   const tFix = opts.outgasT || 3600;
   for (const e of sim.elements) if (e.t === 'chamber') e._tcFix = tFix;
   const sens = sim.elements.map(e => ({ e, s: sensorOf(e, sim)! })).filter(x => x.s);

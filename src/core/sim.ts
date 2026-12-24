@@ -37,6 +37,7 @@ export class Sim implements SimState {
   domain: Domain = 'gas'; dom: DomainSettings = DOMAINS.gas; phase: CircuitPhase = { phase: 'gas' };
   /** change of state is calculated (phase.ts) */ two = false;
   /** … because a liquid reached its boiling point */ boiled = false;
+  /** see SimState */ fresh = false; noHeat = false;
   /** a liquid is at its boiling point, set by liquidThermal */ boils = false;
   elements: El[] = []; parts: El[] = []; net!: Net; t = 0; /** start of the cycle timer */ tEvent = 0;
   floor = -Infinity;
@@ -122,7 +123,9 @@ export class Sim implements SimState {
     }
     if (this.two) phase.init(this, prev ? 'edit' : 'fresh');
     this.evaluate();
+    this.fresh = !prev;
     this.checkState(0);
+    this.fresh = false;
   }
   // liquid: coolant temperatures and design checks; gas: parts where it would condense
   checkState(dt: number) {

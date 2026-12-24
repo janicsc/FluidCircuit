@@ -10,7 +10,7 @@ import { holdingForce } from './vacuum-handling.ts';
 import { speed } from './motor.ts';
 import { fillShare } from './accumulator.ts';
 import { pistonForce, position } from './cylinder.ts';
-import { expm, solveLinear } from './linear.ts';
+import { factor, solveLinear } from './linear.ts';
 import { lineFlows, netFlow } from './line-flow.ts';
 import { SOLIDS, channelHA, kvFlow, liqKv, liquidThermal, nuTube, tubeDp, tubeQ } from './liquid.ts';
 import { DOMAINS, modelOf } from './network.ts';
@@ -28,7 +28,7 @@ const VAC = {
   // connection points, 3/2 valve
   postsOf, leadsOf, middle, shares, PATHS, portFlows, position, pistonForce, holdingForce, fillShare, speed,
   // simulation
-  Sim, DOMAINS, modelOf, lineFlows, netFlow, solveLinear, expm, liquidThermal, phase, phCount,
+  Sim, DOMAINS, modelOf, lineFlows, netFlow, solveLinear, factor, liquidThermal, phase, phCount,
   simOf, runCycle, steadyState, CycleRun, cycleFromNames, sensorOf, switchable, targetOf,
   // flow and heat transfer
   gasTube, isoQ, kvQ, massFlux, tubeC, orificeC, knudsenC, flowRegime, gFU, rarefaction, slm, slmOf,

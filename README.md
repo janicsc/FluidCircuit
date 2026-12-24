@@ -189,14 +189,15 @@ up to its max. fore-vacuum pressure; above it the speed falls in a straight line
   is held; above the last one it goes on straight to zero (at most twice the pressure) with a warning. The points
   hold for water: the pressure of a centrifugal pump grows with the density.
 - Cooled part: lumped m·c, heat load, channel h from Nu (VDI Heat Atlas G1:
-  laminar with entrance effects, Gnielinski turbulent), ε-NTU coolant heating. The heat balances of all parts are solved together and
-  exactly over a time step, so closed circuits keep the energy balance as well.
+  laminar with entrance effects, Gnielinski turbulent), ε-NTU coolant heating. The heat balances of all parts are solved together with
+  those of the liquid (SDIRK2, second order), so closed circuits keep the energy balance as well.
   Or from the datasheet: thermal resistance to the coolant inlet, Rth = 1/(ε·ṁ·cp), and pressure drop at one flow of water.
 - Hydraulic motor: Δp = 2π·T/V + friction (2 bar at 1500 rpm), n = Q/V, each with the root of the overall efficiency; no inertia.
 - Cylinder pulled by its load faster than liquid flows in: the pressure stays a little above the vapour pressure, a cavity forms and is filled again.
 - Accumulator, expansion vessel: p·Vⁿ of the precharged gas is constant, n = 1 (slow) or 1.4 (fast); empty below the precharge pressure.
 - Radiator / heat exchanger: ε-NTU against air or water of constant temperature with one U·A value.
-- The liquid itself stores no heat: a closed circuit warms up as fast as its parts do. Boiling is only reported there.
+- The liquid stores heat: the content of a line has the temperature at its outlet, that of a channel a mean of inlet and cooled part, a tank holds the volume given for it. Changes
+  of temperature therefore arrive smeared, not as a sharp front. Boiling is only reported in closed circuits.
 - Coolant temperature is carried with the flow and mixed at junctions.
 - Fluids: water 20/40 °C, water–glycol 30 %, propylene glycol 30 %, Galden, hydraulic oil ISO VG 32/46 at 40 °C.
 

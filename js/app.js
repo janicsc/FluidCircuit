@@ -1269,6 +1269,7 @@
     if (e.t === 'lpart' && (CHANNEL.includes(p.k) || SHEET.includes(p.k))) return (e.cool === 'sheet' && !sim.two) === SHEET.includes(p.k);
     if (p.k === 'cool' && sim.two) return false; // evaporation needs the size of the channel
     if (p.k === 'pdp' && isLiq()) return false;
+    if (p.k === 'Vt') return isLiq() && !sim.two;
     if (e.t === 'cyl' && p.k === 'spring') return e.act === 'single';
     if (e.t === 'lpump' && PUMP_KEYS[p.k]) return !e.curve && PUMP_KEYS[p.k] === e.kind;
     if (e.t === 'rotary' && p.k === 'S') return !e.curve;

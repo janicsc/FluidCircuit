@@ -92,10 +92,11 @@ const run = (s, T, dt) => { while (s.t < T - 1e-9) s.step(dt); };
   ], 'custom'); // constant properties (own liquid with the values of water at 20 °C), as in the analytic solution
   s.step(0.01); s.startTimer();
   const part = s.elements[1];
-  const Gc = part._md * 4182 * part._eps, tau = 10 * 900 / Gc, t0 = s.t, T0 = part.T;
+  // the water in the channel warms along its way, on average by the share 1 − ε/NTU of the difference to the part
+  const Gc = part._md * 4182 * part._eps, water = Math.PI / 4 * 0.008 ** 2 * 2 * 998 * 4182 * (1 - Gc / part._UA), tau = (10 * 900 + water) / Gc, t0 = s.t, T0 = part.T;
   run(s, 6000, 0.5);
   const tRef = tau * Math.log((T0 - 20) / 10);
-  ok(part.tHit != null && Math.abs(part.tHit / tRef - 1) < 0.01, `cool-down to 30 °C in ${part.tHit && part.tHit.toFixed(0)} s (analytic ${tRef.toFixed(0)} s, τ = ${tau.toFixed(0)} s)`);
+  ok(part.tHit != null && Math.abs(part.tHit / tRef - 1) < 0.005, `cool-down to 30 °C in ${part.tHit && part.tHit.toFixed(0)} s (analytic ${tRef.toFixed(0)} s, τ = ${tau.toFixed(0)} s)`);
 }
 // Heat transfer: Dittus–Boelter cross-check of Gnielinski at Re ≈ 20 000
 {

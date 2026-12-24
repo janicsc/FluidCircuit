@@ -104,6 +104,7 @@ export interface El {
   act: string; dbore: number; drod: number; stroke: number; spring: number; mass: number; fric: number; start: number;
   /** hydraulic motor: load torque, Nm */ torq: number;
   /** accumulator: gas precharge, polytropic change; liquid in it, l */ ppre: number; gasn: string; _vl?: number;
+  /** liquid in a tank, l */ Vt?: number | null;
   /** position m, speed m/s */ _x?: number; _v?: number; /** times of the last strokes, s */ _out?: number | null; _in?: number | null; _ts?: { from: number; t: number } | null;
   _f?: number; _parts?: El[]; _Q2?: number;
   // results and caches of the calculation
@@ -151,6 +152,7 @@ export interface SimState {
   /** lowest pressure of the liquid, bar gauge, see cavityFloor() */ floor?: number;
   sub: string; elements: El[]; /** calculated parts: elements, with a 3/2 valve as its two paths */ parts: El[]; net: Net; t: number; Tamb: number; propT: number;
   domain: Domain; two: boolean; boiled: boolean; boils: boolean;
+  /** a new circuit, its temperatures are not calculated yet */ fresh?: boolean; /** the liquid stores no heat: only the steady state is wanted */ noHeat?: boolean;
   readonly ctx: Ctx; readonly fluid: Liquid;
   nodeP(e: El, i?: number): number;
   nodeT(e: El, i?: number): number;
