@@ -1046,7 +1046,7 @@
     };
     for (const e of sim.parts) {
       const T = TYPES[e.t];
-      if (e.t === "wire" || !e._n || !(T.flow || T.fixed || T.n === 2 && T.store) || e.t === "gauge") continue;
+      if (e.t === "wire" || !e._n || !(T.flow || T.fixed || T.store) || e.t === "gauge") continue;
       for (const i of new Set(e._n)) used[i]++;
       if (T.n === 2 && !T.store) root2[find(e._n[0])] = find(e._n[1]);
     }
@@ -1060,6 +1060,7 @@
     const T = TYPES[e.t];
     if (e.t === "cyl" && !e._off && x.alone(e._n[0])) return "the piston end is not connected";
     if (e.t === "cyl" && !e._off && e.act !== "single" && x.alone(e._n[1])) return "the rod end is not connected, so nothing can flow out of it there";
+    if (e.t === "accu" && !e._off && x.alone(e._n[0])) return "not connected";
     if (e.t === "ejector" && !e._off && x.alone(e._n[1], 2)) return "the exhaust R is not connected: put an atmosphere there";
     if (e.t === "ejector" && !e._off && x.alone(e._n[0])) return "no compressed air at P";
     if (e.t === "lflow" && !e._off && (x.alone(e._n[0]) || x.alone(e._n[1]))) return "one end is not connected – a flow meter belongs in the line, not beside it";
@@ -1690,6 +1691,7 @@
         else if (q > 1e-5 && x < 0.5) w.push(`${fmtNum(q)} l/min is far below the ${fmtNum(e.qdp)} l/min of the datasheet; the part gets hotter in reality`);
       }
       if (e.t === "lpart" && e.P > 0 && !(Math.abs(e._Q || 0) > 1e-7)) w.push("no flow through this part, so it keeps heating up");
+      if (e.t === "accu" && (nodes[e._n[0]].p + 1.01325) * 1e3 > 4 * e.ppre) w.push(`the gas is compressed to less than a quarter: choose a higher precharge (now ${fmtBarG(e.ppre / 1e3 - 1.01325)}), a bladder may be damaged`);
       const cw = e.t === "lpump" && curveWarn(e, nodes[e._n[1]].p - nodes[e._n[0]].p, fl.rho);
       if (cw) w.push(cw);
       if (e.t === "lpump" && e.on && e.kind !== "positive" && nodes[e._n[0]].p - nodes[e._n[1]].p > 0.02) w.push("the pressure before the pump alone drives more than its max. flow: the pump slows the flow instead of raising the pressure");
@@ -2577,7 +2579,7 @@
     name: "Radiator / heat exchanger",
     n: 2,
     params: [
-      P("UA", "Heat transfer U·A", "W/K", 50, { hint: "From the datasheet: cooling power divided by the temperature difference between liquid and air. Example: 1500 W at 30 K → 50 W/K." }),
+      P("UA", "Heat transfer U·A", "W/K", 50, { hint: "From the datasheet: cooling power divided by the temperature difference between liquid and air. Example: 1500 W at 30 K → 50 W/K. A thermal resistance can be typed too, e.g. “0.02 K/W”." }),
       P("Tm", "Air / water temperature", "°C", null, { type: "optnum", hint: "Empty: the temperature of the surroundings." }),
       P("dmm", "Tube inner diameter", "mm", 10),
       P("lm", "Tube length", "m", 4),
@@ -2878,6 +2880,53 @@
     }
   };
   TYPES.cup = cup;
+
+  // src/core/accumulator.ts
+  var GAS = {
+    slow: { name: "Slow (minutes)", desc: "The gas keeps the temperature of the surroundings (isothermal, n = 1). Usual for expansion vessels, pressure holding and leakage." },
+    fast: { name: "Fast (seconds)", desc: "No time to exchange heat (adiabatic, n = 1.4): less volume between the same pressures. Usual when it feeds a cylinder or damps a pump." }
+  };
+  var fillShare = (e, p) => {
+    const r = Math.max(e.ppre, 1) / Math.max(p * 1e3 + PATM, 1);
+    return r < 1 ? 1 - r ** (e.gasn === "fast" ? 1 / 1.4 : 1) : 0;
+  };
+  var content = (e, p) => e.V * fillShare(e, p);
+  var now = (e) => clamp(e._vl || 0, 0, e.V);
+  var accumulator = {
+    only: "liquid",
+    name: "Accumulator",
+    n: 1,
+    params: [
+      P("V", "Volume", "l", 1, { hint: "Nominal volume, i.e. that of the gas before liquid comes in." }),
+      P("ppre", "Gas precharge pressure", "mbar", 2513, { press: true, hint: "Pressure of the gas while no liquid is in it. Usual: 90 % of the lowest working pressure of a hydraulic system; for an expansion vessel a little below the filling pressure." }),
+      P("gasn", "Filling and emptying", "", "slow", { type: "enum", opts: GAS })
+    ],
+    desc: "Stores liquid under pressure like a capacitor stores charge: hydraulic accumulator, expansion vessel, pressure tank or pulsation damper. Gas behind a bladder or diaphragm is compressed by the liquid. It covers short peaks of flow, holds the pressure while the pump is off and damps pressure peaks. Below the precharge pressure it is empty.",
+    reset(e) {
+      e._vl = 0;
+      e._Q = 0;
+    },
+    store(e, p, _, c) {
+      return [(content(e, p) - now(e)) / c.dt, 0];
+    },
+    coarse(e, p, _, c) {
+      return Math.abs(content(e, p) - now(e)) > 0.05 * e.V || Math.abs(p - c.p0[e._n[0]]) > 0.1 * (Math.abs(p) + 1) && now(e) > 0;
+    },
+    commit(e, p, _, c) {
+      e._Q = this.store(e, p, 0, c)[0];
+      e._vl = content(e, p);
+    },
+    label: (e) => `${fmtNum(e.V)} l · gas ${fmtBarG((e.ppre - PATM) / 1e3)}`,
+    info(e) {
+      const v = now(e), q = e._Q || 0;
+      return [
+        ["State", v < 1e-6 * e.V ? "empty: pressure below the precharge" : Math.abs(q) * 60 < 1e-3 ? "holding" : q > 0 ? "filling" : "emptying"],
+        ["Liquid in it", `${fmtNum(v)} l (${fix(v / e.V * 100, 0)} %)`],
+        ["Flow", fmtLmin(Math.abs(q))]
+      ];
+    }
+  };
+  TYPES.accu = accumulator;
 
   // src/core/cylinder.ts
   var ACT = {
@@ -3214,6 +3263,17 @@
           J[b][a] += dA;
           J[b][b] += dB;
         }
+      } else if (type.store) {
+        if (e._off) {
+          e._Q = 0;
+          continue;
+        }
+        const a = e._n[0], pa = p[a], Q = ctx.dt ? type.store(e, pa, 0, ctx)[0] : e._Q || 0;
+        F[a] -= Q;
+        if (J && ctx.dt) {
+          const h = Math.abs(pa) * 1e-7 + ctx.hAbs;
+          J[a][a] -= (type.store(e, pa + h, 0, ctx)[0] - Q) / h;
+        }
       } else {
         if (!type.flow) continue;
         if (e._off) {
@@ -3403,7 +3463,7 @@
         e.warn = e._parts.map((x2) => x2.warn).find(Boolean) || "";
       }
       const x = openEnds(this);
-      for (const e of this.elements) if (TYPES[e.t].pump || e.t === "lflow" || e.t === "cyl" || e.t === "ejector") {
+      for (const e of this.elements) if (TYPES[e.t].pump || e.t === "lflow" || e.t === "cyl" || e.t === "ejector" || e.t === "accu") {
         if (e._ends && e.warn === e._ends) e.warn = "";
         e._ends = pumpEnds(e, this, x);
         if (e._ends) e.warn = e._ends;
@@ -3814,6 +3874,7 @@
     position,
     pistonForce,
     holdingForce,
+    fillShare,
     // simulation
     Sim,
     DOMAINS,

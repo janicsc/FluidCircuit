@@ -104,6 +104,11 @@ export function evalFlows(elements: El[], p: ArrayLike<number>, ctx: Ctx, F: Flo
         const dB = (T.flow(e, pa, pb + hb, ctx) - Q) / hb;
         J[a][a] -= dA; J[a][b] -= dB; J[b][a] += dA; J[b][b] += dB;
       }
+    } else if (type.store) { // accumulator
+      if (e._off) { e._Q = 0; continue; }
+      const a = e._n[0], pa = p[a], Q = ctx.dt ? type.store(e, pa, 0, ctx)[0] : e._Q || 0;
+      F[a] -= Q;
+      if (J && ctx.dt) { const h = Math.abs(pa) * 1e-7 + ctx.hAbs; J[a][a] -= (type.store(e, pa + h, 0, ctx)[0] - Q) / h; }
     } else {
       if (!type.flow) continue;
       if (e._off) { e._Q = 0; continue; }

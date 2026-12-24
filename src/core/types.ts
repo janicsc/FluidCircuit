@@ -102,6 +102,7 @@ export interface El {
   /** suction cups: diameter mm, number, workpiece kg, leakage sl/min, volume cm³, bore mm */ dcup: number; cups: number; mwork: number; qleak: number; vcup: number; dopen: number;
   // cylinder
   act: string; dbore: number; drod: number; stroke: number; spring: number; mass: number; fric: number; start: number;
+  /** accumulator: gas precharge, polytropic change; liquid in it, l */ ppre: number; gasn: string; _vl?: number;
   /** position m, speed m/s */ _x?: number; _v?: number; /** times of the last strokes, s */ _out?: number | null; _in?: number | null; _ts?: { from: number; t: number } | null;
   _f?: number; _parts?: El[]; _Q2?: number;
   // results and caches of the calculation
@@ -172,6 +173,9 @@ export interface TwoPortModel {
   info?(e: El, pa: number, pb: number, Q: number, ctx: Ctx): Rows;
 }
 interface TypeBase {
+  /** part that takes up substance (cylinder, accumulator): flows into it at end 1 and out of it at end 2 during the step ctx.dt; whether the
+   *  step is too long for it; takes over the state at the end of the step */
+  store?(e: El, pa: number, pb: number, ctx: Ctx): [number, number]; coarse?(e: El, pa: number, pb: number, ctx: Ctx): boolean; commit?(e: El, pa: number, pb: number, ctx: Ctx): void;
   name: string; desc: string; key?: string; params: Param[];
   /** parameter switched by a click */ toggle?: 'open' | 'on'; pump?: boolean;
   /** start values of the state */ state?: Partial<El>;
@@ -200,9 +204,6 @@ interface TypeBase {
   /** its ends exchange heat even without flow */ UAends?: boolean;
 }
 export interface TwoPort extends TypeBase, TwoPortModel { n: 2;
-  /** part that takes up substance (cylinder): flows into it at end 1 and out of it at end 2 during the step ctx.dt; whether the
-   *  step is too long for it; takes over the state at the end of the step */
-  store?(e: El, pa: number, pb: number, ctx: Ctx): [number, number]; coarse?(e: El, pa: number, pb: number, ctx: Ctx): boolean; commit?(e: El, pa: number, pb: number, ctx: Ctx): void;
   /** model for liquids of a part that works with both states */ liq?: TwoPortModel }
 export interface OnePort extends TypeBase {
   n: 1;

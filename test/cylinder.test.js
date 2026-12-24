@@ -27,6 +27,19 @@ const part = (s, t) => s.elements.find(e => e.t === t);
   run(s, 2, 0.05);
   ok(c._x === 0.3 && near(c._out, 0.3 * A(40) * 60000 / 10, 0.03), `… full stroke in ${c._out.toFixed(2)} s`);
 }
+// ---- Accumulator: p·Vⁿ of the gas is kept, the liquid that went in comes out again
+for (const [gasn, n] of [['slow', 1], ['fast', 1.4]]) {
+  const s = sim('oil46', [src(0, 8, PATM), E('lpump', 0, 8, 0, 0, { kind: 'positive', Qset: 6, prelief: 300 }), E('accu', 0, 0, 0, -3, { V: 1, ppre: 60000 + PATM, gasn }), E('needle', 0, 0, 8, 0, { amax: 1, open: 0 }), src(8, 0, PATM)]);
+  const a = part(s, 'accu'), pump = part(s, 'lpump'), valve = part(s, 'needle');
+  run(s, 3, 0.1);
+  const p = (60000 + PATM) / 1000 / (1 - a._vl) ** n; // a little oil stays in the lines
+  ok(near(a._vl, 0.3, 0.05) && near(s.nodeP(a, 0) + PATM / 1000, p, 5e-3), `accumulator (${gasn}): 0.3 l from the pump → ${(s.nodeP(a, 0) + PATM / 1000).toFixed(1)} bar abs (${p.toFixed(1)})`);
+  pump.on = false; s.rebuild(); run(s, 20, 0.5);
+  ok(near(s.nodeP(a, 0) + PATM / 1000, p, 0.01), `… holds the pressure while the pump is off (${s.nodeP(a, 0).toFixed(1)} bar)`);
+  valve.open = 100; s.rebuild(); let out = 0;
+  for (let i = 0; i < 400; i++) { s.step(0.1); out += valve._Q * 0.1; }
+  ok(a._vl < 1e-3 && near(out, 0.3, 0.05), `… and gives ${out.toFixed(3)} l back`);
+}
 // ---- Pneumatic: amount of gas is kept, final forces, spring return
 {
   const s = sim('air', [E('chamber', 0, 0, 0, 4, { V: 1, A: 0, p0: 5000 }), E('cyl', 0, 0, 10, 0, { act: 'single', dbore: 50, drod: 20, stroke: 100, spring: 100, load: 0, fric: 0, mass: 1 })]);

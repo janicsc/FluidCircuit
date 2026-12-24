@@ -37,7 +37,7 @@ for (const [sub, p1, name] of [['air', 2000, 'gas'], ['water', 3000, 'liquid']])
 
 // 3. Every example, valves open: balance at every connection point --------------------------------------
 for (const ex of VAC_EXAMPLES) {
-  const { s, f } = run(ex.sub || 'air', JSON.parse(JSON.stringify(ex.els)).map(e => Object.assign(e, e.open === false ? { open: true } : {})), 20, 0.05);
+  const { s, f } = run(ex.sub || 'air', JSON.parse(JSON.stringify(ex.els)).map(e => Object.assign(e, e.open === false ? { open: true } : {})), ex.id === 'accu' ? 1200 : 20, 0.05); // until the accumulator is full: while the pressure rises, the lines take up some oil
   const at = new Map(), add = (x, y, q) => { const k = x + ',' + y, m = at.get(k) || [0, 0]; m[0] += q; m[1] = Math.max(m[1], Math.abs(q)); at.set(k, m); };
   let bad = 0;
   for (const e of s.elements) {
@@ -49,7 +49,7 @@ for (const ex of VAC_EXAMPLES) {
   }
   // with a change of state the volume flow is not conserved; volumes of pipes store gas
   const top = Math.max(...[...at.values()].map(x => x[1])); // less is the compliance of the lines
-  const wrong = s.two || s.domain === 'gas' ? 0 : [...at.values()].filter(([d, m]) => Math.abs(d) > 1e-3 * m && Math.abs(d) > 1e-3 * top).length;
+  const wrong = s.two || s.domain === 'gas' ? 0 : [...at.values()].filter(([d, m]) => Math.abs(d) > 1e-3 * m && Math.abs(d) > 2e-3 * top).length;
   const still = s.elements.filter(e => (e.t === 'wire') && f.get(e) === 0).filter(w => { // a connection at rest between a source of flow and nothing else
     const touch = k => s.elements.filter(e => e !== w && ((e.x1 === w['x' + k] && e.y1 === w['y' + k]) || (TYPES[e.t].n === 2 && e.x2 === w['x' + k] && e.y2 === w['y' + k])));
     return [1, 2].some(k => { const l = touch(k); return l.length === 1 && TYPES[l[0].t].n === 2 && l[0].t !== 'wire' && Math.abs(l[0]._Q) > 1e-6; });

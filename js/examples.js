@@ -367,6 +367,35 @@
       ],
     },
     {
+      id: 'accu', group: 'Hydraulics', sub: 'oil46', speed: 0, name: 'Accumulator for a fast stroke',
+      notes: 'A small gear pump (3 l/min) fills the accumulator between the strokes, up to the relief valve at 120 bar. When the valve switches, the oil of the accumulator moves the cylinder in less than a second; the pump alone would need more than seven. ' +
+        'Run cycle measures filling and stroke. Try a smaller accumulator or another precharge: it has to stay below the pressure that the load needs, otherwise the accumulator is empty before the stroke ends.',
+      Tamb: 40,
+      els: [
+        E('source', 0, 15, 0, 18, { p: barg(0), T: 40, name: 'Tank' }),
+        E('lpump', 0, 15, 0, 8, { kind: 'positive', Qset: 3, prelief: 200, name: 'Pump' }),
+        E('wire', 0, 8, 9, 8),
+        E('relief', 9, 8, 9, 15, { pset: barg(120), spec: 'kv', Kv: 0.5, name: 'Relief valve' }),
+        E('source', 9, 15, 9, 18, { p: barg(0), T: 40, name: 'Tank' }),
+        E('wire', 9, 8, 15, 8), E('accu', 15, 8, 15, 4, { V: 2, ppre: barg(60), gasn: 'fast', name: 'Accumulator' }),
+        E('gauge', 9, 8, 9, 4, { kind: 'mano', name: 'p supply' }),
+        E('wire', 15, 8, 20, 8),
+        E('valve4', 20, 8, 27, 8, { spec: 'kv', Kv: 1, tsw: 0.05, name: '4/2 valve' }),
+        E('source', 20, 11, 20, 15, { p: barg(0), T: 40, name: 'Tank' }),
+        E('needle', 33, 8, 27, 8, { back: true, amax: 40, open: 20, name: 'Speed controller' }),
+        E('wire', 33, 8, 33, 5),
+        E('pipe', 27, 11, 42, 11, { dmm: 10, lm: 2, name: 'Hose B' }),
+        E('wire', 42, 11, 42, 5),
+        E('cyl', 33, 5, 42, 5, { dbore: 40, drod: 25, stroke: 300, load: 7000, mass: 100, fric: 200, name: 'Cylinder' }),
+      ],
+      scope: ['Cylinder', 'p supply'],
+      cycle: [
+        { name: 'Fill the accumulator', set: [['4/2 valve', false]], until: { kind: 'value', el: 'p supply', op: '>', v: 115 } },
+        { name: 'Extend', set: [['4/2 valve', true]], until: { kind: 'value', el: 'Cylinder', op: '>', v: 299.9 } },
+        { name: 'Retract', set: [['4/2 valve', false]], until: { kind: 'value', el: 'Cylinder', op: '<', v: 0.1 } },
+      ],
+    },
+    {
       id: 'loop', group: 'Cooling and pumps', sub: 'eg30', name: 'Closed cooling loop with radiator',
       notes: 'Pump, cooled part with 800 W, radiator with a fan and a small tank that sets the pressure of the loop. The part warms up until the radiator gives off as much heat as comes in. ' +
         'Change the heat load, the U·A value of the radiator or the temperature of the surroundings, and read the temperature the part ends at under “Steady state…”. Click the pump to see what happens without flow.',
