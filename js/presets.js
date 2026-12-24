@@ -1,0 +1,66 @@
+/* Parts offered in the parts list and the Draw menu, in this order. */
+(function (G) {
+  'use strict';
+  // ph: offered only while the substance is gaseous / liquid; parts whose type fits one state only follow from TYPES[t].only
+  // find: other names, for the search field and the tooltip
+  const VF = 'valve, angle or gate valve, ball valve, shut-off valve, datasheet valve, fitting, coupling, connector, elbow, bend, filter, silencer, muffler, throttle, switch, resistor, bypass, dryer, tap, faucet, stopcock, butterfly valve, flap, damper, diaphragm valve, radiator valve, lubricator, strainer, quick connector, coupling, bleed valve, bellows valve';
+  const ALL_PRESETS = [
+    { id: 'select', label: 'Select', key: 'Escape' },
+    { id: 'lib', label: 'Parts library…', key: 'y' },
+    { g: 'Lines & valves' },
+    { id: 'wire', t: 'wire', label: 'Connection', key: 'w', q: 1, find: 'ideal line, wire, joint, tee, T-piece, manifold, distributor, flow divider, splitter, valve block, conductor, node, junction' },
+    { id: 'pipe', t: 'pipe', label: 'Pipe / hose', key: 'p', q: 1, find: 'tube, tubing, line, bellows, duct, elbow, bend, riser, height, resistor, inductor, cable' },
+    // one block for everything that only resists the flow; the inspector offers bore or datasheet values and whether it can be switched
+    { id: 'valve', t: 'valve', label: 'Valve / fitting', key: 'v', q: 1, ph: 'gas', find: VF },
+    { id: 'valve', t: 'cvalve', label: 'Valve / fitting', key: 'v', q: 1, ph: 'liquid', find: VF, p: { spec: 'kv', Kv: 1.5 } },
+    { id: 'valve3', t: 'valve3', label: '3/2 valve', key: 'x', find: 'three-way valve, changeover valve, solenoid valve, vent valve, relay, pilot valve' },
+    { id: 'valve4', t: 'valve4', label: '4/2, 5/2 valve', find: 'directional valve, four-way valve, five-way valve, spool valve, solenoid valve, cylinder valve, manifold, relay, pilot valve' },
+    { id: 'check', t: 'check', label: 'Check valve', find: 'non-return valve, one-way valve, diode' },
+    { id: 'regulator', t: 'regulator', label: 'Pressure regulator', find: 'reducing valve, pressure reducer, controller, air preparation, service unit, FRL, voltage regulator' },
+    { id: 'relief', t: 'relief', label: 'Relief valve', find: 'safety valve, overpressure valve, overflow valve, pressure limiter, back pressure, bypass, fuse, circuit breaker' },
+    { id: 'needle', t: 'needle', label: 'Needle valve', key: 'n', find: 'variable leak valve, dosing valve, throttle, flow control valve, proportional valve, servo valve, control valve, variable resistor, potentiometer, bypass' },
+    { id: 'orifice', t: 'orifice', label: 'Orifice', key: 'o', find: 'aperture, nozzle, restrictor, throttle, resistor, air gun, blow-off, spray nozzle, leak hole, sprinkler, injector, jet, air knife' },
+    { g: 'Volumes & supplies' },
+    { id: 'chamber', t: 'chamber', label: 'Chamber', key: 'k', find: 'vessel, tank, volume, reservoir, receiver, accumulator, buffer, capacitor, expansion vessel, air spring, dryer' },
+    { id: 'atm', t: 'source', label: 'Atmosphere', key: 'a', ph: 'gas', find: 'ambient air, exhaust, outlet, open end, ground, earth, vent, silencer, muffler, drain' },
+    { id: 'bottle', t: 'source', label: 'Gas supply', ph: 'gas', find: 'compressed air, compressor, shop air, bottle, cylinder, gas bottle, gas cylinder, constant pressure, voltage source, battery', p: { p: 1500, name: 'Gas supply' } },
+    { id: 'supply', t: 'source', label: 'Supply', key: 'a', ph: 'liquid', find: 'tap water, cooling water, chiller, constant pressure, voltage source, battery, water mains', p: { p: 5013, name: 'Supply' } },
+    { id: 'return', t: 'source', label: 'Return / open tank', ph: 'liquid', find: 'sump, reservoir, expansion tank, drain, outlet, ground, pressure of a closed loop', p: { name: 'Return' } },
+    { id: 'accu', t: 'accu', label: 'Accumulator', find: 'hydraulic accumulator, expansion vessel, pressure tank, bladder, diaphragm, pulsation damper, buffer, capacitor, energy storage, water hammer', p: { name: 'Accumulator' } },
+    { id: 'leak', t: 'leak', label: 'Leak', key: 'l', find: 'leakage, leak test, tightness, seal, pressure loss over time' },
+    { id: 'mfc', t: 'mfc', label: 'Gas inlet (MFC)', key: 'm', find: 'current source, constant flow, dosing, mass flow controller' },
+    { g: 'Pumps' },
+    { id: 'rotary', t: 'rotary', label: 'Backing pump', key: 'r', find: 'vacuum pump, roughing pump, fore pump, rotary vane, scroll, diaphragm or screw pump, suction' },
+    { id: 'ejector', t: 'ejector', label: 'Vacuum ejector', find: 'vacuum generator, venturi, suction, jet pump, vacuum pump with compressed air, gripper' },
+    { id: 'lpump', t: 'lpump', label: 'Centrifugal pump', key: 'u', find: 'circulation pump, water pump, voltage source', p: { H0: 10, Qmax: 20 } },
+    { id: 'lgear', t: 'lpump', label: 'Gear pump', find: 'positive displacement pump, metering pump, piston pump, current source, constant flow, hydraulic pump', p: { kind: 'positive', name: 'Gear pump' } },
+    { id: 'fan', t: 'fan', label: 'Fan', find: 'blower, ventilator, side channel blower, ventilation, duct, cabinet cooling, extraction, vacuum cleaner' },
+    { g: 'High-vacuum pumps' },
+    { id: 'roots', t: 'roots', label: 'Roots', key: 'b', find: 'blower, booster' },
+    { id: 'turbo', t: 'turbo', label: 'Turbo', key: 't', find: 'turbomolecular pump' },
+    { id: 'diffusion', t: 'diffusion', label: 'Diffusion', key: 'f' },
+    { id: 'cryo', t: 'cryo', label: 'Cryo', key: 'c' },
+    { id: 'ion', t: 'ion', label: 'Ion pump', key: 'i' },
+    { g: 'Cooling' },
+    { id: 'lpart', t: 'lpart', label: 'Cooled part', key: 'k', q: 1, find: 'heat sink, cold plate, cooling plate, cooling block, water block, heat load, heater, boiler, heating element, heat source, motor, drive, inverter, power electronics, brake, housing', p: { dch: 10 } },
+    { id: 'radiator', t: 'radiator', label: 'Radiator', find: 'heat exchanger, cooler, chiller, fan, blower, thermal resistance' },
+    { g: 'Drives' },
+    { id: 'speed', t: 'needle', label: 'Speed controller', find: 'one-way flow control valve, throttle check valve, exhaust throttle, meter-out', p: { back: true, amax: 5, open: 20, name: 'Speed controller' } },
+    { id: 'cyl', t: 'cyl', label: 'Cylinder', find: 'actuator, piston, ram, jack, linear drive, press, clamp, pneumatic, hydraulic, motor, lift, gas spring, force, weight' },
+    { id: 'hmotor', t: 'hmotor', label: 'Hydraulic motor', find: 'gear motor, orbital motor, piston motor, rotary drive, rotary actuator, gearbox, winch, conveyor, torque, speed, rpm' },
+    { id: 'cup', t: 'cup', label: 'Suction cup', find: 'vacuum gripper, suction pad, vacuum cup, handling, pick and place, lifting, clamping, holding force, weight' },
+    { g: 'Refrigeration' },
+    { id: 'compressor', t: 'compressor', label: 'Compressor', find: 'refrigerator, heat pump, air conditioner, chiller', p: { c: 5, eta: 45 } },
+    { id: 'condenser', t: 'condenser', label: 'Condenser' },
+    { id: 'txv', t: 'txv', label: 'Expansion valve' },
+    { id: 'evaporator', t: 'evaporator', label: 'Evaporator' },
+    { id: 'receiver', t: 'receiver', label: 'Receiver / filling' },
+    { g: 'Gauges & sensors' },
+    { id: 'gauge', t: 'gauge', label: 'Pressure gauge', key: 'g', find: 'manometer, pressure sensor, transmitter, voltmeter, pressure switch, vacuum switch', p: { kind: 'mano' } },
+    // one entry for the gauges with a limited range; the inspector offers the kinds
+    { id: 'pirani', t: 'gauge', label: 'Vacuum gauge', find: 'Pirani, capacitance diaphragm gauge, ion gauge, combi gauge, sensor', p: { kind: 'pirani' } },
+    { id: 'lflow', t: 'lflow', label: 'Flow meter', key: 'q', find: 'flow sensor, ammeter, flow switch, rotameter' },
+    { id: 'ltemp', t: 'ltemp', label: 'Temperature sensor', key: 'h', find: 'thermometer, thermocouple, thermostat, temperature switch, Pt100' },
+  ];
+  G.VAC.ALL_PRESETS = ALL_PRESETS;
+})(window);

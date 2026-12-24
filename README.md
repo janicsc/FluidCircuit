@@ -298,6 +298,18 @@ npm run typecheck
 What the interface knows about a type of part (symbol, readings, fields in use, usual values) is one entry in `js/parts.js`;
 its calculation is in `src/core`.
 
+| File in `js` | Content |
+|---|---|
+| `app.js` | circuit with undo, mouse and keyboard, menus, main loop; puts the files below together |
+| `parts.js`, `presets.js` | types of parts, parts list |
+| `circuit-view.js`, `colours.js`, `drawing.js` | drawing of the circuit, colours, moving and joining parts |
+| `inspector.js`, `units.js`, `valve.js` | readings and fields of a part, numbers typed with a unit, valve / fitting |
+| `scope.js`, `cycle.js`, `analysis.js` | curves over time, cycle editor, steady state and variants |
+| `design-report.js`, `report.js` | content of the PDF report, writing the PDF |
+| `library.js`, `catalog.js`, `examples.js` | parts library, built-in parts, examples |
+| `files.js`, `circuit-file.js`, `share-link.js`, `projects.js` | opening files and links, checking them, link format, saving in the browser |
+| `panels.js`, `help.js`, `tour.js` | panels, help texts, quick tour |
+
 GitHub runs the tests for every pull request (`.github/workflows/test.yml`). After a merge `.github/workflows/pages.yml`
 tests `main` and publishes it to GitHub Pages only if the tests pass; if the pull request was tested with exactly this
 content, it is published at once. What gets published is the one-file version, so that a browser cannot mix cached files of
